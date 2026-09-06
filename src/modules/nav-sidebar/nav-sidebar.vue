@@ -6,7 +6,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 <script setup lang="ts">
 import { computed, provide, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { BlocksIcon, HardDriveIcon, NetworkIcon, UsbIcon } from '@lucide/vue';
+import { BlocksIcon } from '@lucide/vue';
 import { useAppStore } from '@/stores/runtime/app';
 import { useExtensionsStore } from '@/stores/runtime/extensions';
 import {
@@ -28,7 +28,6 @@ import { ContextMenuShortcut } from '@/components/ui/context-menu';
 import { CONTEXT_MENU_OPEN_COUNT_KEY } from '@/components/dir-entry-interactive';
 import { formatKeybindingKeys } from '@/modules/extensions/api';
 import QuickAccessPanel from './components/quick-access-panel.vue';
-import UbuntuWslIcon from '@/components/icons/ubuntu-wsl-icon.vue';
 import { useTextDirection } from '@/composables/use-text-direction';
 
 const router = useRouter();
@@ -94,15 +93,8 @@ function openDrive(path: string) {
   openNavigatorPath(router, path);
 }
 
-function getDriveIcon(drive: {
-  drive_type: string;
-  is_removable: boolean;
-}) {
-  if (drive.drive_type === 'Network') {
-    return NetworkIcon;
-  }
-
-  return drive.is_removable ? UsbIcon : HardDriveIcon;
+function getDriveLetter(path: string, fallbackName: string) {
+  return path.match(/^[A-Za-z]:/)?.[0] ?? fallbackName.slice(0, 1).toUpperCase();
 }
 </script>
 
@@ -245,17 +237,7 @@ function getDriveIcon(drive: {
             size="icon"
             @click="openDrive(drive.path)"
           >
-            <UbuntuWslIcon
-              v-if="drive.drive_type === 'WSL'"
-              :size="16"
-              class="nav-sidebar-drive-icon"
-            />
-            <component
-              v-else
-              :is="getDriveIcon(drive)"
-              :size="16"
-              class="nav-sidebar-drive-icon"
-            />
+            <span class="nav-sidebar-drive-letter">{{ getDriveLetter(drive.mount_point || drive.path, drive.name) }}</span>
           </Button>
         </TooltipTrigger>
         <TooltipContent
@@ -359,14 +341,14 @@ function getDriveIcon(drive: {
   background-color: hsl(var(--foreground) / 3%);
 }
 
-.nav-sidebar-drive-icon {
+.nav-sidebar-drive-letter {
   color: hsl(var(--muted-foreground));
-  stroke: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.nav-sidebar-drive:hover .nav-sidebar-drive-icon {
+.nav-sidebar-drive:hover .nav-sidebar-drive-letter {
   color: hsl(var(--foreground));
-  stroke: hsl(var(--foreground));
 }
 
 </style>

@@ -60,6 +60,7 @@ import {
   queueLinkedPaneNavigation,
 } from '@/modules/navigator/utils/linked-split-sync';
 import { getPathDisplayName } from '@/utils/normalize-path';
+import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 
 type FileBrowserInstance = InstanceType<typeof FileBrowser> & {
   rootElement?: HTMLElement | null;
@@ -247,9 +248,15 @@ watch(() => workspacesStore.currentTabGroup, (newGroup, oldGroup) => {
 });
 
 const currentLayout = computed(() => {
-  const layoutName = userSettingsStore.userSettings.navigator.layout.type.name;
-  return layoutName === 'compact-list' ? 'list' : layoutName;
+  return getLayoutForPath(getActiveCurrentPath());
 });
+
+function getLayoutForPath(path?: string): 'list' | 'grid' {
+  const layoutName = path
+    ? resolveNavigatorFolderSettings(userSettingsStore.userSettings.navigator, path).layout
+    : userSettingsStore.userSettings.navigator.layout.type.name;
+  return layoutName === 'grid' ? 'grid' : 'list';
+}
 
 const infoPanelEntry = computed(() => {
   if (selectedEntries.value.length > 0) {
@@ -1142,6 +1149,7 @@ onUnmounted(() => {
     :is-split-view="isSplitView"
     :show-info-panel="showInfoPanel"
     :is-global-search-open="globalSearchStore.isOpen"
+    :current-path="getActiveCurrentPath()"
     @toggle-split-view="handleToggleSplitView"
     @toggle-info-panel="handleToggleInfoPanel"
     @set-split-view-mode="handleSetSplitViewMode"
@@ -1204,7 +1212,7 @@ onUnmounted(() => {
                         :ref="(el) => setPaneRef(el as FileBrowserInstance, tab.id)"
                         :tab="tab"
                         :pane-index="index"
-                        :layout="currentLayout"
+                        :layout="getLayoutForPath(tab.path)"
                         :track-relative-time="trackNavigatorRelativeTime"
                         :is-active-pane="activeTabId ? activeTabId === tab.id : index === 0"
                         :is-split-view="true"
@@ -1226,7 +1234,7 @@ onUnmounted(() => {
                       :ref="(el) => setPaneRef(el as FileBrowserInstance, workspacesStore.currentTabGroup![0].id)"
                       :tab="workspacesStore.currentTabGroup[0]"
                       :pane-index="0"
-                      :layout="currentLayout"
+                      :layout="getLayoutForPath(workspacesStore.currentTabGroup[0].path)"
                       :track-relative-time="trackNavigatorRelativeTime"
                       :is-active-pane="true"
                       class="navigator-page__pane"
@@ -1345,7 +1353,7 @@ onUnmounted(() => {
                     :ref="(el) => setPaneRef(el as FileBrowserInstance, tab.id)"
                     :tab="tab"
                     :pane-index="index"
-                    :layout="currentLayout"
+                    :layout="getLayoutForPath(tab.path)"
                     :track-relative-time="trackNavigatorRelativeTime"
                     :is-active-pane="activeTabId ? activeTabId === tab.id : index === 0"
                     :is-split-view="true"
@@ -1367,7 +1375,7 @@ onUnmounted(() => {
                   :ref="(el) => setPaneRef(el as FileBrowserInstance, workspacesStore.currentTabGroup![0].id)"
                   :tab="workspacesStore.currentTabGroup[0]"
                   :pane-index="0"
-                  :layout="currentLayout"
+                  :layout="getLayoutForPath(workspacesStore.currentTabGroup[0].path)"
                   :track-relative-time="trackNavigatorRelativeTime"
                   :is-active-pane="true"
                   class="navigator-page__pane"

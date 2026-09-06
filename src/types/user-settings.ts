@@ -311,6 +311,17 @@ export type LastTabCloseBehavior = 'createDefaultTab' | 'closeWindow' | 'navigat
 
 export type SplitViewMode = 'split' | 'linked';
 
+export type NavigatorFolderLayoutName = 'list' | 'grid';
+export type NavigatorFolderSettings = {
+  layout: NavigatorFolderLayoutName;
+  listSortColumn: ListSortColumn | null;
+  listSortDirection: ListSortDirection;
+  gridSortColumn: ListSortColumn | null;
+  gridSortDirection: ListSortDirection;
+  showHiddenFiles: boolean;
+};
+export type NavigatorFolderSettingsMap = Record<string, NavigatorFolderSettings>;
+
 export type UserSettingsNavigator = {
   lastTabCloseBehavior: LastTabCloseBehavior;
   boldActiveTabTitle: boolean;
@@ -331,6 +342,9 @@ export type UserSettingsNavigator = {
   gridSortDirection: ListSortDirection;
   enableBoxSelection: boolean;
   increaseFileViewGaps: boolean;
+  listRowHeight?: number;
+  showTextFilePreviews?: boolean;
+  folderSettings?: NavigatorFolderSettingsMap;
 };
 
 export type UserSettingsNavigatorInfoPanel = {

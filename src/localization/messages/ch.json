@@ -188,7 +188,8 @@
     "daysAgo": "{n}天前 | {n}天前 | {n}天前 | {n}天前",
     "openedCount": "已打开{n}次 | 已打开{n}次 | 已打开{n}次 | 已打开{n}次",
     "actions": {
-      "clearAll": "从此列表中删除全部"
+      "clearAll": "从此列表中删除全部",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -374,7 +375,13 @@
       "systemIconsFiles": "文件",
       "sortBy": "排序依据",
       "sortAscending": "升序",
-      "sortDescending": "降序"
+      "sortDescending": "降序",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

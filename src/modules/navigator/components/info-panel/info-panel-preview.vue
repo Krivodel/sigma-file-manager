@@ -22,8 +22,11 @@ import { isWslPath } from '@/utils/normalize-path';
 import type { DirEntry } from '@/types/dir-entry';
 import { determineFileType } from '@/stores/runtime/quick-view';
 import { decodeTextFileBytesWithEncoding } from '@/utils/decode-text-file-bytes';
+import { useUserSettingsStore } from '@/stores/storage/user-settings';
 
 const { t } = useI18n();
+const userSettingsStore = useUserSettingsStore();
+const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.showTextFilePreviews ?? false);
 
 interface ReadTextPreviewResult {
   bytes: number[];
@@ -93,7 +96,7 @@ watch(
 
     const previewKind = determineFileType(pathAtStart);
 
-    if (previewKind === 'text') {
+    if (previewKind === 'text' && showTextFilePreviews.value) {
       textPreviewLoading.value = true;
       const requestSequence = ++textPreviewRequestSequence;
 
@@ -205,7 +208,7 @@ watch(
       />
     </div>
     <div
-      v-else-if="infoPanelPreviewKind === 'text'"
+      v-else-if="infoPanelPreviewKind === 'text' && showTextFilePreviews"
       class="info-panel-preview__text-shell animate-fade-in-x2"
     >
       <div

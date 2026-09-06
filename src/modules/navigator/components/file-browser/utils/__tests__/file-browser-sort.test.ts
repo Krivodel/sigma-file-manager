@@ -136,7 +136,7 @@ describe('sortFileBrowserEntries', () => {
 
     const sorted = sortFileBrowserEntries(entries, 'kind', 'asc');
 
-    expect(sorted.map(entry => entry.name)).toEqual(['normal', 'hardlink', 'shortcut']);
+    expect(sorted.map(entry => entry.name)).toEqual(['hardlink', 'normal', 'shortcut']);
   });
 
   it('sorts files by hard link count', () => {

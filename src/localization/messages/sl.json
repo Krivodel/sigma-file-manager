@@ -217,7 +217,8 @@
     "daysAgo": "{n} dan nazaj | {n} dni nazaj | {n} dni nazaj | {n} dni nazaj",
     "openedCount": "Odprto {n} krat | Odprto {n} krat | Odprto {n} krat | Odprto {n} krat",
     "actions": {
-      "clearAll": "Odstrani vse s tega seznama"
+      "clearAll": "Odstrani vse s tega seznama",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -403,7 +404,13 @@
       "systemIconsFiles": "Datoteke",
       "sortBy": "Razvrsti po",
       "sortAscending": "Naraščajoče",
-      "sortDescending": "Padajoče"
+      "sortDescending": "Padajoče",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

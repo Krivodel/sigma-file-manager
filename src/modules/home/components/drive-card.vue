@@ -8,7 +8,7 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
-import { HardDriveIcon, NetworkIcon, UsbIcon, UnplugIcon } from '@lucide/vue';
+import { UnplugIcon } from '@lucide/vue';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { openNavigatorPath } from '@/utils/open-navigator-directory';
 import { usePlatformStore } from '@/stores/runtime/platform';
@@ -18,7 +18,6 @@ import type { DriveInfo } from '@/types/drive-info';
 import { canDisconnectDriveMetadata } from '@/utils/drive-disconnect-policy';
 import { createDriveEntryMetadata } from '@/utils/drive-icon';
 import { CircularProgress, LinearBar, EdgeIndicator } from './indicators';
-import UbuntuWslIcon from '@/components/icons/ubuntu-wsl-icon.vue';
 
 const props = defineProps<{
   drive: DriveInfo;
@@ -58,19 +57,14 @@ const isLinearVertical = computed(() => indicatorStyle.value === 'linearVertical
 const isLinearHorizontal = computed(() => indicatorStyle.value === 'linearHorizontal');
 const isLinearHorizontalCentered = computed(() => indicatorStyle.value === 'linearHorizontalCentered');
 
-const isWslDrive = computed(() => props.drive.drive_type === 'WSL');
-
 const canUnmount = computed(() => canDisconnectDriveMetadata(
   createDriveEntryMetadata(props.drive),
   platformStore.currentPlatform,
 ));
 
-const driveIcon = computed(() => {
-  if (props.drive.drive_type === 'Network') {
-    return NetworkIcon;
-  }
-
-  return props.drive.is_removable ? UsbIcon : HardDriveIcon;
+const driveLetter = computed(() => {
+  const match = (props.drive.mount_point || props.drive.path).match(/^[A-Za-z]:/);
+  return match?.[0] ?? props.drive.name.slice(0, 1).toUpperCase();
 });
 
 async function handleClick() {
@@ -151,17 +145,7 @@ async function handleUnmount(clickEvent: MouseEvent) {
       />
 
       <template v-else>
-        <UbuntuWslIcon
-          v-if="isWslDrive"
-          :size="20"
-          class="drive-card__icon"
-        />
-        <component
-          v-else
-          :is="driveIcon"
-          :size="20"
-          class="drive-card__icon"
-        />
+        <span class="drive-card__letter">{{ driveLetter }}</span>
         <span
           v-if="drive.is_mounted && hasSpaceData"
           class="drive-card__percent"
@@ -268,6 +252,12 @@ async function handleUnmount(clickEvent: MouseEvent) {
 
 .drive-card__icon {
   color: hsl(var(--muted-foreground));
+}
+
+.drive-card__letter {
+  color: hsl(var(--muted-foreground));
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .drive-card__percent {

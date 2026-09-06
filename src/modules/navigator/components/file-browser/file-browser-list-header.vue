@@ -20,10 +20,8 @@ import {
   TriangleAlertIcon,
 } from '@lucide/vue';
 import type { ListSortColumn } from '@/types/user-settings';
-import {
-  getNavigatorSortSettingKeys,
-  getNextNavigatorSortDirection,
-} from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { getNextNavigatorSortDirection } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
@@ -35,6 +33,7 @@ import { measureHeaderColumnWidths } from './utils/file-browser-list-columns';
 import FileBrowserListHeaderCell from './file-browser-list-header-cell.vue';
 import FileBrowserListSortableColumn from './file-browser-list-sortable-column.vue';
 import FileBrowserListColumnsEditor from './file-browser-list-columns-editor.vue';
+import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 
 const { locale, t } = useI18n();
 const LINK_COLUMN_WARNING_MIN_ITEMS = 1000;
@@ -48,8 +47,12 @@ let headerResizeObserver: ResizeObserver | null = null;
 
 const columnVisibility = computed(() => userSettingsStore.userSettings.navigator.listColumnVisibility);
 const listColumnFillWidth = computed(() => userSettingsStore.userSettings.navigator.listColumnFillWidth);
-const listSortColumn = computed(() => userSettingsStore.userSettings.navigator.listSortColumn);
-const listSortDirection = computed(() => userSettingsStore.userSettings.navigator.listSortDirection);
+const folderSettings = computed(() => resolveNavigatorFolderSettings(
+  userSettingsStore.userSettings.navigator,
+  ctx.currentPath.value,
+));
+const listSortColumn = computed(() => folderSettings.value.listSortColumn);
+const listSortDirection = computed(() => folderSettings.value.listSortDirection);
 const showLinkColumnPerformanceWarning = computed(() => ctx.directoryEntryCount.value >= LINK_COLUMN_WARNING_MIN_ITEMS);
 const showCheckedLinkColumnPerformanceWarning = computed(() => {
   const visibility = columnVisibility.value;
@@ -59,18 +62,20 @@ const showCheckedLinkColumnPerformanceWarning = computed(() => {
 });
 
 function handleColumnHeaderClick(column: ListSortColumn) {
-  const settingKeys = getNavigatorSortSettingKeys('list');
-
   if (listSortColumn.value === column) {
-    userSettingsStore.set(
-      settingKeys.direction,
-      getNextNavigatorSortDirection(listSortDirection.value),
-    );
+    void persistNavigatorOptions({ folder: ctx.currentPath.value }, {
+      gridSortDirection: getNextNavigatorSortDirection(listSortDirection.value),
+      listSortDirection: getNextNavigatorSortDirection(listSortDirection.value),
+    });
     return;
   }
 
-  userSettingsStore.set(settingKeys.column, column);
-  userSettingsStore.set(settingKeys.direction, 'asc');
+  void persistNavigatorOptions({ folder: ctx.currentPath.value }, {
+    gridSortColumn: column,
+    gridSortDirection: 'asc',
+    listSortColumn: column,
+    listSortDirection: 'asc',
+  });
 }
 
 const headerScrollRef = ref<HTMLElement | null>(null);

@@ -184,7 +184,8 @@
     "daysAgo": "{n} روز پیش | {n} روز پیش | {n} روز پیش | {n} روز پیش",
     "openedCount": "{n} بار باز شده | {n} بار باز شده | {n} بار باز شده | {n} بار باز شده",
     "actions": {
-      "clearAll": "حذف همه از این لیست"
+      "clearAll": "حذف همه از این لیست",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -370,7 +371,13 @@
       "systemIconsFiles": "فایل‌ها",
       "sortBy": "مرتب‌سازی بر اساس",
       "sortAscending": "صعودی",
-      "sortDescending": "نزولی"
+      "sortDescending": "نزولی",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

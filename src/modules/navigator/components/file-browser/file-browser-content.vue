@@ -43,6 +43,7 @@ const contentStyle = computed(() => {
     '--file-browser-list-columns': listColumnsTemplate.value,
     '--file-browser-list-side-gutter': `${listSideGutter}px`,
     '--file-browser-grid-gap': `${gridGap}px`,
+    '--navigator-list-view-entry-height': `${userSettingsStore.userSettings.navigator.listRowHeight ?? 42}px`,
   };
 });
 const listHeaderRef = ref<InstanceType<typeof FileBrowserListHeader> | null>(null);
@@ -121,7 +122,7 @@ function handleViewportScroll(event: Event) {
   flex: 1;
   flex-direction: column;
 
-  --file-browser-list-row-padding-y: 10px;
+  --file-browser-list-row-padding-y: max(2px, calc((var(--navigator-list-view-entry-height) - 1rem - 1px) / 2));
   --file-browser-list-row-padding-x: 16px;
   --file-browser-list-header-padding-x: 16px;
   --file-browser-list-header-padding-y: 10px;

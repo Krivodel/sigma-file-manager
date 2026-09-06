@@ -15,6 +15,8 @@ import type {
   VisualFiltersSettings,
   Theme,
 } from '@/types/user-settings';
+import type { StoredNavigatorFolderSettingsMap } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { getStoredNavigatorFolderSettingsMap } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import {
   backgroundMedia,
   DEFAULT_BACKGROUND_FILE_NAME,
@@ -141,6 +143,9 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       gridSortDirection: 'asc',
       enableBoxSelection: false,
       increaseFileViewGaps: false,
+      listRowHeight: 42,
+      showTextFilePreviews: false,
+      folderSettings: {},
     },
     globalSearch: {
       scanDepth: 7,
@@ -505,6 +510,33 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     await setUserSettingsStorage(key, value);
   }
 
+  async function setMany(entries: Array<{
+    key: UserSettingsPath;
+    value: unknown;
+  }>) {
+    for (const entry of entries) {
+      const keys = entry.key.split('.');
+      let current: Record<string, unknown> = userSettings.value as Record<string, unknown>;
+
+      for (let index = 0; index < keys.length - 1; index += 1) {
+        current = current[keys[index]] as Record<string, unknown>;
+      }
+
+      current[keys[keys.length - 1]] = entry.value;
+      await setUserSettingsStorage(entry.key, entry.value);
+    }
+  }
+
+  async function updateFolderSettings(
+    mutator: (currentMap: StoredNavigatorFolderSettingsMap) => StoredNavigatorFolderSettingsMap | null,
+  ) {
+    const nextMap = mutator(getStoredNavigatorFolderSettingsMap(userSettings.value.navigator));
+
+    if (nextMap) {
+      await set('navigator.folderSettings', nextMap as UserSettingsValue<'navigator.folderSettings'>);
+    }
+  }
+
   function hydrateUserSettingsFromBootstrap(bootstrapFile?: StartupStorageFileBootstrap): boolean {
     if (!canUseStartupStorageFastPath(bootstrapFile, USER_SETTINGS_SCHEMA_VERSION)) {
       return false;
@@ -550,6 +582,8 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     defaultFontFamily,
     init,
     set,
+    setMany,
+    updateFolderSettings,
     setUserSettingsStorage,
     setLanguage,
     setThemeTransitionOrigin,

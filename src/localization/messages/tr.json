@@ -188,7 +188,8 @@
     "daysAgo": "{n} gün önce | {n} gün önce | {n} gün önce | {n} gün önce",
     "openedCount": "{n} kez açıldı | {n} kez açıldı | {n} kez açıldı | {n} kez açıldı",
     "actions": {
-      "clearAll": "Tümünü bu listeden kaldır"
+      "clearAll": "Tümünü bu listeden kaldır",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -374,7 +375,13 @@
       "systemIconsFiles": "Dosyalar",
       "sortBy": "Sıralama",
       "sortAscending": "Artan",
-      "sortDescending": "Azalan"
+      "sortDescending": "Azalan",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

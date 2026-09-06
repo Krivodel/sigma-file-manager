@@ -91,7 +91,7 @@ const sectionTitle = computed(() => {
         :drive-metadata="createDriveEntryMetadata(drive)"
       >
         <DriveCard
-          v-bind="getStaggerSlideUpBinding(itemIndex, {initialDelayMs: 300})"
+          v-bind="getStaggerSlideUpBinding(itemIndex, {initialDelayMs: 150})"
           :drive="drive"
         />
       </DirEntryInteractive>

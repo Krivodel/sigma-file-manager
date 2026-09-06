@@ -10,7 +10,7 @@ export type StaggerAnimationOptions = {
 
 export const STAGGER_SLIDE_UP_CLASS = 'animate-stagger-slide-up';
 
-const defaultStepMs = 48;
+const defaultStepMs = 24;
 const defaultInitialDelayMs = 0;
 const defaultMaxStaggeredItems = 48;
 

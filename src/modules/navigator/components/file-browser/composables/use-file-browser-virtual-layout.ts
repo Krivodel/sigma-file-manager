@@ -38,7 +38,6 @@ export type {
 export { getGridColumnCount } from '../utils/file-browser-virtual-rows';
 
 const LIST_ENTRY_HEIGHT = 42;
-const LIST_ENTRY_WITH_DESCRIPTION_HEIGHT = 56;
 const GRID_SECTION_HEADER_HEIGHT = 42;
 const GRID_DIR_ENTRY_HEIGHT = 52;
 const GRID_ENTRY_HEIGHT = 120;
@@ -129,8 +128,9 @@ function escapeCssAttribute(value: string): string {
 function getEntryDescriptionHeight(
   entry: DirEntry,
   entryDescription?: (entry: DirEntry) => string | undefined,
+  listRowHeight = LIST_ENTRY_HEIGHT,
 ): number {
-  return entryDescription?.(entry) ? LIST_ENTRY_WITH_DESCRIPTION_HEIGHT : LIST_ENTRY_HEIGHT;
+  return entryDescription?.(entry) ? listRowHeight + 14 : listRowHeight;
 }
 
 export function resolveViewportContentWidth(viewport: HTMLElement): number {
@@ -152,11 +152,12 @@ export function resolveViewportContentWidth(viewport: HTMLElement): number {
 function createListRows(
   entries: readonly DirEntry[],
   entryDescription?: (entry: DirEntry) => string | undefined,
+  listRowHeight = LIST_ENTRY_HEIGHT,
 ): FileBrowserVirtualRow[] {
   let offset = 0;
 
   return entries.map((entry, entryIndex) => {
-    const size = getEntryDescriptionHeight(entry, entryDescription);
+    const size = getEntryDescriptionHeight(entry, entryDescription, listRowHeight);
     const row: FileBrowserListVirtualRow = {
       type: 'list-entry',
       key: `list:${entry.path}`,
@@ -280,6 +281,7 @@ export function createFileBrowserVirtualRows(options: {
   viewportWidth: number;
   entryDescription?: (entry: DirEntry) => string | undefined;
   increaseFileViewGaps?: boolean;
+  listRowHeight?: number;
 }): FileBrowserVirtualRow[] {
   if (options.layout === 'grid') {
     const gridGap = getFileBrowserGridGap(!!options.increaseFileViewGaps);
@@ -290,7 +292,7 @@ export function createFileBrowserVirtualRows(options: {
     );
   }
 
-  return createListRows(options.entries, options.entryDescription);
+  return createListRows(options.entries, options.entryDescription, options.listRowHeight);
 }
 
 export function getFileBrowserGridNavigationEntry(
@@ -324,6 +326,7 @@ export function useFileBrowserVirtualLayout(options: {
   layout: () => 'list' | 'grid' | undefined;
   entryDescription?: (entry: DirEntry) => string | undefined;
   increaseFileViewGaps?: () => boolean;
+  listRowHeight?: () => number;
 }) {
   const scrollViewportRef = ref<HTMLElement | null>(null);
   const viewportHeight = ref(0);
@@ -343,6 +346,7 @@ export function useFileBrowserVirtualLayout(options: {
       viewportWidth: viewportWidth.value,
       entryDescription: options.entryDescription,
       increaseFileViewGaps: options.increaseFileViewGaps?.(),
+      listRowHeight: options.listRowHeight?.(),
     });
   });
 
@@ -669,6 +673,10 @@ export function useFileBrowserVirtualLayout(options: {
   });
 
   watch(() => options.increaseFileViewGaps?.(), () => {
+    scheduleViewportSizeUpdate();
+  });
+
+  watch(() => options.listRowHeight?.(), () => {
     scheduleViewportSizeUpdate();
   });
 

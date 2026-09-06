@@ -217,7 +217,8 @@
     "daysAgo": "{n} دن پہلے | {n} دن پہلے | {n} دن پہلے | {n} دن پہلے",
     "openedCount": "{n} بار کھولا | {n} بار کھولا | {n} بار کھولا | {n} بار کھولا",
     "actions": {
-      "clearAll": "اس فہرست سے سب ہٹائیں"
+      "clearAll": "اس فہرست سے سب ہٹائیں",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -403,7 +404,13 @@
       "systemIconsFiles": "فائلیں",
       "sortBy": "ترتیب دیں",
       "sortAscending": "چڑھتی",
-      "sortDescending": "اترتی"
+      "sortDescending": "اترتی",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

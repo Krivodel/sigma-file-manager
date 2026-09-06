@@ -188,7 +188,8 @@
     "daysAgo": "vor {n} Tag | vor {n} Tagen | vor {n} Tagen | vor {n} Tagen",
     "openedCount": "{n} Mal geöffnet | {n} Mal geöffnet | {n} Mal geöffnet | {n} Mal geöffnet",
     "actions": {
-      "clearAll": "Alle aus dieser Liste entfernen"
+      "clearAll": "Alle aus dieser Liste entfernen",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -374,7 +375,13 @@
       "systemIconsFiles": "Dateien",
       "sortBy": "Sortieren nach",
       "sortAscending": "Aufsteigend",
-      "sortDescending": "Absteigend"
+      "sortDescending": "Absteigend",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

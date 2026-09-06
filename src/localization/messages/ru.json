@@ -191,7 +191,7 @@
   },
   "navigator": {
     "newDirectoryFile": "Новая папка / файл",
-    "newDirectory": "Новая директория",
+    "newDirectory": "Новая папка",
     "newFile": "Новый файл",
     "reloadCurrentDirectory": "Перезагрузить текущую папку"
   },
@@ -217,7 +217,8 @@
     "daysAgo": "{n} д. назад | {n} д. назад | {n} д. назад | {n} д. назад",
     "openedCount": "Открыто {n} раз | Открыто {n} раз | Открыто {n} раз | Открыто {n} раз",
     "actions": {
-      "clearAll": "Удалить всё из этого списка"
+      "clearAll": "Удалить всё из этого списка",
+      "clearAllConfirmation": "Точно удалить все элементы из этого списка?"
     }
   },
   "settingsCategories": {
@@ -251,12 +252,12 @@
       }
     },
     "actions": {
-      "appDirectories": "Директории приложения",
+      "appDirectories": "Папки приложения",
       "externalLinks": "Внешние ссылки",
-      "openAppDataDirectory": "Открыть директорию данных приложения",
-      "openAppConfigDirectory": "Открыть директорию конфигурации приложения",
-      "openAppLogDirectory": "Открыть директорию логов приложения",
-      "openGlobalSearchIndexDirectory": "Открыть директорию индекса глобального поиска",
+      "openAppDataDirectory": "Открыть папку данных приложения",
+      "openAppConfigDirectory": "Открыть папку конфигурации приложения",
+      "openAppLogDirectory": "Открыть папку логов приложения",
+      "openGlobalSearchIndexDirectory": "Открыть папку индекса глобального поиска",
       "changelog": "История изменений",
       "allReleases": "Все релизы"
     },
@@ -403,7 +404,13 @@
       "systemIconsFiles": "Файлы",
       "sortBy": "Сортировать по",
       "sortAscending": "По возрастанию",
-      "sortDescending": "По убыванию"
+      "sortDescending": "По убыванию",
+      "listDensity": "Высота строк",
+      "listDensitySmallest": "Маленькая",
+      "listDensityCompact": "Средняя",
+      "listDensityCurrent": "Большая",
+      "showTextFilePreviews": "Предпросмотр текстовых файлов",
+      "resetFolderSort": "Сбросить сортировку папки"
     },
     "tabs": {
       "lastTabCloseBehavior": {
@@ -879,8 +886,8 @@
     "showingNOfItems": "{total} элементов ({hidden} скрытых)",
     "matchedNOfItems": "Сопоставлено {matched} из {total} элементов",
     "noMatchingItems": "Нет совпадающих элементов",
-    "directoryIsEmpty": "Эта директория пуста",
-    "directoryIsEmptyDescription": "В этой директории нет файлов или папок",
+    "directoryIsEmpty": "Эта папка пуста",
+    "directoryIsEmptyDescription": "В этой папке нет файлов или папок",
     "directoryAccessErrorTitle": "Не удаётся открыть эту папку",
     "removeFromSelection": "Убрать из выделения",
     "removeFromClipboard": "Убрать из буфера обмена",

@@ -46,6 +46,7 @@ import { useFileBrowserBoxSelection } from './use-file-browser-box-selection';
 import { useNavigatorImageThumbnails } from '@/modules/navigator/composables/use-navigator-image-thumbnails';
 import { useVideoThumbnails } from './use-video-thumbnails';
 import { getNavigatorSortSettingsForLayout } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 
 function createNavigatorSortSettingsComputed(
   getNavigator: () => UserSettingsNavigator,
@@ -76,6 +77,7 @@ export interface UseFileBrowserOptions {
 interface DataSource {
   entries: ComputedRef<DirEntry[]>;
   currentPath: ComputedRef<string>;
+  pendingBackSelectionPath: Ref<string | null>;
   isDirectoryEmpty: ComputedRef<boolean>;
   dirContents: Ref<DirContents | null>;
   isLoading: Ref<boolean>;
@@ -130,11 +132,20 @@ function setupNavigationDataSource(
     isActivePane: options.isActivePane,
   });
 
-  const showHiddenFiles = computed(() => userSettingsStore.userSettings.navigator.showHiddenFiles);
-  const sortSettings = createNavigatorSortSettingsComputed(
-    () => userSettingsStore.userSettings.navigator,
-    options.layout,
-  );
+  const folderSettings = computed(() => resolveNavigatorFolderSettings(
+    userSettingsStore.userSettings.navigator,
+    navigation.currentPath.value,
+  ));
+  const showHiddenFiles = computed(() => folderSettings.value.showHiddenFiles);
+  const sortSettings = computed(() => options.layout() === 'grid'
+    ? {
+        column: folderSettings.value.gridSortColumn,
+        direction: folderSettings.value.gridSortDirection,
+      }
+    : {
+        column: folderSettings.value.listSortColumn,
+        direction: folderSettings.value.listSortDirection,
+      });
   const sortColumn = computed(() => sortSettings.value.column);
   const sortDirection = computed(() => sortSettings.value.direction);
   const applySort = computed(() => shouldApplyNavigatorSort(options.layout()));
@@ -163,6 +174,7 @@ function setupNavigationDataSource(
   return {
     entries: computed(() => filteredEntries.value),
     currentPath: computed(() => navigation.currentPath.value),
+    pendingBackSelectionPath: navigation.pendingBackSelectionPath,
     isDirectoryEmpty: computed(() => filteredIsDirectoryEmpty.value),
     dirContents: navigation.dirContents,
     isLoading: navigation.isLoading,
@@ -224,6 +236,7 @@ function setupExternalDataSource(options: UseFileBrowserOptions): DataSource {
   return {
     entries: sortedEntries,
     currentPath: computed(() => getBasePath()),
+    pendingBackSelectionPath: ref(null),
     isDirectoryEmpty,
     dirContents: ref(null),
     isLoading: ref(false),
@@ -267,6 +280,9 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
   const increaseFileViewGaps = computed(
     () => userSettingsStore.userSettings.navigator.increaseFileViewGaps,
   );
+  const listRowHeight = computed(
+    () => userSettingsStore.userSettings.navigator.listRowHeight ?? 42,
+  );
 
   const dataSource = isExternalMode
     ? setupExternalDataSource(options)
@@ -303,11 +319,18 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     options.layout,
   );
 
+  watch(dataSource.pendingBackSelectionPath, (entryPath) => {
+    if (!entryPath) return;
+    selection.requestFocusEntryAfterRefresh(dataSource.currentPath.value, entryPath);
+    dataSource.pendingBackSelectionPath.value = null;
+  });
+
   const virtualLayout = useFileBrowserVirtualLayout({
     entries: visualEntries,
     layout: options.layout,
     entryDescription: options.entryDescription,
     increaseFileViewGaps: () => increaseFileViewGaps.value,
+    listRowHeight: () => listRowHeight.value,
   });
   const scrollStateKey = computed(() => options.scrollStateKey?.());
 

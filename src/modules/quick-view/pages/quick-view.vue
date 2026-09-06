@@ -52,10 +52,13 @@ import {
 } from '@/utils/auxiliary-windows';
 import { useImageThumbnails } from '@/modules/navigator/components/file-browser/composables/use-image-thumbnails';
 import { useHorizontalFixedVirtualList } from '@/composables/use-horizontal-fixed-virtual-list';
+import { useUserSettingsStore } from '@/stores/storage/user-settings';
 
 const { t } = useI18n();
 
 const QUICK_VIEW_TEXT_PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
+const userSettingsStore = useUserSettingsStore();
+const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.showTextFilePreviews ?? false);
 
 const currentFilePath = ref<string | null>(null);
 const resolvedSiblingPaths = ref<string[]>([]);
@@ -694,7 +697,7 @@ async function ensureResolvedSiblingPaths(): Promise<string[]> {
 function stashCurrentTextIfDirty() {
   const path = currentFilePath.value;
 
-  if (!path || determineFileType(path) !== 'text') {
+  if (!path || determineFileType(path) !== 'text' || !showTextFilePreviews.value) {
     return;
   }
 
@@ -1138,7 +1141,7 @@ onUnmounted(() => {
         />
 
         <div
-          v-else-if="fileType === 'text'"
+          v-else-if="fileType === 'text' && showTextFilePreviews"
           :key="`${currentFilePath}-text`"
           class="quick-view__text-panel"
         >

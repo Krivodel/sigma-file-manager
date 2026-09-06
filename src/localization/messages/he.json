@@ -217,7 +217,8 @@
     "daysAgo": "לפני {n} יום | לפני {n} ימים | לפני {n} ימים | לפני {n} ימים",
     "openedCount": "נפתח {n} פעם | נפתח {n} פעמים | נפתח {n} פעמים | נפתח {n} פעמים",
     "actions": {
-      "clearAll": "הסר את כל הפריטים מרשימה זו"
+      "clearAll": "הסר את כל הפריטים מרשימה זו",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -403,7 +404,13 @@
       "systemIconsFiles": "קבצים",
       "sortBy": "מיין לפי",
       "sortAscending": "עולה",
-      "sortDescending": "יורד"
+      "sortDescending": "יורד",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

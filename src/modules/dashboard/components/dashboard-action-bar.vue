@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { EllipsisVerticalIcon, Trash2Icon } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
 
 defineProps<{
   isEmpty?: boolean;
@@ -23,8 +27,14 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const confirmationOpen = ref(false);
 
 function handleClearAll() {
+  confirmationOpen.value = true;
+}
+
+function confirmClearAll() {
+  confirmationOpen.value = false;
   emit('clear-all');
 }
 </script>
@@ -59,6 +69,28 @@ function handleClearAll() {
       </DropdownMenu>
     </div>
   </div>
+  <Dialog v-model:open="confirmationOpen">
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{{ t('dashboard.actions.clearAll') }}</DialogTitle>
+        <DialogDescription>{{ t('dashboard.actions.clearAllConfirmation') }}</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button
+          variant="outline"
+          @click="confirmationOpen = false"
+        >
+          {{ t('cancel') }}
+        </Button>
+        <Button
+          variant="destructive"
+          @click="confirmClearAll"
+        >
+          {{ t('dashboard.actions.clearAll') }}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>
 
 <style>

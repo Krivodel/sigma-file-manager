@@ -7,7 +7,6 @@ import type { ListSortColumn, ListSortDirection } from '@/types/user-settings';
 import type { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import type { ItemTag, TaggedItem } from '@/types/user-stats';
 import {
-  getDirEntryKindKeyFromFields,
   getDirEntryLinksSortValueFromFields,
   getDirEntryLinkStatusKeyFromFields,
 } from '@/utils/dir-entry-link-metadata';
@@ -19,6 +18,7 @@ export type FileBrowserEntrySortTagContext = {
   tags: ItemTag[];
   taggedItems: TaggedItem[];
   getLinkSortFields?: (entry: DirEntry) => LinkMetadataSortFields;
+  getDirectorySize?: (path: string) => number | null;
 };
 
 const nameCollator = new Intl.Collator(undefined, { numeric: true });
@@ -37,12 +37,12 @@ export function getFileBrowserEntryResolvedSizeBytes(entry: DirEntry, dirSizesSt
   return 0;
 }
 
-function getFileBrowserEntryStaticSizeBytes(entry: DirEntry): number {
+function getFileBrowserEntryStaticSizeBytes(entry: DirEntry, getDirectorySize?: (path: string) => number | null): number {
   if (entry.is_file || entry.drive_metadata) {
     return Number(entry.size) || 0;
   }
 
-  return 0;
+  return getDirectorySize?.(entry.path) ?? 0;
 }
 
 export function sortFileBrowserEntries(
@@ -68,13 +68,16 @@ export function sortFileBrowserEntries(
       comparison = nameCollator.compare(entryA.name, entryB.name);
     }
     else if (column === 'kind') {
-      const linkFieldsA = getLinkSortFields?.(entryA);
-      const linkFieldsB = getLinkSortFields?.(entryB);
-
+      // Match Windows Explorer: sort files by their extension, not by the
+      // translated generic kind label (which made ordinary files tie).
       comparison = nameCollator.compare(
-        getDirEntryKindKeyFromFields(entryA.is_dir, linkFieldsA?.link_type ?? entryA.link_type),
-        getDirEntryKindKeyFromFields(entryB.is_dir, linkFieldsB?.link_type ?? entryB.link_type),
+        entryA.is_dir ? '' : (entryA.ext ?? '').toLocaleLowerCase(),
+        entryB.is_dir ? '' : (entryB.ext ?? '').toLocaleLowerCase(),
       );
+
+      if (comparison === 0) {
+        comparison = nameCollator.compare(entryA.name, entryB.name);
+      }
     }
     else if (column === 'links') {
       const linkFieldsA = getLinkSortFields?.(entryA);
@@ -94,8 +97,8 @@ export function sortFileBrowserEntries(
       comparison = itemsA - itemsB;
     }
     else if (column === 'size') {
-      const sizeA = getFileBrowserEntryStaticSizeBytes(entryA);
-      const sizeB = getFileBrowserEntryStaticSizeBytes(entryB);
+      const sizeA = getFileBrowserEntryStaticSizeBytes(entryA, tagContext?.getDirectorySize);
+      const sizeB = getFileBrowserEntryStaticSizeBytes(entryB, tagContext?.getDirectorySize);
       comparison = sizeA - sizeB;
     }
     else if (column === 'modified') {

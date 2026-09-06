@@ -74,6 +74,7 @@ export function useFileBrowserEntries(
       const sortContext: FileBrowserEntrySortTagContext = {
         tags: userStatsStore.tags,
         taggedItems: userStatsStore.taggedItems,
+        getDirectorySize: path => dirSizesStore.getSizeValue(path),
       };
 
       if (column === 'items') {

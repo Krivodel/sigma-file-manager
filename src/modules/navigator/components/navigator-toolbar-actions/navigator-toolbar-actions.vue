@@ -34,6 +34,7 @@ import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
 import type { SplitViewMode } from '@/types/user-settings';
 import { useInfoPanelLayout } from '@/modules/navigator/components/info-panel/composables/use-info-panel-layout';
+import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import NavigatorLayoutSortControls from './navigator-layout-sort-controls.vue';
 
 type LayoutType = 'list' | 'grid';
@@ -42,6 +43,7 @@ const props = defineProps<{
   isSplitView: boolean;
   showInfoPanel: boolean;
   isGlobalSearchOpen: boolean;
+  currentPath?: string;
 }>();
 
 const emit = defineEmits<{
@@ -55,11 +57,15 @@ const userSettingsStore = useUserSettingsStore();
 const shortcutsStore = useShortcutsStore();
 
 const currentLayout = computed(() => {
-  const layoutName = userSettingsStore.userSettings.navigator.layout.type.name;
+  const layoutName = props.currentPath
+    ? resolveNavigatorFolderSettings(userSettingsStore.userSettings.navigator, props.currentPath).layout
+    : userSettingsStore.userSettings.navigator.layout.type.name;
   return layoutName === 'compact-list' ? 'list' : layoutName;
 });
 
 const showHiddenFiles = computed(() => userSettingsStore.userSettings.navigator.showHiddenFiles);
+const listRowHeight = computed(() => userSettingsStore.userSettings.navigator.listRowHeight ?? 42);
+const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.showTextFilePreviews ?? false);
 const {
   isDynamicSize: infoPanelDynamicSize,
   enableDynamicSize,
@@ -74,6 +80,13 @@ function setSplitViewMode(mode: SplitViewMode) {
 
 async function setLayout(layoutName: LayoutType) {
   const layoutTitle = layoutName === 'grid' ? 'gridLayout' : 'listLayout';
+
+  if (props.currentPath) {
+    const { persistNavigatorOptions } = await import('@/modules/navigator/utils/persist-navigator-folder-settings');
+    await persistNavigatorOptions({ folder: props.currentPath }, { layout: layoutName });
+    return;
+  }
+
   await userSettingsStore.set('navigator.layout.type', {
     title: layoutTitle,
     name: layoutName,
@@ -82,6 +95,14 @@ async function setLayout(layoutName: LayoutType) {
 
 function handleToggleHiddenFiles(checked: boolean) {
   userSettingsStore.set('navigator.showHiddenFiles', checked);
+}
+
+function setListRowHeight(height: number) {
+  void userSettingsStore.set('navigator.listRowHeight', height);
+}
+
+function handleToggleTextFilePreviews(enabled: boolean) {
+  void userSettingsStore.set('navigator.showTextFilePreviews', enabled);
 }
 
 function handleToggleInfoPanelDynamicSize(enabled: boolean) {
@@ -144,7 +165,10 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
                   <span>{{ t('grid') }}</span>
                 </button>
               </div>
-              <NavigatorLayoutSortControls :sort-layout="currentLayout" />
+              <NavigatorLayoutSortControls
+                :sort-layout="currentLayout"
+                :current-path="props.currentPath"
+              />
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -191,6 +215,17 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
               class="navigator-settings-menu__item"
               @select.prevent
             >
+              <span class="navigator-settings-menu__item-label">{{ t('settings.navigator.showTextFilePreviews') }}</span>
+              <Switch
+                class="navigator-settings-menu__switch"
+                :model-value="showTextFilePreviews"
+                @update:model-value="handleToggleTextFilePreviews"
+              />
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              class="navigator-settings-menu__item"
+              @select.prevent
+            >
               <span class="navigator-settings-menu__item-label">{{ t('settings.infoPanel.dynamicSize') }}</span>
               <div class="navigator-settings-menu__item-controls">
                 <Tooltip>
@@ -216,6 +251,41 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
                   :model-value="infoPanelDynamicSize"
                   @update:model-value="handleToggleInfoPanelDynamicSize"
                 />
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              class="navigator-settings-menu__item"
+              @select.prevent
+            >
+              <span class="navigator-settings-menu__item-label">{{ t('settings.navigator.listDensity') }}</span>
+              <div
+                class="navigator-settings-menu__height-options"
+                @pointerdown.stop
+              >
+                <button
+                  type="button"
+                  :class="{ 'navigator-settings-menu__height-option--active': listRowHeight === 28 }"
+                  class="navigator-settings-menu__height-option"
+                  @click.stop="setListRowHeight(28)"
+                >
+                  {{ t('settings.navigator.listDensitySmallest') }}
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'navigator-settings-menu__height-option--active': listRowHeight === 35 }"
+                  class="navigator-settings-menu__height-option"
+                  @click.stop="setListRowHeight(35)"
+                >
+                  {{ t('settings.navigator.listDensityCompact') }}
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'navigator-settings-menu__height-option--active': listRowHeight === 42 }"
+                  class="navigator-settings-menu__height-option"
+                  @click.stop="setListRowHeight(42)"
+                >
+                  {{ t('settings.navigator.listDensityCurrent') }}
+                </button>
               </div>
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -318,6 +388,30 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
   align-items: center;
   justify-content: center;
   gap: 4px;
+}
+
+.navigator-settings-menu__height-options {
+  display: flex;
+  width: 100%;
+  gap: 4px;
+}
+
+.navigator-settings-menu__height-option {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: hsl(var(--foreground));
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.navigator-settings-menu__height-option--active,
+.navigator-settings-menu__height-option:hover {
+  background-color: hsl(var(--primary) / 15%);
+  color: hsl(var(--primary));
 }
 
 .navigator-settings-menu__item--layout.sigma-ui-dropdown-menu-item {

@@ -151,9 +151,11 @@ export function useFileBrowserNavigation(
   const error = ref<string | null>(null);
   const history = ref<string[]>([]);
   const historyIndex = ref(-1);
+  let historyTabId: string | undefined;
   const pathInput = ref('');
   let pendingDirectoryRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingDirectoryPath: string | null = null;
+  const pendingBackSelectionPath = ref<string | null>(null);
 
   let watchedPath: string | null = null;
   let dirChangeUnlisten: UnlistenFn | null = null;
@@ -445,6 +447,13 @@ export function useFileBrowserNavigation(
 
       history.value.push(result.path);
       historyIndex.value = history.value.length - 1;
+
+      const currentTab = tab();
+
+      if (currentTab) {
+        currentTab.navigationHistory = [...history.value];
+        currentTab.navigationHistoryIndex = historyIndex.value;
+      }
     }
 
     nextTick(() => {
@@ -613,6 +622,17 @@ export function useFileBrowserNavigation(
     forceLoading = false,
     invalidateLinkMetadata = false,
   ) {
+    const currentTabForHistory = tab();
+
+    if (currentTabForHistory?.id && currentTabForHistory.id !== historyTabId) {
+      historyTabId = currentTabForHistory.id;
+      history.value = [...(currentTabForHistory.navigationHistory ?? [])];
+      historyIndex.value = Math.min(
+        Math.max(currentTabForHistory.navigationHistoryIndex ?? history.value.length - 1, -1),
+        history.value.length - 1,
+      );
+    }
+
     const requestGeneration = ++readGeneration;
     const normalizedPath = normalizePath(path);
     const isNewDirectory = normalizedPath !== currentPath.value;
@@ -733,9 +753,13 @@ export function useFileBrowserNavigation(
   async function goBack() {
     if (canGoBack.value) {
       cancelPendingDirectoryRecord();
+      const previousPath = currentPath.value;
       historyIndex.value--;
       const targetPath = history.value[historyIndex.value];
       await readDir(targetPath, false);
+      pendingBackSelectionPath.value = previousPath;
+      const currentTab = tab();
+      if (currentTab) currentTab.navigationHistoryIndex = historyIndex.value;
       schedulePendingDirectoryRecordIfCurrent(targetPath);
     }
   }
@@ -746,6 +770,8 @@ export function useFileBrowserNavigation(
       historyIndex.value++;
       const targetPath = history.value[historyIndex.value];
       await readDir(targetPath, false);
+      const currentTab = tab();
+      if (currentTab) currentTab.navigationHistoryIndex = historyIndex.value;
       schedulePendingDirectoryRecordIfCurrent(targetPath);
     }
   }
@@ -783,7 +809,17 @@ export function useFileBrowserNavigation(
     const currentTab = tab();
 
     if (currentTab?.path) {
-      await readDir(currentTab.path);
+      if (currentTab.navigationHistory?.length) {
+        history.value = [...currentTab.navigationHistory];
+        historyIndex.value = Math.min(
+          Math.max(currentTab.navigationHistoryIndex ?? history.value.length - 1, 0),
+          history.value.length - 1,
+        );
+        await readDir(currentTab.path, false);
+      }
+      else {
+        await readDir(currentTab.path);
+      }
 
       if (error.value) {
         await navigateToHome();
@@ -849,6 +885,7 @@ export function useFileBrowserNavigation(
 
   return {
     currentPath,
+    pendingBackSelectionPath,
     dirContents,
     isLoading,
     isRefreshing,

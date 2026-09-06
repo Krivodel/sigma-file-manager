@@ -188,7 +188,8 @@
     "daysAgo": "{n} ngày trước | {n} ngày trước | {n} ngày trước | {n} ngày trước",
     "openedCount": "Đã mở {n} lần | Đã mở {n} lần | Đã mở {n} lần | Đã mở {n} lần",
     "actions": {
-      "clearAll": "Xóa tất cả khỏi danh sách này"
+      "clearAll": "Xóa tất cả khỏi danh sách này",
+      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
     }
   },
   "settingsCategories": {
@@ -374,7 +375,13 @@
       "systemIconsFiles": "Tệp",
       "sortBy": "Sắp xếp theo",
       "sortAscending": "Tăng dần",
-      "sortDescending": "Giảm dần"
+      "sortDescending": "Giảm dần",
+      "listDensity": "Row density",
+      "listDensitySmallest": "Smallest",
+      "listDensityCompact": "Compact",
+      "listDensityCurrent": "Current",
+      "showTextFilePreviews": "Text file previews",
+      "resetFolderSort": "Reset folder sorting"
     },
     "tabs": {
       "lastTabCloseBehavior": {

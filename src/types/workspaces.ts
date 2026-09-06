@@ -24,6 +24,8 @@ export type Tab = {
   filterQuery: string;
   dirEntries: DirEntry[];
   selectedDirEntries: DirEntry[];
+  navigationHistory?: string[];
+  navigationHistoryIndex?: number;
 };
 
 export type TabGroup = Tab[];
