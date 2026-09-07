@@ -119,6 +119,7 @@ const shortcutIcons: Record<ShortcutId, Component> = {
   selectAll: CheckCheckIcon,
   delete: Trash2Icon,
   deletePermanently: Trash2Icon,
+  undoDelete: RotateCcwIcon,
   rename: PencilIcon,
   escape: XIcon,
   quickView: EyeIcon,

@@ -281,7 +281,9 @@ watch(
 .info-panel-preview__video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .info-panel-preview__video {

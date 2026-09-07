@@ -4,9 +4,11 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { PencilIcon, Trash2Icon } from '@lucide/vue';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { ItemTag } from '@/types/user-stats';
 import { useTagInlineEditor, stopSpaceKeyPropagation } from '@/composables/use-tag-inline-editor';
 
@@ -23,6 +25,15 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const tagsRef = computed(() => [props.tag]);
+const deleteConfirmationOpen = ref(false);
+function handleDeleteClick(event: MouseEvent) {
+  event.stopPropagation();
+  deleteConfirmationOpen.value = true;
+}
+function confirmDelete(event: MouseEvent) {
+  deleteConfirmationOpen.value = false;
+  deleteTag(event, props.tag.id);
+}
 
 const {
   editingTagId,
@@ -98,10 +109,22 @@ const {
         type="button"
         class="tag-selector__delete"
         :title="t('tags.deleteTag')"
-        @click="deleteTag($event, tag.id)"
+        @click="handleDeleteClick"
       >
         <Trash2Icon :size="14" />
       </button>
+      <Dialog v-model:open="deleteConfirmationOpen">
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{{ t('tags.deleteTag') }}</DialogTitle>
+            <DialogDescription>Удалить эту метку и убрать её со всех файлов?</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" @click="deleteConfirmationOpen = false">{{ t('cancel') }}</Button>
+            <Button variant="destructive" @click="confirmDelete">{{ t('tags.deleteTag') }}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   </div>
 </template>

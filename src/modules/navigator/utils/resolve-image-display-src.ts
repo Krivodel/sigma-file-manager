@@ -35,5 +35,7 @@ export function resolveImageDisplaySrc(options: {
     return originalSrc;
   }
 
-  return getThumbnail(entry, maxDimension);
+  // Thumbnails are an optimization, not a requirement. Fall back to the
+  // original source when generation is unavailable.
+  return getThumbnail(entry, maxDimension) ?? originalSrc;
 }

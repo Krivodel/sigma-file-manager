@@ -327,6 +327,7 @@ pub fn run() {
             copy_move_job::cancel_copy_move_job,
             delete_job::start_delete_job,
             delete_job::cancel_delete_job,
+            delete_job::restore_trash_items,
             global_search::global_search_init,
             global_search::global_search_get_status,
             global_search::global_search_start_scan,

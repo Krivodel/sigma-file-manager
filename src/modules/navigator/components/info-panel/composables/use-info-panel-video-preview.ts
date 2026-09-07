@@ -56,6 +56,8 @@ export function useInfoPanelVideoPreview(selectedEntry: MaybeRefOrGetter<DirEntr
       return;
     }
 
+    // Do not gate playback on file size; WebView streams metadata and large files normally.
+    videoElement.preload = 'metadata';
     void videoElement.play().catch(() => {});
   }
 

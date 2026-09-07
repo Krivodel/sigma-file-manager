@@ -1053,6 +1053,8 @@ export function useFileBrowserSelection(
       const confirmed = await permanentDeleteConfirm.requestConfirm(entries);
 
       if (!confirmed) {
+        // Preserve the selection when the user cancels the confirmation dialog.
+        setSelection(entries);
         return false;
       }
     }

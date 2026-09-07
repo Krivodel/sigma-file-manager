@@ -64,6 +64,8 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
     string,
     { resolve: (result: DeleteJobResult) => void }
   >();
+  const lastTrashedPathBatches: string[][] = [];
+  let lastTrashUndoExpiresAt = 0;
 
   async function ensureEventListeners() {
     if (eventUnlisteners.value.length > 0) {
@@ -127,6 +129,10 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
         else if (payload.success) {
           statusCenterStore.completeOperation(payload.jobId, 'completed');
           toastDeleteSuccess(payload);
+          if (payload.useTrash) {
+            lastTrashedPathBatches.push([...payload.deletedPaths]);
+            lastTrashUndoExpiresAt = Date.now() + 10 * 60 * 1000;
+          }
           handlers.resolve({
             success: true,
             cancelled: false,
@@ -203,9 +209,23 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
     await invoke<boolean>('cancel_delete_job', { jobId });
   }
 
+  async function undoLastTrash(): Promise<boolean> {
+    if (lastTrashedPathBatches.length === 0 || Date.now() > lastTrashUndoExpiresAt) return false;
+    const paths = lastTrashedPathBatches.pop() ?? [];
+    try {
+      const restored = await invoke<string[]>('restore_trash_items', { paths });
+      return restored.length > 0;
+    }
+    catch (error) {
+      console.error('Failed to restore trashed items:', error);
+      return false;
+    }
+  }
+
   return {
     ensureEventListeners,
     startJob,
     cancelJob,
+    undoLastTrash,
   };
 });

@@ -29,6 +29,7 @@ import { blurFocusedDirEntry } from '@/modules/navigator/utils/blur-focused-dir-
 import { useTerminalsStore } from '@/stores/runtime/terminals';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useNavigatorSelectionStore } from '@/stores/runtime/navigator-selection';
+import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { FileBrowser } from '@/modules/navigator/components/file-browser';
 import type { AddressBarEditorMode } from '@/modules/navigator/components/file-browser/address-bar-editor-utils';
 import type { ContextMenuAction } from '@/modules/navigator/components/file-browser/types';
@@ -98,6 +99,7 @@ type GlobalSearchViewInstance = InstanceType<typeof GlobalSearchView> & {
 
 const workspacesStore = useWorkspacesStore();
 const userSettingsStore = useUserSettingsStore();
+const deleteJobsStore = useDeleteJobsStore();
 const clipboardStore = useClipboardStore();
 const dismissalLayerStore = useDismissalLayerStore();
 const globalSearchStore = useGlobalSearchStore();
@@ -1080,6 +1082,11 @@ function registerShortcutHandlers() {
   shortcutsStore.registerHandler('selectAll', handleSelectAllShortcut);
   shortcutsStore.registerHandler('delete', handleDeleteShortcut);
   shortcutsStore.registerHandler('deletePermanently', handleDeletePermanentlyShortcut);
+  shortcutsStore.registerHandler('undoDelete', async () => {
+    const restored = await deleteJobsStore.undoLastTrash();
+    if (restored) getActivePaneRef()?.refresh();
+    return restored;
+  });
   shortcutsStore.registerHandler('rename', () => {
     const pane = getActivePaneRef();
     const activePaneSelection = getActivePaneSelectedEntries();

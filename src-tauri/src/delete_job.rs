@@ -240,6 +240,28 @@ pub async fn start_delete_job(
 }
 
 #[tauri::command]
+pub fn restore_trash_items(paths: Vec<String>) -> Result<Vec<String>, String> {
+    let mut restored = Vec::new();
+    let mut errors = Vec::new();
+    for path in paths {
+        let matching_items = match trash::os_limited::list() {
+            Ok(items) => items.into_iter().filter(|item| item.original_path() == Path::new(&path)).collect::<Vec<_>>(),
+            Err(error) => { errors.push(format!("{}: {}", path, format_trash_error(error))); continue; }
+        };
+        if matching_items.is_empty() { errors.push(format!("{}: item was not found in the Recycle Bin", path)); continue; }
+        match trash::os_limited::restore_all(matching_items) {
+            Ok(()) => restored.push(path),
+            Err(error) => errors.push(format!("{}: {}", path, format_trash_error(error))),
+        }
+    }
+    if errors.is_empty() {
+        Ok(restored)
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+#[tauri::command]
 pub fn cancel_delete_job(job_id: String) -> bool {
     let Ok(guard) = DELETE_JOBS.lock() else {
         return false;

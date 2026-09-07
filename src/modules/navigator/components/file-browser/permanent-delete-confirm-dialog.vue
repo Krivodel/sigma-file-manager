@@ -4,7 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DirEntry } from '@/types/dir-entry';
 import {
@@ -29,6 +29,22 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+function focusDeleteButton() {
+  const button = document.getElementById('permanent-delete-confirm-delete-button');
+  button?.focus();
+}
+
+watch(() => props.open, async open => {
+  if (open) {
+    await nextTick();
+    window.setTimeout(focusDeleteButton, 50);
+  }
+});
+
+function handleDialogOpenAutoFocus(event: Event) {
+  event.preventDefault();
+  window.setTimeout(focusDeleteButton, 50);
+}
 
 const singlePathDisplay = computed(() => {
   if (props.entries.length !== 1) {
@@ -62,7 +78,10 @@ function onConfirm() {
     :open="props.open"
     @update:open="emit('update:open', $event)"
   >
-    <DialogContent class="permanent-delete-confirm-dialog">
+    <DialogContent
+      class="permanent-delete-confirm-dialog"
+      @open-auto-focus="handleDialogOpenAutoFocus"
+    >
       <DialogHeader>
         <DialogTitle>{{ t('dialogs.deleteIrreversibly.title') }}</DialogTitle>
         <DialogDescription class="permanent-delete-confirm-dialog__body">
@@ -94,7 +113,10 @@ function onConfirm() {
           {{ t('cancel') }}
         </Button>
         <Button
+          id="permanent-delete-confirm-delete-button"
+          class="permanent-delete-confirm-dialog__delete-button"
           variant="destructive"
+          autofocus
           @click="onConfirm"
         >
           {{ t('dialogs.deleteIrreversibly.delete') }}

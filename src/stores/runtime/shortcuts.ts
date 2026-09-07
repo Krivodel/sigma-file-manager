@@ -369,6 +369,14 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
     isReadOnly: false,
   },
   {
+    id: 'undoDelete',
+    labelKey: 'shortcuts.undoDelete',
+    defaultKeys: { ctrl: true, key: 'z' },
+    scope: 'navigator',
+    conditions: { inputFieldIsActive: false, dialogIsOpened: false },
+    isReadOnly: false,
+  },
+  {
     id: 'deletePermanently',
     labelKey: 'shortcuts.deleteSelectedItemsFromDrive',
     defaultKeys: {

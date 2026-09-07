@@ -115,6 +115,7 @@ export type ShortcutId
     | 'selectAll'
     | 'delete'
     | 'deletePermanently'
+    | 'undoDelete'
     | 'rename'
     | 'escape'
     | 'quickView'

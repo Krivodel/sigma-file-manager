@@ -719,8 +719,13 @@ export function useFileBrowserNavigation(
   }
 
   async function navigateToPath(path: string) {
+    const normalizedTarget = normalizePath(path);
+    const previousPath = currentPath.value;
     cancelPendingDirectoryRecord();
     await readDir(path);
+    if (previousPath && normalizedTarget !== previousPath && getParentOfPath(previousPath) === normalizedTarget) {
+      pendingBackSelectionPath.value = previousPath;
+    }
     schedulePendingDirectoryRecordIfCurrent(path);
   }
 

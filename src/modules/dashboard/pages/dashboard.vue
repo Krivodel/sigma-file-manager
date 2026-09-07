@@ -5,6 +5,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import {
@@ -194,6 +195,9 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
 }
 
 async function handleDeleteTag(tagId: string) {
+  const tag = tags.value.find(item => item.id === tagId);
+  if (!tag) return;
+  await userStatsStore.deleteTag(tagId);
   await userStatsStore.deleteTag(tagId);
 }
 
