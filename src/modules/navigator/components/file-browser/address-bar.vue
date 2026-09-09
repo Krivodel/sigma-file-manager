@@ -230,7 +230,6 @@ onUnmounted(() => {
       data-e2e-root="address-bar-breadcrumbs"
       :data-e2e-current-path="props.currentPath ?? ''"
       @wheel="handleBreadcrumbsWheel"
-      @click="openEditor"
     >
       <div class="address-bar__breadcrumbs-inner">
         <template
@@ -308,6 +307,11 @@ onUnmounted(() => {
           </DropdownMenu>
         </template>
       </div>
+      <div
+        class="address-bar__breadcrumbs-empty-space"
+        aria-hidden="true"
+        @click="openEditor"
+      />
     </div>
     <Tooltip>
       <TooltipTrigger as-child>
@@ -373,7 +377,7 @@ onUnmounted(() => {
   flex: 1;
   align-items: center;
   padding: 0 2px;
-  cursor: text;
+  cursor: default;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -387,6 +391,13 @@ onUnmounted(() => {
   min-width: max-content;
   align-items: center;
   padding-inline-end: 8px;
+}
+
+.address-bar__breadcrumbs-empty-space {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  cursor: text;
 }
 
 .address-bar__part {
