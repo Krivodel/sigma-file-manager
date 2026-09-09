@@ -101,7 +101,8 @@
       "noteGroup": "笔记分组",
       "itemPath": "路径",
       "settingTags": "设置标签"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "全局搜索",

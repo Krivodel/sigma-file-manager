@@ -101,7 +101,8 @@
       "noteGroup": "ノート グループ",
       "itemPath": "アイテムパス",
       "settingTags": "タグの設定"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "グローバル検索",

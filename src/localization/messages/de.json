@@ -101,7 +101,8 @@
       "noteGroup": "Notizgruppe",
       "itemPath": "Elementpfad",
       "settingTags": "Tags setzen"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "Globale Suche",

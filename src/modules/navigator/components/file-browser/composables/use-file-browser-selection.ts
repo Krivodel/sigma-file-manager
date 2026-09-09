@@ -607,6 +607,17 @@ export function useFileBrowserSelection(
     return false;
   }
 
+  function handleExternalDropCompleted(targetPath: string, success: boolean, error?: string) {
+    if (success) {
+      onRefresh();
+      return;
+    }
+
+    if (error) {
+      toast.error(error);
+    }
+  }
+
   async function handleExternalUrlDrop(urls: string[], targetPath: string): Promise<boolean> {
     if (urls.length === 0) {
       return false;
@@ -1138,6 +1149,7 @@ export function useFileBrowserSelection(
     createLinksForEntries,
     pasteItems,
     handleExternalDrop,
+    handleExternalDropCompleted,
     handleExternalUrlDrop,
     deleteItems,
     startRename,

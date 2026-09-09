@@ -62,7 +62,7 @@ watch(
     >
       <ScrollAreaRoot
         class="sigma-ui-combobox-list__scroll-area"
-        type="always"
+        type="auto"
       >
         <ScrollAreaViewport class="sigma-ui-combobox-list__viewport">
           <ComboboxViewport>

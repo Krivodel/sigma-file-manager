@@ -46,6 +46,7 @@ export type DirEntry = {
   is_dir: boolean;
   is_symlink: boolean;
   is_hidden: boolean;
+  is_system?: boolean;
   drive_metadata?: DriveEntryMetadata | null;
   link_type?: DirEntryLinkType | null;
   link_target?: string | null;

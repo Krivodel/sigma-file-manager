@@ -545,6 +545,7 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
 .file-browser-list-view__list {
   position: relative;
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
 }
 
@@ -553,7 +554,7 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
   display: flex;
   flex-direction: column;
   inset-inline: 0;
-  will-change: transform;
+  top: 0;
 }
 
 .file-browser-list-view__list--animate {

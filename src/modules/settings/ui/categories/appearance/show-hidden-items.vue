@@ -15,9 +15,14 @@ const userSettingsStore = useUserSettingsStore();
 const { t } = useI18n();
 
 const showHiddenFiles = computed(() => userSettingsStore.userSettings.navigator.showHiddenFiles);
+const showSystemFiles = computed(() => userSettingsStore.userSettings.navigator.showSystemFiles ?? false);
 
 function setShowHiddenFiles(checked: boolean) {
   userSettingsStore.set('navigator.showHiddenFiles', checked);
+}
+
+function setShowSystemFiles(checked: boolean) {
+  userSettingsStore.set('navigator.showSystemFiles', checked);
 }
 </script>
 
@@ -29,6 +34,15 @@ function setShowHiddenFiles(checked: boolean) {
     <Switch
       :model-value="showHiddenFiles"
       @update:model-value="setShowHiddenFiles"
+    />
+  </SettingsItem>
+  <SettingsItem
+    :title="t('filter.showSystemFiles')"
+    :icon="EyeOffIcon"
+  >
+    <Switch
+      :model-value="showSystemFiles"
+      @update:model-value="setShowSystemFiles"
     />
   </SettingsItem>
 </template>

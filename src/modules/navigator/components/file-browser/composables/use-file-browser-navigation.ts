@@ -117,6 +117,25 @@ export function useFileBrowserNavigation(
     return getNavigableParentPath(path, platformStore.currentPlatform);
   }
 
+  function getEntryPathOnAncestorRoute(ancestorPath: string, descendantPath: string): string | null {
+    const normalizedAncestor = normalizePath(ancestorPath);
+    let currentPathOnRoute = normalizePath(descendantPath);
+    let entryPath = currentPathOnRoute;
+
+    while (currentPathOnRoute !== normalizedAncestor) {
+      const parentPath = getParentOfPath(currentPathOnRoute);
+
+      if (!parentPath) {
+        return null;
+      }
+
+      entryPath = currentPathOnRoute;
+      currentPathOnRoute = normalizePath(parentPath);
+    }
+
+    return entryPath === normalizedAncestor ? null : entryPath;
+  }
+
   async function loadDirectoryContents(path: string, options?: ReadDirOptions): Promise<DirContents> {
     return resolveDirectoryContents(path, options ?? createReadDirOptions());
   }
@@ -723,9 +742,11 @@ export function useFileBrowserNavigation(
     const previousPath = currentPath.value;
     cancelPendingDirectoryRecord();
     await readDir(path);
-    if (previousPath && normalizedTarget !== previousPath && getParentOfPath(previousPath) === normalizedTarget) {
-      pendingBackSelectionPath.value = previousPath;
+
+    if (previousPath && normalizedTarget !== normalizePath(previousPath)) {
+      pendingBackSelectionPath.value = getEntryPathOnAncestorRoute(normalizedTarget, previousPath);
     }
+
     schedulePendingDirectoryRecordIfCurrent(path);
   }
 

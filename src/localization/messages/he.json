@@ -101,7 +101,8 @@
       "noteGroup": "קבוצת הפתקים",
       "itemPath": "נתיב הפריט",
       "settingTags": "תגיות ההגדרה"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "statusCenter": {
     "title": "מרכז הסטטוס",

@@ -19,6 +19,7 @@ interface Props extends ScrollAreaRootProps {
 
 const props = withDefaults(defineProps<Props>(), {
   orientation: 'vertical',
+  type: 'auto',
 });
 </script>
 

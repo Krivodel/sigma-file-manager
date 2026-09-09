@@ -1136,10 +1136,10 @@ async function open(modeToOpen: AddressBarEditorMode): Promise<void> {
     await refreshSuggestions(query.value, 'preserve');
   });
 
-  await moveAddressBarInputCaretToEndAfterPaint();
+  await selectAddressBarInputAfterPaint();
 }
 
-async function moveAddressBarInputCaretToEndAfterPaint(): Promise<void> {
+async function selectAddressBarInputAfterPaint(): Promise<void> {
   await nextTick();
   requestAnimationFrame(() => {
     const inputElement = getAddressBarInputElement();
@@ -1148,8 +1148,7 @@ async function moveAddressBarInputCaretToEndAfterPaint(): Promise<void> {
       return;
     }
 
-    const length = inputElement.value.length;
-    inputElement.setSelectionRange(length, length);
+    inputElement.select();
   });
 }
 
@@ -1381,7 +1380,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   inset-inline: 0;
-  will-change: transform;
+  top: 0;
 }
 
 .address-bar-editor__empty {

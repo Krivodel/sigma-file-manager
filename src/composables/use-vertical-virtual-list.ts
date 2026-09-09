@@ -176,7 +176,7 @@ export function useVerticalVirtualList<Item>(options: {
   }));
 
   const windowStyle = computed(() => ({
-    transform: `translate3d(0, ${windowOffsetPx.value}px, 0)`,
+    top: `${windowOffsetPx.value}px`,
   }));
 
   function syncViewportMetrics(viewport: HTMLElement) {

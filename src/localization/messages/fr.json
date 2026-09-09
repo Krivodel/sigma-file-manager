@@ -101,7 +101,8 @@
       "noteGroup": "groupe de notes",
       "itemPath": "chemin de l'élément",
       "settingTags": "définir des balises"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "Recherche globale",

@@ -4,7 +4,8 @@
 
 use super::blocking_timeout::{with_blocking_timeout, BlockingTimeoutError};
 use crate::utils::{
-    is_hidden_from_metadata, metadata_times_unix_ms, normalize_path, path_extension_lowercase,
+    is_hidden_from_metadata, is_system_from_metadata, metadata_times_unix_ms, normalize_path,
+    path_extension_lowercase,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -627,6 +628,7 @@ fn read_entry(path: &Path, options: ReadEntryOptions) -> Option<DirEntry> {
         is_dir,
         is_symlink,
         is_hidden: is_hidden_from_metadata(path, metadata_for_type),
+        is_system: is_system_from_metadata(metadata_for_type),
         link_type,
         link_target,
         link_status,

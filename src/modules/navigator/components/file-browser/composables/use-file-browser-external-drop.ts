@@ -5,6 +5,7 @@
 import { ref, onMounted, onUnmounted, type Ref } from 'vue';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { storeToRefs } from 'pinia';
 import type { DragOperationType } from './use-file-browser-drag';
@@ -22,6 +23,7 @@ export function useFileBrowserExternalDrop(options: {
   currentPath: Ref<string>;
   entriesContainerRef: Ref<Element | null>;
   onDrop: (sourcePaths: string[], targetPath: string, operation: DragOperationType) => void;
+  onDropCompleted?: (targetPath: string, success: boolean, error?: string) => void;
   onUrlDrop: (urls: string[], targetPath: string) => void;
   disableBackgroundDrop?: boolean;
 }) {
@@ -45,6 +47,10 @@ export function useFileBrowserExternalDrop(options: {
     x: number;
     y: number;
   } | null = null;
+
+  function setNativeDropTarget(path: string | null) {
+    void invoke('set_external_drop_target', { path }).catch(() => undefined);
+  }
 
   function toLogicalPosition(physicalX: number, physicalY: number): {
     x: number;
@@ -163,6 +169,8 @@ export function useFileBrowserExternalDrop(options: {
         updateDropTargetAttributes(newTargetPath);
       }
 
+      setNativeDropTarget(newTargetPath || options.currentPath.value);
+
       return;
     }
 
@@ -170,6 +178,8 @@ export function useFileBrowserExternalDrop(options: {
       currentDropTargetPath = '';
       updateDropTargetAttributes('');
     }
+
+    setNativeDropTarget(options.currentPath.value);
 
     isTargetingEntry.value = false;
   }
@@ -218,6 +228,7 @@ export function useFileBrowserExternalDrop(options: {
     }
 
     updateDropTargetAttributes('');
+    setNativeDropTarget(null);
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
   }
@@ -232,6 +243,7 @@ export function useFileBrowserExternalDrop(options: {
     isExternalDragActive.value = true;
     isUrlDrop.value = urlDrop;
     externalDragOperationType.value = urlDrop ? 'copy' : 'move';
+    setNativeDropTarget(options.currentPath.value);
     collectDropTargets();
     getCurrentWindow().setFocus();
     dismissalLayerId = dismissalLayerStore.registerLayer('drag', () => resetState(), 300);
@@ -253,6 +265,19 @@ export function useFileBrowserExternalDrop(options: {
       x: number;
       y: number;
     };
+  };
+
+  type FileDropEventPayload = {
+    paths: string[];
+    position: {
+      x: number;
+      y: number;
+    };
+    operation?: 'copy' | 'move';
+    handled?: boolean;
+    success?: boolean;
+    error?: string;
+    target_path?: string;
   };
 
   onMounted(() => {
@@ -299,17 +324,20 @@ export function useFileBrowserExternalDrop(options: {
         }
 
         if (event.payload.type === 'enter') {
-          const paths = (event.payload.paths as string[]) ?? [];
-          const position = event.payload.position as {
-            x: number;
-            y: number;
-          };
+          const payload = event.payload as typeof event.payload & FileDropEventPayload;
+          const paths = payload.paths ?? [];
+          const position = payload.position;
 
           currentDragHasPaths = paths.length > 0;
           externalDragItemCount.value = currentDragHasPaths ? paths.length : 1;
 
           if (isPhysicalPositionWithinComponent(position.x, position.y)) {
             activateDrag(!currentDragHasPaths);
+
+            if (payload.operation === 'copy' || payload.operation === 'move') {
+              externalDragOperationType.value = payload.operation;
+            }
+
             updateTargetAtPhysicalPosition(position.x, position.y);
           }
         }
@@ -337,12 +365,29 @@ export function useFileBrowserExternalDrop(options: {
           resetState();
         }
         else if (event.payload.type === 'drop') {
-          const paths = (event.payload.paths as string[]) ?? [];
+          const payload = event.payload as typeof event.payload & FileDropEventPayload;
+          const paths = payload.paths ?? [];
+
+          if (payload.handled) {
+            const wasActive = isExternalDragActive.value;
+            const targetPath = payload.target_path || resolveDropTargetPath();
+            const success = payload.success === true;
+
+            resetState();
+
+            if (wasActive && targetPath) {
+              options.onDropCompleted?.(targetPath, success, payload.error);
+            }
+
+            return;
+          }
 
           if (paths.length > 0) {
             const wasActive = isExternalDragActive.value;
             const targetPath = resolveDropTargetPath();
-            const operation = externalDragOperationType.value;
+            const operation = payload.operation === 'copy' || payload.operation === 'move'
+              ? payload.operation
+              : externalDragOperationType.value;
 
             resetState();
 

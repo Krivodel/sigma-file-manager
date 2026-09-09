@@ -101,7 +101,8 @@
       "noteGroup": "nhóm ghi chú",
       "itemPath": "đường dẫn mục",
       "settingTags": "thiết lập thẻ"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "Tìm kiếm toàn cầu",

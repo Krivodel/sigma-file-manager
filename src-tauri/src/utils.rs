@@ -72,6 +72,22 @@ pub fn is_hidden_from_metadata(path: &Path, metadata: &Metadata) -> bool {
     }
 }
 
+pub fn is_system_from_metadata(metadata: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+
+        const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+        (metadata.file_attributes() & FILE_ATTRIBUTE_SYSTEM) != 0
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
 pub fn is_hidden_path(path: &Path) -> bool {
     #[cfg(windows)]
     {

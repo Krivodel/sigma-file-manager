@@ -325,6 +325,7 @@ pub fn run() {
             archive::encoding::check_archive,
             copy_move_job::start_copy_move_job,
             copy_move_job::cancel_copy_move_job,
+            url_drop::set_external_drop_target,
             delete_job::start_delete_job,
             delete_job::cancel_delete_job,
             delete_job::restore_trash_items,

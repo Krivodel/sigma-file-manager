@@ -91,6 +91,7 @@
   "filter": {
     "filter": "Filter",
     "showHiddenItems": "Show Hidden Items",
+    "showSystemFiles": "Show protected system files",
     "prefixes": {
       "itemName": "item name",
       "directoryItemCount": "directory item count",

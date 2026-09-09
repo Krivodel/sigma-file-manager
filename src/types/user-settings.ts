@@ -320,6 +320,7 @@ export type NavigatorFolderSettings = {
   gridSortColumn: ListSortColumn | null;
   gridSortDirection: ListSortDirection;
   showHiddenFiles: boolean;
+  showSystemFiles?: boolean;
 };
 export type NavigatorFolderSettingsMap = Record<string, NavigatorFolderSettings>;
 
@@ -329,6 +330,7 @@ export type UserSettingsNavigator = {
   layout: NavigatorLayout;
   infoPanel: UserSettingsNavigatorInfoPanel;
   showHiddenFiles: boolean;
+  showSystemFiles?: boolean;
   splitViewMode: SplitViewMode;
   folderIconTheme: NavigatorIconTheme;
   fileIconTheme: NavigatorIconTheme;

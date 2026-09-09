@@ -97,7 +97,8 @@
       "noteGroup": "گروه یادداشت",
       "itemPath": "مسیر مورد",
       "settingTags": "تنظیم برچسب ها"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "جستجوی جهانی",

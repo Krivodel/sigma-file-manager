@@ -91,6 +91,7 @@
   "filter": {
     "filter": "Фильтр",
     "showHiddenItems": "Показать скрытые элементы",
+    "showSystemFiles": "Показать защищённые системные файлы",
     "prefixes": {
       "itemName": "имя файла",
       "directoryItemCount": "количество файлов",

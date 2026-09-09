@@ -396,7 +396,7 @@ export function useFileBrowserVirtualLayout(options: {
   }));
 
   const windowStyle = computed(() => ({
-    transform: `translate3d(0, ${offsetY.value}px, 0)`,
+    top: `${offsetY.value}px`,
   }));
 
   function updateViewportSize() {

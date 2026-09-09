@@ -35,6 +35,7 @@ import { useShortcutsStore } from '@/stores/runtime/shortcuts';
 import type { SplitViewMode } from '@/types/user-settings';
 import { useInfoPanelLayout } from '@/modules/navigator/components/info-panel/composables/use-info-panel-layout';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 import NavigatorLayoutSortControls from './navigator-layout-sort-controls.vue';
 
 type LayoutType = 'list' | 'grid';
@@ -63,7 +64,14 @@ const currentLayout = computed(() => {
   return layoutName === 'compact-list' ? 'list' : layoutName;
 });
 
-const showHiddenFiles = computed(() => userSettingsStore.userSettings.navigator.showHiddenFiles);
+const folderSettings = computed(() => props.currentPath
+  ? resolveNavigatorFolderSettings(userSettingsStore.userSettings.navigator, props.currentPath)
+  : null);
+const showHiddenFiles = computed(() => folderSettings.value?.showHiddenFiles
+  ?? userSettingsStore.userSettings.navigator.showHiddenFiles);
+const showSystemFiles = computed(() => folderSettings.value?.showSystemFiles
+  ?? userSettingsStore.userSettings.navigator.showSystemFiles
+  ?? false);
 const listRowHeight = computed(() => userSettingsStore.userSettings.navigator.listRowHeight ?? 42);
 const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.showTextFilePreviews ?? false);
 const {
@@ -93,8 +101,22 @@ async function setLayout(layoutName: LayoutType) {
   });
 }
 
-function handleToggleHiddenFiles(checked: boolean) {
-  userSettingsStore.set('navigator.showHiddenFiles', checked);
+async function handleToggleHiddenFiles(checked: boolean) {
+  if (props.currentPath) {
+    await persistNavigatorOptions({ folder: props.currentPath }, { showHiddenFiles: checked });
+    return;
+  }
+
+  await userSettingsStore.set('navigator.showHiddenFiles', checked);
+}
+
+async function handleToggleSystemFiles(checked: boolean) {
+  if (props.currentPath) {
+    await persistNavigatorOptions({ folder: props.currentPath }, { showSystemFiles: checked });
+    return;
+  }
+
+  await userSettingsStore.set('navigator.showSystemFiles', checked);
 }
 
 function setListRowHeight(height: number) {
@@ -208,7 +230,18 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
               <Switch
                 class="navigator-settings-menu__switch"
                 :model-value="showHiddenFiles"
-                @update:model-value="handleToggleHiddenFiles(!showHiddenFiles)"
+                @update:model-value="handleToggleHiddenFiles"
+              />
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              class="navigator-settings-menu__item"
+              @select.prevent
+            >
+              <span class="navigator-settings-menu__item-label">{{ t('filter.showSystemFiles') }}</span>
+              <Switch
+                class="navigator-settings-menu__switch"
+                :model-value="showSystemFiles"
+                @update:model-value="handleToggleSystemFiles"
               />
             </DropdownMenuItem>
             <DropdownMenuItem

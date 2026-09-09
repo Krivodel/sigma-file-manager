@@ -68,6 +68,13 @@ function getGlobalNavigatorOptionEntries(
     });
   }
 
+  if (patch.showSystemFiles !== undefined) {
+    entries.push({
+      key: 'navigator.showSystemFiles',
+      value: patch.showSystemFiles,
+    });
+  }
+
   return entries;
 }
 

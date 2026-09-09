@@ -101,7 +101,8 @@
       "noteGroup": "नोट समूह",
       "itemPath": "आइटम पथ",
       "settingTags": "टैग सेट करना"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "statusCenter": {
     "title": "स्थिति केंद्र",

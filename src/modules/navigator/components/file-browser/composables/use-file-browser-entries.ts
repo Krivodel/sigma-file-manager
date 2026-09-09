@@ -30,6 +30,7 @@ export function useFileBrowserEntries(
   dirContents: Ref<DirectoryContents | null>,
   filterQuery: Ref<string>,
   showHiddenFiles: Ref<boolean>,
+  showSystemFiles: Ref<boolean>,
   sortColumn: Ref<ListSortColumn | null>,
   sortDirection: Ref<ListSortDirection>,
   applySort: ComputedRef<boolean>,
@@ -52,7 +53,11 @@ export function useFileBrowserEntries(
     if (!dirContents.value) return [];
     let items = dirContents.value.entries;
 
-    items = items.filter(item => !isAlwaysHiddenWindowsSystemEntry(item.path, item.name));
+    if (!showSystemFiles.value) {
+      items = items.filter(item => (
+        !item.is_system && !isAlwaysHiddenWindowsSystemEntry(item.path, item.name)
+      ));
+    }
 
     if (!showHiddenFiles.value) {
       items = items.filter(item => !isHiddenFile(item));

@@ -94,6 +94,7 @@ export function createNavigatorFolderSettingsSnapshot(
     gridSortColumn: navigator.gridSortColumn,
     gridSortDirection: navigator.gridSortDirection,
     showHiddenFiles: navigator.showHiddenFiles,
+    showSystemFiles: navigator.showSystemFiles ?? false,
   };
 }
 
@@ -110,6 +111,7 @@ function mergeFolderSettingsWithGlobal(
     gridSortColumn: resolveSortColumn(folderSettings.gridSortColumn, globalSnapshot.gridSortColumn),
     gridSortDirection: resolveSortDirection(folderSettings.gridSortDirection, globalSnapshot.gridSortDirection),
     showHiddenFiles: resolveBoolean(folderSettings.showHiddenFiles, globalSnapshot.showHiddenFiles),
+    showSystemFiles: resolveBoolean(folderSettings.showSystemFiles, globalSnapshot.showSystemFiles ?? false),
   };
 }
 

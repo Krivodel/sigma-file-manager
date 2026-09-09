@@ -101,7 +101,8 @@
       "noteGroup": "not grubu",
       "itemPath": "öğe yolu",
       "settingTags": "setting tags"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "Küresel arama",

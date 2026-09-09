@@ -119,6 +119,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
         autoplayVideoPreview: false,
       },
       showHiddenFiles: false,
+      showSystemFiles: false,
       splitViewMode: 'split',
       folderIconTheme: BUILTIN_NAVIGATOR_ICON_THEME_IDS.system,
       fileIconTheme: BUILTIN_NAVIGATOR_ICON_THEME_IDS.system,

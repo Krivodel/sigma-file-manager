@@ -101,7 +101,8 @@
       "noteGroup": "نوٹ گروپ",
       "itemPath": "شے کا راستہ",
       "settingTags": "ترتیبات کے ٹیگ"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "statusCenter": {
     "title": "حالت مرکز",

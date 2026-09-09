@@ -43,6 +43,7 @@ const contentStyle = computed(() => {
     '--file-browser-list-columns': listColumnsTemplate.value,
     '--file-browser-list-side-gutter': `${listSideGutter}px`,
     '--file-browser-grid-gap': `${gridGap}px`,
+    '--file-browser-virtual-content-height': `${ctx.virtualOffsetY.value + ctx.virtualTotalSize.value}px`,
     '--navigator-list-view-entry-height': `${userSettingsStore.userSettings.navigator.listRowHeight ?? 42}px`,
   };
 });
@@ -197,8 +198,9 @@ function handleViewportScroll(event: Event) {
 
 .file-browser__content-inner {
   display: flex;
+  height: max(100%, var(--file-browser-virtual-content-height, 0px));
   min-height: 0;
-  flex: 1;
+  flex: 0 0 auto;
   flex-direction: column;
 }
 

@@ -101,7 +101,8 @@
       "noteGroup": "skupina opombe",
       "itemPath": "pot predmeta",
       "settingTags": "oznake nastavitev"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "statusCenter": {
     "title": "Center stanja",

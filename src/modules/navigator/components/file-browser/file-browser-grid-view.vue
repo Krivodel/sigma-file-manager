@@ -193,7 +193,7 @@ function getSectionRowStyle(row: FileBrowserGridSectionVirtualRow): Record<strin
   display: flex;
   flex-direction: column;
   inset-inline: 0;
-  will-change: transform;
+  top: 0;
 }
 
 .file-browser-grid-view__section-bar-wrapper,

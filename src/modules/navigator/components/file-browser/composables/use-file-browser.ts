@@ -137,6 +137,7 @@ function setupNavigationDataSource(
     navigation.currentPath.value,
   ));
   const showHiddenFiles = computed(() => folderSettings.value.showHiddenFiles);
+  const showSystemFiles = computed(() => folderSettings.value.showSystemFiles ?? false);
   const sortSettings = computed(() => options.layout() === 'grid'
     ? {
         column: folderSettings.value.gridSortColumn,
@@ -156,6 +157,7 @@ function setupNavigationDataSource(
     navigation.dirContents,
     filter.filterQuery,
     showHiddenFiles,
+    showSystemFiles,
     sortColumn,
     sortDirection,
     applySort,
@@ -213,6 +215,7 @@ function setupExternalDataSource(options: UseFileBrowserOptions): DataSource {
 
   const externalDirContents = computed(() => ({ entries: getEntries() }));
   const showAllEntries = computed(() => true);
+  const showAllSystemEntries = computed(() => true);
   const emptyFilterQuery = ref('');
   const sortSettings = createNavigatorSortSettingsComputed(
     () => userSettingsStore.userSettings.navigator,
@@ -228,6 +231,7 @@ function setupExternalDataSource(options: UseFileBrowserOptions): DataSource {
     externalDirContents,
     emptyFilterQuery,
     showAllEntries,
+    showAllSystemEntries,
     sortColumn,
     sortDirection,
     applySort,
@@ -437,6 +441,9 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     disableBackgroundDrop: isExternalMode,
     onDrop: (sourcePaths, targetPath, operation) => {
       selection.handleExternalDrop(sourcePaths, targetPath, operation);
+    },
+    onDropCompleted: (targetPath, success, error) => {
+      selection.handleExternalDropCompleted(targetPath, success, error);
     },
     onUrlDrop: (urls, targetPath) => {
       selection.handleExternalUrlDrop(urls, targetPath);

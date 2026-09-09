@@ -101,7 +101,8 @@
       "noteGroup": "gruppo della nota",
       "itemPath": "percorso dell'oggetto",
       "settingTags": "tag delle impostazioni"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "globalSearch": {
     "globalSearch": "Ricerca globale",
