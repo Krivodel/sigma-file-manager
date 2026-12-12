@@ -19,6 +19,11 @@ import type { UserSettingsNavigator } from '@/types/user-settings';
 function createNavigatorSettings(overrides: Partial<UserSettingsNavigator> = {}): UserSettingsNavigator {
   return {
     lastTabCloseBehavior: 'createDefaultTab',
+    showPrintInContextMenu: false,
+    defaultDirectory: {
+      kind: 'userHome',
+      customPath: '',
+    },
     boldActiveTabTitle: false,
     splitViewMode: 'split',
     layout: {
@@ -40,9 +45,21 @@ function createNavigatorSettings(overrides: Partial<UserSettingsNavigator> = {})
       showFullSizeImagePreview: false,
       muteVideoPreviewByDefault: false,
       autoplayVideoPreview: false,
+      autoPreviewFileTypes: {
+        image: true,
+        video: true,
+        audio: true,
+        pdf: true,
+        text: true,
+      },
+      autoPreviewMaxSizeMb: 25,
+    },
+    navigationPanel: {
+      show: false,
+      widthPx: null,
     },
     showHiddenFiles: false,
-    showPrintInContextMenu: false,
+    folderSettings: {},
     folderIconTheme: 'sigma',
     fileIconTheme: 'sigma',
     listColumnVisibility: {
@@ -66,6 +83,7 @@ function createNavigatorSettings(overrides: Partial<UserSettingsNavigator> = {})
     gridSortDirection: 'asc',
     enableBoxSelection: false,
     increaseFileViewGaps: false,
+    grouping: 'kind',
     ...overrides,
   };
 }

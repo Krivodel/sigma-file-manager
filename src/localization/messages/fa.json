@@ -77,6 +77,8 @@
   },
   "tabs": {
     "newTab": "برگه جدید",
+    "duplicateTab": "تکرار برگه",
+    "separateTabs": "جدا کردن برگه‌ها",
     "closeOtherTabs": "بستن سایر برگه ها",
     "closeDuplicateTabs": "بستن همه تکراری‌ها",
     "closeAllTabs": "بستن همه برگه ها",
@@ -161,6 +163,10 @@
     "newDirectoryFile": "دایرکتوری / فایل جدید",
     "newDirectory": "دایرکتوری جدید",
     "newFile": "فایل جدید",
+    "navigationPanel": "پانل ناوبری",
+    "navigationPanelTree": "درخت",
+    "navigationPanelEmpty": "پوشه‌ای نیست",
+    "navigationPanelNoNestedDirs": "پوشه تودرتو نیست",
     "reloadCurrentDirectory": "بارگیری مجدد فهرست فعلی"
   },
   "dashboard": {
@@ -169,7 +175,13 @@
       "favorites": "موردعلاقه‌ها",
       "tagged": "برچسب‌گذاری شده",
       "frequent": "پرکاربرد",
-      "history": "تاریخچه"
+      "history": "اخیراً مشاهده‌شده"
+    },
+    "countScope": {
+      "total": "کل",
+      "last": "اخیر",
+      "totalItems": "مورد در کل",
+      "lastItems": "مورد اخیر"
     },
     "emptyFavorites": "هنوز موردعلاقه‌ای وجود ندارد",
     "emptyFavoritesDescription": "روی هر فایل یا پوشه در ناوبر راست کلیک کنید و \"افزودن به موردعلاقه‌ها\" را انتخاب کنید.",
@@ -185,8 +197,34 @@
     "daysAgo": "{n} روز پیش | {n} روز پیش | {n} روز پیش | {n} روز پیش",
     "openedCount": "{n} بار باز شده | {n} بار باز شده | {n} بار باز شده | {n} بار باز شده",
     "actions": {
-      "clearAll": "حذف همه از این لیست",
-      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
+      "openContainingFolder": "باز کردن پوشه حاوی",
+      "clearAll": "برداشتن همه از این فهرست",
+      "clearAllConfirmTitle": "همه از این فهرست حذف شود؟",
+      "clearAllConfirmDescription": "این کار قابل بازگشت نیست.",
+      "confirmRemove": "برداشتن",
+      "removeAllTags": "برداشتن همه برچسب‌ها",
+      "removeAllTagsConfirmTitle": "همه برچسب‌ها از موارد برداشته شود؟",
+      "removeAllTagsConfirmDescription": "همه موارد بدون برچسب می‌شوند. نام برچسب‌ها می‌ماند.",
+      "deleteTagConfirmTitle": "این برچسب حذف شود؟",
+      "deleteTagConfirmDescription": "برچسب حذف می‌شود و از همه موارد برداشته می‌شود."
+    },
+    "emptyTagItems": "موردی با این برچسب نیست",
+    "tagItems": "برچسب‌گذاری موارد",
+    "untag": "برداشتن برچسب",
+    "typeFilter": {
+      "label": "فیلتر بر اساس نوع",
+      "all": "همه",
+      "documents": "اسناد",
+      "archives": "آرشیوها",
+      "showAll": "نمایش همه",
+      "more": "فیلترهای بیشتر"
+    },
+    "sort": {
+      "label": "مرتب‌سازی",
+      "custom": "سفارشی",
+      "name": "نام",
+      "dateAdded": "تاریخ افزودن",
+      "path": "مسیر"
     }
   },
   "settingsCategories": {
@@ -219,6 +257,26 @@
         "increaseFileViewGapsDescription": "padding کناری در نمای فهرست اضافه می‌کند و فاصله‌ها در نمای شبکه‌ای را برای هدف‌گیری آسان‌تر افزایش می‌دهد.",
         "showPrintInContextMenu": "Show Print in the context menu",
         "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting."
+      },
+      "defaultTerminal": {
+        "title": "ترمینال پیش‌فرض",
+        "description": "انتخاب کنید کدام ترمینال با باز کردن در ترمینال اجرا شود.",
+        "systemDefault": "پیش‌فرض سیستم",
+        "custom": "سفارشی",
+        "command": "فرمان",
+        "commandPlaceholder": "مسیر یا فرمان، برای مثال kitty",
+        "arguments": "آرگومان‌ها",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "برای مسیر پوشه از {placeholder} استفاده کنید. مسیر به عنوان آرگومان فرستاده می‌شود، نه از طریق پوسته. اگر آن را ننویسید، ترمینال در همان پوشه شروع می‌شود.",
+        "notInstalled": "این ترمینال نصب نشده است. تا وقتی در دسترس باشد، باز کردن در ترمینال از پیش‌فرض سیستم استفاده می‌کند.",
+        "commandNotFound": "این فرمان پیدا نشد.",
+        "commandInvalid": "فرمان ترمینال معتبر نیست.",
+        "argumentsInvalid": "آرگومان‌ها گیومه بسته نشده دارند."
+      },
+      "startupPage": {
+        "title": "صفحه راه‌اندازی",
+        "description": "صفحه‌ای را که هنگام شروع برنامه نشان داده می‌شود انتخاب کنید.",
+        "last": "آخرین صفحه"
       }
     },
     "actions": {
@@ -248,16 +306,20 @@
         "darken": "تیره",
         "lighten": "روشن",
         "color-dodge": "رنگ روشن",
+        "plus-lighter": "محو خطی (افزودن)",
         "color-burn": "رنگ سوخته",
         "hard-light": "نور سخت",
         "soft-light": "نور نرم",
         "difference": "تفاوت",
         "exclusion": "استثنا",
-        "hue": "فام",
-        "saturation": "اشباع",
         "color": "رنگ",
         "luminosity": "درخشندگی"
       },
+      "blendTarget": "ترکیب با",
+      "blendTargetUi": "رابط کاربری",
+      "blendTargetFill": "رنگ پرکننده",
+      "blendTint": "رنگ پرکننده",
+      "blendTintCustom": "رنگ سفارشی",
       "overlayBackground": "پس زمینه روکش",
       "selectNextBackground": "انتخاب پس زمینه بعدی",
       "useTheSameSettingsForAllPages": "استفاده از تنظیمات یکسان برای همه صفحات",
@@ -319,9 +381,9 @@
     },
     "clipboard": {
       "title": "کلیپ‌بورد",
-      "showToolbarForExternalImages": "نمایش نوار ابزار کلیپ‌بورد برای تصاویر کپی‌شده در برنامه‌های دیگر",
-      "showToolbarForExternalPaths": "نمایش نوار ابزار کلیپ‌بورد برای مسیرهای فایل کپی‌شده در برنامه‌های دیگر",
-      "pasteStillWorksWhenHidden": "وقتی این گزینه‌ها غیرفعال هستند، چسباندن با {shortcut} همچنان کار می‌کند. فقط نوار ابزار کلیپ‌بورد نمایش داده نمی‌شود."
+      "showToolbarForExternalImages": "نمایش ابزارک کلیپ‌بورد برای تصاویر کپی‌شده در برنامه‌های دیگر",
+      "showToolbarForExternalPaths": "نمایش ابزارک کلیپ‌بورد برای فایل‌های کپی یا برش‌شده در برنامه‌های دیگر",
+      "pasteStillWorksWhenHidden": "چسباندن با {shortcut} در صورت غیرفعال بودن نیز کار می‌کند."
     },
     "homePageMediaBanner": {
       "title": "بنر رسانه صفحه اصلی"
@@ -337,7 +399,20 @@
       "muteVideoPreviewByDefault": "بی‌صدا کردن پیش‌نمایش ویدیو به‌صورت پیش‌فرض",
       "muteVideoPreviewByDefaultDescription": "ویدیوها را در پیش‌نمایش پانل اطلاعات به‌صورت خودکار بی‌صدا می‌کند تا هنگام مرور پوشه‌ها صدای ناخواسته پخش نشود.",
       "autoplayVideoPreview": "پخش خودکار پیش‌نمایش ویدیو",
-      "autoplayVideoPreviewDescription": "هنگام انتخاب یک فایل ویدیویی، پخش را در پیش‌نمایش پانل اطلاعات آغاز می‌کند."
+      "autoplayVideoPreviewDescription": "هنگام انتخاب یک فایل ویدیویی، پخش را در پیش‌نمایش پانل اطلاعات آغاز می‌کند.",
+      "autoPreviewFileTypes": "پیش‌نمایش خودکار",
+      "autoPreviewFileTypesDescription": "نوع فایل‌هایی که با انتخاب، پیش‌نمایش آن‌ها بارگذاری می‌شود. نوع‌های انتخاب‌نشده دکمه \"بارگذاری پیش‌نمایش\" را نشان می‌دهند.",
+      "previewFileTypes": {
+        "image": "تصاویر",
+        "video": "ویدیوها",
+        "audio": "صدا",
+        "pdf": "PDF",
+        "text": "متن"
+      },
+      "autoPreviewMaxSize": "محدودیت فایل بزرگ",
+      "autoPreviewMaxSizeDescription": "فایل‌های PDF و تصاویر با اندازه کامل که بزرگ‌تر از این هستند، به جای بارگذاری، دکمه \"بارگذاری پیش‌نمایش\" را نشان می‌دهند تا انتخاب آن‌ها برای تغییر نام یا جابه‌جایی سریع بماند.",
+      "autoPreviewSizeOption": "{size} مگابایت",
+      "autoPreviewNoLimit": "بدون محدودیت"
     },
     "addressBar": {
       "addressBarActions": "عملکردهای نوار آدرس",
@@ -373,19 +448,29 @@
       "systemIconsDirectories": "پوشه‌ها",
       "systemIconsFiles": "فایل‌ها",
       "sortBy": "مرتب‌سازی بر اساس",
+      "sorting": "مرتب‌سازی",
       "sortAscending": "صعودی",
       "sortDescending": "نزولی",
+      "thisFolderOptions": "گزینه‌های این پوشه",
+      "setAsDefault": "تنظیم گزینه‌های فعلی به‌عنوان پیش‌فرض",
+      "savedAsDefault": "به‌عنوان پیش‌فرض ذخیره شد",
+      "thisFolderDefaultActions": "این پوشه تنظیمات پیش‌فرض را لغو می‌کند",
+      "useGlobalSettings": "بازنشانی به تنظیمات پیش‌فرض",
+      "grouping": "گروه‌بندی",
+      "groupingToday": "امروز",
+      "groupingYesterday": "دیروز",
+      "groupingThisWeek": "این هفته",
+      "groupingThisMonth": "این ماه",
+      "groupingOlder": "قدیمی‌تر",
       "listDensity": "Row density",
       "listDensitySmallest": "Smallest",
       "listDensityCompact": "Compact",
-      "listDensityCurrent": "Current",
-      "showTextFilePreviews": "Text file previews",
-      "resetFolderSort": "Reset folder sorting"
+      "listDensityCurrent": "Current"
     },
     "tabs": {
       "lastTabCloseBehavior": {
         "title": "وقتی آخرین برگه بسته می‌شود",
-        "createDefaultTab": "ایجاد برگه پیش‌فرض",
+        "createDefaultTab": "ایجاد برگه در پوشه پیش‌فرض",
         "closeWindow": "بستن پنجره",
         "navigateToHomePage": "رفتن به صفحه اصلی"
       },
@@ -393,6 +478,13 @@
         "title": "ظاهر برگه‌ها",
         "description": "نحوه نمایش برگه‌های ناوبر را سفارشی کنید.",
         "boldActiveTabTitle": "متن برگه فعال را پررنگ کنید"
+      },
+      "defaultDirectory": {
+        "title": "پوشه پیش‌فرض",
+        "description": "برای برگه‌های جدید و هر زمان که برنامه به یک پوشه نیاز دارد و مسیری مشخص نشده استفاده می‌شود.",
+        "userHome": "پوشه کاربر",
+        "custom": "پوشه سفارشی",
+        "customPath": "مسیر پوشه"
       }
     },
     "globalSearch": {
@@ -431,9 +523,11 @@
     "experimental": {
       "defaultFileManager": {
         "title": "Sigma File Manager را به عنوان مدیر فایل پیش فرض تنظیم کنید",
-        "description": "این گزینه رجیستری سیستم را تغییر می دهد و ممکن است عوارض جانبی غیرمنتظره ای روی دستگاه شما داشته باشد. با مسئولیت خود ادامه دهید."
+        "description": "این گزینه رجیستری سیستم را تغییر می دهد و ممکن است عوارض جانبی غیرمنتظره ای روی دستگاه شما داشته باشد. با مسئولیت خود ادامه دهید.",
+        "unavailableInMicrosoftStore": "در نسخه Microsoft Store در دسترس نیست"
       }
-    }
+    },
+    "unavailableInPortableVersion": "در نسخه قابل حمل در دسترس نیست"
   },
   "projectGithubButtons": {
     "projectPage": "صفحه پروژه",
@@ -480,7 +574,11 @@
     "extensions": "extensions, plugins, addons, configuration, settings",
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
-    "fileView": "نمای فایل, کادر, انتخاب, کشیدن, فهرست, شبکه, فاصله, padding"
+    "fileView": "نمای فایل, کادر, انتخاب, کشیدن, فهرست, شبکه, فاصله, padding",
+    "defaultTerminal": "ترمینال, کنسول, پوسته, فرمان, پیش‌فرض, باز کردن در ترمینال",
+    "tabsWorkspaces": "برگه، فضای کاری، بستن، آخرین برگه، برگه پیش‌فرض",
+    "defaultDirectory": "خانه، locations، این رایانه، درایو، پوشه پیش‌فرض، برگه جدید، مسیر سفارشی",
+    "startupPage": "صفحه راه‌اندازی، راه‌اندازی، باز کردن هنگام راه‌اندازی، خانه، داشبورد، ناوبری، آخرین صفحه، بازیابی، صفحه"
   },
   "drag": {
     "holdShiftToChangeMode": "برای تغییر حالت، [Shift] را نگه دارید",
@@ -533,10 +631,14 @@
     "uiZoomDecrease": "کاهش زوم UI",
     "closeCurrentTab": "بستن برگه فعلی / بستن پنجره برنامه",
     "restoreLastClosedTab": "بازگرداندن آخرین برگه بسته شده",
+    "switchToNextTab": "رفتن به برگه بعدی",
+    "switchToPreviousTab": "رفتن به برگه قبلی",
     "toggleAddressBar": "باز کردن ویرایشگر آدرس با مسیر فعلی",
     "openEntry": "باز کردن ویرایشگر آدرس",
     "copyCurrentDirectoryPathToClipboard": "کپی مسیر دایرکتوری فعلی در کلیپ بورد",
     "openCopiedPath": "باز کردن مسیر کپی شده",
+    "openNewTab": "باز کردن برگه جدید",
+    "duplicateCurrentTab": "تکرار برگه فعلی",
     "openCurrentDirInNewTab": "باز کردن مسیر فعلی در تب جدید",
     "openCurrentDirInTerminal": "باز کردن مسیر فعلی در ترمینال",
     "openCurrentDirInTerminalAsAdmin": "باز کردن dir فعلی در ترمینال به عنوان مدیر",
@@ -553,11 +655,13 @@
     "focusUnfocusSettingsSearch": "فوکوس / عدم تمرکز جستجوی تنظیمات",
     "showHideGlobalSearch": "نمایش / پنهان کردن جستجوی جهانی",
     "toggleSplitView": "نمایش / پنهان کردن نمای تقسیم‌شده",
+    "toggleNavigationPanel": "نمایش / پنهان کردن پانل ناوبری",
+    "toggleInfoPanel": "نمایش / پنهان کردن پانل اطلاعات",
     "createNewDirectoryInTheCurrentDirectory": "ایجاد فهرست جدید در فهرست فعلی",
     "createNewFileInCurrentDirectory": "ایجاد فایل جدید در فهرست فعلی",
     "renameSelectedItems": "تغییر نام موارد انتخاب شده",
     "reloadCurrentDirectory": "بارگیری مجدد فهرست فعلی",
-    "goUpDirectory": "برو به دایرکتوری",
+    "goUpDirectory": "رفتن به پوشه بالاتر",
     "selectAllItemsInCurrentDirectory": "انتخاب همه موارد در فهرست فعلی",
     "setSelectedItemsForCopying": "تنظیم موارد انتخاب شده برای کپی (جایگزین لیست فعلی)",
     "setSelectedItemsForMoving": "تنظیم موارد انتخاب شده برای جابجایی",
@@ -640,13 +744,20 @@
     "updateAvailable": "بروزرسانی موجود است",
     "updateDownloaded": "به روز رسانی دانلود شد",
     "installerSavedAs": "ذخیره شده به عنوان: {name}",
+    "portableUpdateSavedNextToApp": "در پوشه برنامه ذخیره شد. برنامه را ببندید و نسخه جدید را جایگزین آن کنید. پوشه داده‌های شما حفظ می‌شود.",
     "quickViewFileIsNotSupported": "نمایش سریع: فایل پشتیبانی نمی شود",
     "printViewFileIsNotSupported": "چاپ: فایل پشتیبانی نمی‌شود",
     "removedFromFavorites": "Removed 0 items from favorites | Removed 1 item from favorites | Removed {n} items from favorites | Removed {n} items from favorites",
     "addedToFavorites": "Added 0 items to favorites | Added 1 item to favorites | Added {n} items to favorites | Added {n} items to favorites",
     "createdNLinks": "۰ پیوند ایجاد شد | ۱ پیوند ایجاد شد | {n} پیوند ایجاد شد | {n} پیوند ایجاد شد",
     "createdNOfNLinks": "{created} از {total} لینک ایجاد شد",
-    "linkCreationPartialFailureDescription": "{count} لینک ناموفق بود. اولین خطا: {error}"
+    "linkCreationPartialFailureDescription": "{count} لینک ناموفق بود. اولین خطا: {error}",
+    "storageRestoredFromBackup": "داده‌های ذخیره‌شده از نسخه پشتیبان بازیابی شد",
+    "storageRestoredFromBackupDescription": "برخی از داده‌های ذخیره‌شده آسیب دیده بودند. آن‌ها از نسخه پشتیبانی که در آخرین اجرای برنامه ساخته شد بازیابی شدند، بنابراین ممکن است تغییرات اخیر وجود نداشته باشند.",
+    "storageResetToDefaults": "داده‌های ذخیره‌شده بازنشانی شد",
+    "storageResetToDefaultsDescription": "برخی از داده‌های ذخیره‌شده آسیب دیده بودند و نسخه پشتیبانی وجود نداشت، بنابراین به مقادیر پیش‌فرض بازنشانی شدند.",
+    "undo": "واگرد",
+    "undoFailed": "واگرد انجام نشد"
   },
   "contextMenus": {
     "dirItem": {
@@ -655,7 +766,7 @@
   },
   "version": "نسخه",
   "active": "فعال",
-  "close": "نزدیک",
+  "close": "بستن",
   "type": "نوع",
   "image": "تصویر",
   "video": "ویدئو",
@@ -679,10 +790,10 @@
   "contextMenu": "منوی زمینه",
   "copy": "کپی",
   "toCopy": "برای کپی کردن",
-  "move": "حرکت",
+  "move": "انتقال",
   "seeAllReleases": "مشاهده همه نسخه ها",
   "openExtensions": "باز کردن افزونه ها",
-  "openSettings": "تنظیمات باز",
+  "openSettings": "باز کردن تنظیمات",
   "showItems": "نمایش موارد",
   "noData": "بدون اطلاعات",
   "tags": {
@@ -735,12 +846,12 @@
   "path": "مسیر",
   "created": "ایجاد شده",
   "modified": "مطالب اصلاح شده",
-  "yes": "آره",
+  "yes": "بله",
   "password": "کلمه عبور",
   "error": "خطا",
   "cancel": "لغو",
   "click": "کلیک",
-  "save": "صرفه جویی",
+  "save": "ذخیره",
   "browse": "مرور",
   "create": "ایجاد کردن",
   "new": "جدید",
@@ -776,7 +887,19 @@
     "openInTerminal": "باز کردن در ترمینال",
     "noTerminalsFound": "ترمینالی یافت نشد",
     "holdModifierForAdmin": "برای باز کردن به عنوان مدیر، {modifier} را نگه دارید",
-    "defaultLabel": "پیش‌فرض"
+    "defaultLabel": "پیش‌فرض",
+    "errorTitle": "ترمینال باز نشد",
+    "openFailed": "ترمینال باز نشد",
+    "noTerminalAvailable": "ترمینالی در دسترس نیست",
+    "customCommandMissing": "فرمانی برای ترمینال سفارشی وارد کنید",
+    "customCommandInvalid": "فرمان ترمینال سفارشی معتبر نیست",
+    "customArgumentsInvalid": "آرگومان‌های ترمینال سفارشی گیومه بسته نشده دارند",
+    "customCommandNotFound": "فرمان ترمینال سفارشی پیدا نشد",
+    "selectedTerminalMissing": "ترمینال انتخاب‌شده نصب نشده است",
+    "adminCancelled": "تأیید مدیر لغو شد.",
+    "adminUnavailable": "باز کردن این ترمینال به عنوان مدیر ممکن نیست.",
+    "directoryNotFound": "پوشه پیدا نشد: {path}",
+    "openedSystemDefault": "به جای آن ترمینال پیش‌فرض سیستم باز شد."
   },
   "conflict": "تضاد",
   "conflictDialog": {
@@ -790,6 +913,7 @@
     "applyToAll": "اعمال به همه",
     "continue": "ادامه",
     "typeMismatch": "پوشه و پرونده در این مسیر متفاوت هستند",
+    "replaceBlockedContainsSource": "جایگزینی ممکن نیست: شامل مورد مبدأ است",
     "actionForItem": "اقدام برای این تداخل",
     "replaceOverview": "{replaced} مورد از {total} مورد در مقصد جایگزین می‌شوند",
     "checkingConflicts": "در حال بررسی تداخل‌ها…",
@@ -840,6 +964,10 @@
     "videos": "ویدیوها",
     "video": "ویدیو",
     "pdfPreviewFrameTitle": "پیش‌نمایش PDF",
+    "infoPanelLoadPreview": "بارگذاری پیش‌نمایش",
+    "infoPanelPreviewDisabled": "پیش‌نمایش خودکار برای این نوع فایل خاموش است",
+    "infoPanelPreviewTooLarge": "فایل بزرگ ({size}). پیش‌نمایش به‌طور خودکار بارگذاری نمی‌شود",
+    "infoPanelPreviewQuickViewHint": "یا {shortcut} را بزنید تا در نمای سریع باز شود",
     "otherFiles": "فایل‌های دیگر",
     "itemCount": "{count} مورد",
     "itemCountShort": "{count} مورد",
@@ -858,12 +986,16 @@
     "directoryIsEmpty": "این پوشه خالی است",
     "directoryIsEmptyDescription": "هیچ فایل یا پوشه‌ای در این پوشه وجود ندارد",
     "directoryAccessErrorTitle": "این پوشه باز نمی‌شود",
-    "removeFromSelection": "حذف از انتخاب",
-    "removeFromClipboard": "حذف از کلیپ‌بورد",
+    "removeFromSelection": "برداشتن از انتخاب",
+    "removeFromClipboard": "برداشتن از کلیپ‌بورد",
     "preparedForCopying": "آماده برای کپی",
     "preparedForMoving": "آماده برای انتقال",
-    "itemsPrepared": "{count} مورد",
-    "discardClipboard": "لغو",
+    "itemsPrepared": "0 مورد | 1 مورد | {count} مورد | {count} مورد",
+    "discardClipboard": "کنار گذاشتن",
+    "copiedInAnotherApp": "در برنامه‌ای دیگر کپی شده",
+    "cutInAnotherApp": "در برنامه‌ای دیگر برش داده شده",
+    "copiedInApp": "در {app} کپی شده",
+    "cutInApp": "در {app} برش داده شده",
     "cannotMoveToSameDirectory": "امکان انتقال موارد به همان پوشه نیست",
     "cannotPasteIntoItself": "امکان چسباندن پوشه در خودش نیست",
     "cannotCreateLinkInsideItself": "امکان ایجاد پیوند پوشه در داخل خودش نیست",
@@ -884,6 +1016,7 @@
       "copy": "کپی",
       "move": "انتقال",
       "paste": "چسباندن",
+      "pasteAll": "چسباندن همه",
       "pasteToPane1": "چسباندن در پنل ۱",
       "pasteToPane2": "چسباندن در پنل ۲",
       "delete": "حذف",
@@ -1029,7 +1162,7 @@
     "installExtensionFromFolder": "نصب افزونه از پوشه",
     "installLocalError": "نصب افزونه از پوشه ناموفق بود",
     "selectExtensionFolder": "انتخاب پوشه افزونه",
-    "uninstall": "حذف",
+    "uninstall": "لغو نصب",
     "reinstall": "نصب مجدد",
     "update": "به‌روزرسانی",
     "updateAvailable": "به‌روزرسانی موجود است",
@@ -1185,16 +1318,17 @@
     "otherCommandsHeading": "سایر"
   },
   "splitView": "Split view",
-  "splitViewMode": "حالت نمای تقسیم‌شده",
   "splitViewModeSplit": "تقسیم",
+  "splitViewModeSplitTooltip": "بخش‌ها مستقل کار می‌کنند",
   "splitViewModeLinked": "پیوند",
+  "splitViewModeLinkedTooltip": "بخش دوم از بخش اول پیروی می‌کند",
   "statusCenter": {
     "title": "Status center",
-    "clearCompleted": "Clear completed",
+    "clearCompleted": "پاک کردن موارد تکمیل‌شده",
     "noOperations": "No operations",
     "activeOperations": "Active operations",
     "completedOperations": "Completed operations",
-    "cancelAll": "Cancel all",
+    "cancelAll": "لغو همه",
     "cancelling": "در حال لغو…",
     "selectedItemsCount": "{count} مورد",
     "preparing": "در حال آماده‌سازی",
@@ -1241,6 +1375,11 @@
     "replaceShareDialogTitle": "اشتراک‌گذاری فعلی جایگزین شود؟",
     "replaceShareDialogDescription": "فایل‌ها از قبل از طریق شبکه به اشتراک گذاشته شده‌اند. اشتراک‌گذاری فعلی متوقف و با مورد جدید جایگزین خواهد شد.",
     "replaceShareDialogConfirm": "جایگزینی"
+  },
+  "dirSizeHints": {
+    "partial": "شمارش ناقص",
+    "unreadable": "قابل خواندن نیست",
+    "skipped": "برخی موارد قابل خواندن نیستند"
   },
   "resolution": "Resolution"
 }

@@ -21,6 +21,7 @@ import {
 } from '@lucide/vue';
 import type { ListSortColumn } from '@/types/user-settings';
 import { getNextNavigatorSortDirection } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -33,7 +34,6 @@ import { measureHeaderColumnWidths } from './utils/file-browser-list-columns';
 import FileBrowserListHeaderCell from './file-browser-list-header-cell.vue';
 import FileBrowserListSortableColumn from './file-browser-list-sortable-column.vue';
 import FileBrowserListColumnsEditor from './file-browser-list-columns-editor.vue';
-import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 
 const { locale, t } = useI18n();
 const LINK_COLUMN_WARNING_MIN_ITEMS = 1000;
@@ -45,14 +45,14 @@ const { visibleOptionalListColumns, visibleListColumnOrderKey } = useFileBrowser
 const headerGridRef = ref<HTMLElement | null>(null);
 let headerResizeObserver: ResizeObserver | null = null;
 
-const columnVisibility = computed(() => userSettingsStore.userSettings.navigator.listColumnVisibility);
-const listColumnFillWidth = computed(() => userSettingsStore.userSettings.navigator.listColumnFillWidth);
-const folderSettings = computed(() => resolveNavigatorFolderSettings(
+const appliedFolderSettings = computed(() => resolveNavigatorFolderSettings(
   userSettingsStore.userSettings.navigator,
   ctx.currentPath.value,
 ));
-const listSortColumn = computed(() => folderSettings.value.listSortColumn);
-const listSortDirection = computed(() => folderSettings.value.listSortDirection);
+const columnVisibility = computed(() => userSettingsStore.userSettings.navigator.listColumnVisibility);
+const listColumnFillWidth = computed(() => userSettingsStore.userSettings.navigator.listColumnFillWidth);
+const listSortColumn = computed(() => appliedFolderSettings.value.listSortColumn);
+const listSortDirection = computed(() => appliedFolderSettings.value.listSortDirection);
 const showLinkColumnPerformanceWarning = computed(() => ctx.directoryEntryCount.value >= LINK_COLUMN_WARNING_MIN_ITEMS);
 const showCheckedLinkColumnPerformanceWarning = computed(() => {
   const visibility = columnVisibility.value;
@@ -61,18 +61,15 @@ const showCheckedLinkColumnPerformanceWarning = computed(() => {
     && (visibility.kind || visibility.links || visibility.linkTarget || visibility.linkStatus);
 });
 
-function handleColumnHeaderClick(column: ListSortColumn) {
+async function handleColumnHeaderClick(column: ListSortColumn) {
   if (listSortColumn.value === column) {
-    void persistNavigatorOptions({ folder: ctx.currentPath.value }, {
-      gridSortDirection: getNextNavigatorSortDirection(listSortDirection.value),
+    await persistNavigatorOptions({ folder: ctx.currentPath.value }, {
       listSortDirection: getNextNavigatorSortDirection(listSortDirection.value),
     });
     return;
   }
 
-  void persistNavigatorOptions({ folder: ctx.currentPath.value }, {
-    gridSortColumn: column,
-    gridSortDirection: 'asc',
+  await persistNavigatorOptions({ folder: ctx.currentPath.value }, {
     listSortColumn: column,
     listSortDirection: 'asc',
   });
@@ -376,91 +373,6 @@ defineExpose({
   to {
     transform: rotate(360deg);
   }
-}
-
-.file-browser-list-view__header-info-icon {
-  flex-shrink: 0;
-  opacity: 0.5;
-  transition: opacity 0.15s ease;
-}
-
-.file-browser-list-view__header-size--with-info:hover .file-browser-list-view__header-info-icon {
-  opacity: 1;
-}
-
-.file-browser-list-view__size-tooltip {
-  max-width: 300px;
-}
-
-.file-browser-list-view__size-tooltip-content {
-  display: flex;
-  max-width: 300px;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.file-browser-list-view__size-tooltip-title {
-  color: hsl(var(--foreground));
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.file-browser-list-view__size-tooltip-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.file-browser-list-view__size-tooltip-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.file-browser-list-view__size-tooltip-label {
-  display: inline-flex;
-  width: 70px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background-color: hsl(var(--primary) / 15%);
-  color: hsl(var(--primary));
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.file-browser-list-view__size-tooltip-label--loading {
-  background-color: transparent;
-}
-
-.file-browser-list-view__size-tooltip-skeleton {
-  width: 100%;
-  height: 12px;
-}
-
-.file-browser-list-view__size-tooltip-label--empty {
-  background-color: hsl(var(--muted) / 30%);
-  color: hsl(var(--muted-foreground));
-}
-
-.file-browser-list-view__size-tooltip-desc {
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.file-browser-list-view__size-tooltip-note {
-  padding-top: 6px;
-  border-top: 1px solid hsl(var(--border) / 50%);
-  color: hsl(var(--muted-foreground));
-  font-size: 11px;
-  font-style: italic;
-  line-height: 1.4;
 }
 
 .file-browser-list-view__columns-popover.sigma-ui-popover-content {

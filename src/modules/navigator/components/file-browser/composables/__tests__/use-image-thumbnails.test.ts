@@ -270,13 +270,13 @@ describe('useImageThumbnails', () => {
     expect(thumbnails.shouldShowImageThumbnailFallback(entry)).toBe(true);
   });
 
-  it('does not generate placeholders for large image files', async () => {
+  it('does not generate placeholders for image files above the source size limit', async () => {
     setupImagePlaceholderMocks();
 
     const thumbnails = useImageThumbnails();
     const entry = {
       ...createImageEntry('large-image.jpg'),
-      size: 17 * 1024 * 1024,
+      size: 4 * 1024 * 1024 * 1024 + 1,
     };
 
     expect(thumbnails.getImageThumbnailPlaceholder(entry)).toBeUndefined();

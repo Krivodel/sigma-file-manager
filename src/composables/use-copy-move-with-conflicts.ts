@@ -12,6 +12,8 @@ import type {
   PathResolutionEntry,
 } from '@/stores/runtime/clipboard';
 import { useCopyMoveJobsStore } from '@/stores/runtime/copy-move-jobs';
+import { createMoveUndo } from '@/composables/file-operation-undo';
+import { recordMovedPaths } from '@/composables/record-moved-paths';
 import { useConflictResolutionDialog } from '@/composables/use-conflict-resolution-dialog';
 import { useTopLevelNameConflictDialog } from '@/composables/use-top-level-name-conflict-dialog';
 import {
@@ -151,6 +153,7 @@ export function useCopyMoveWithConflicts() {
             {
               label: isCopy ? t('notifications.copyingItems') : t('notifications.movingItems'),
               displayPath,
+              getUndo: perPathResolutions ? undefined : createMoveUndo,
             },
           )
         : null;
@@ -167,6 +170,13 @@ export function useCopyMoveWithConflicts() {
 
       const copiedCount = (normalResult?.copied_count ?? 0) + (samePathCopyResult?.copied_count ?? 0);
       const success = Boolean(normalResult?.success || samePathCopyResult?.success);
+      const movedPaths = operation === 'move'
+        ? (normalResult?.moved_paths ?? [])
+        : [];
+
+      if (movedPaths.length > 0) {
+        await recordMovedPaths(movedPaths);
+      }
 
       return {
         success,

@@ -5,11 +5,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import {
-  ArrowUpIcon,
-  ArrowDownIcon,
-  LoaderCircleIcon,
-} from '@lucide/vue';
+import { ArrowUpIcon, ArrowDownIcon, LoaderCircleIcon } from '@lucide/vue';
 import type { ListReorderableColumnId, ListSortColumn, ListSortDirection } from '@/types/user-settings';
 import FileBrowserListHeaderCell from './file-browser-list-header-cell.vue';
 import { useFileBrowserContext } from './composables/use-file-browser-context';
@@ -20,17 +16,9 @@ const props = defineProps<{
   listSortColumn: ListSortColumn | null;
   listSortDirection: ListSortDirection;
 }>();
-
-const emit = defineEmits<{
-  sort: [column: ListSortColumn];
-}>();
-
+const emit = defineEmits<{ sort: [column: ListSortColumn] }>();
 const { t } = useI18n();
 const ctx = useFileBrowserContext();
-
-function getColumnLabel() {
-  return getFileBrowserListColumnLabel(t, props.columnId);
-}
 </script>
 
 <template>
@@ -41,7 +29,7 @@ function getColumnLabel() {
       :class="`file-browser-list-view__header-${props.columnId}`"
       @click="emit('sort', props.columnId)"
     >
-      {{ getColumnLabel() }}
+      {{ getFileBrowserListColumnLabel(t, props.columnId) }}
       <LoaderCircleIcon
         v-if="(props.columnId === 'kind' || props.columnId === 'links' || props.columnId === 'linkStatus') && ctx.isLinkMetadataLoading.value"
         :size="12"

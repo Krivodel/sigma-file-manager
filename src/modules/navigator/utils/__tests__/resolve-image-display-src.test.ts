@@ -121,7 +121,7 @@ describe('resolveImageDisplaySrc', () => {
     expect(getThumbnail).toHaveBeenCalledWith(entry, 512);
   });
 
-  it('returns undefined for other files when no thumbnail exists', () => {
+  it('falls back to the original for other files when no thumbnail exists', () => {
     const entry = createImageEntry('png');
     const getThumbnail = vi.fn(() => undefined);
 
@@ -131,6 +131,6 @@ describe('resolveImageDisplaySrc', () => {
       originalSrc: 'asset://original',
       maxDimension: 512,
       getThumbnail,
-    })).toBeUndefined();
+    })).toBe('asset://original');
   });
 });

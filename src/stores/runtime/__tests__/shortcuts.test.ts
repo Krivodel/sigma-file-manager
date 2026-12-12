@@ -312,6 +312,39 @@ describe('shortcuts store', () => {
     expect(upEvent.defaultPrevented).toBe(true);
   });
 
+  it('matches Shift+arrow file navigation so range selection can extend', async () => {
+    const shortcutsStore = useShortcutsStore();
+    const navigateUpHandler = vi.fn();
+    const navigateDownHandler = vi.fn();
+
+    shortcutsStore.registerHandler('navigateUp', navigateUpHandler);
+    shortcutsStore.registerHandler('navigateDown', navigateDownHandler);
+
+    const upEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowUp',
+      code: 'ArrowUp',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const downEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      code: 'ArrowDown',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await expect(shortcutsStore.handleKeydown(upEvent)).resolves.toBe(true);
+    await expect(shortcutsStore.handleKeydown(downEvent)).resolves.toBe(true);
+    expect(navigateUpHandler).toHaveBeenCalledTimes(1);
+    expect(navigateDownHandler).toHaveBeenCalledTimes(1);
+    expect(navigateUpHandler.mock.calls[0][0]).toBe(upEvent);
+    expect(navigateDownHandler.mock.calls[0][0]).toBe(downEvent);
+    expect(upEvent.defaultPrevented).toBe(true);
+    expect(downEvent.defaultPrevented).toBe(true);
+  });
+
   it('matches default mouse back and forward for directory history alongside Alt+arrow', async () => {
     const shortcutsStore = useShortcutsStore();
     const navigateHistoryBackHandler = vi.fn();
@@ -578,6 +611,41 @@ describe('shortcuts store', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  it('matches Ctrl+T for opening a new tab and Ctrl+Alt+T for duplicating the current tab', async () => {
+    const shortcutsStore = useShortcutsStore();
+    const openNewTabHandler = vi.fn();
+    const duplicateCurrentTabHandler = vi.fn();
+
+    shortcutsStore.registerHandler('openNewTab', openNewTabHandler);
+    shortcutsStore.registerHandler('duplicateCurrentTab', duplicateCurrentTabHandler);
+
+    expect(shortcutsStore.getShortcutLabel('openNewTab')).toBe('Ctrl+T');
+    expect(shortcutsStore.getShortcutLabel('duplicateCurrentTab')).toBe('Ctrl+Alt+T');
+
+    const openNewTabEvent = new KeyboardEvent('keydown', {
+      key: 't',
+      code: 'KeyT',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const duplicateCurrentTabEvent = new KeyboardEvent('keydown', {
+      key: 't',
+      code: 'KeyT',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await expect(shortcutsStore.handleKeydown(openNewTabEvent)).resolves.toBe(true);
+    await expect(shortcutsStore.handleKeydown(duplicateCurrentTabEvent)).resolves.toBe(true);
+    expect(openNewTabHandler).toHaveBeenCalledTimes(1);
+    expect(duplicateCurrentTabHandler).toHaveBeenCalledTimes(1);
+    expect(openNewTabEvent.defaultPrevented).toBe(true);
+    expect(duplicateCurrentTabEvent.defaultPrevented).toBe(true);
+  });
+
   it('matches Ctrl+Shift+T for restoring the last closed tab', async () => {
     const shortcutsStore = useShortcutsStore();
     const restoreLastClosedTabHandler = vi.fn();
@@ -596,6 +664,71 @@ describe('shortcuts store', () => {
     await expect(shortcutsStore.handleKeydown(event)).resolves.toBe(true);
     expect(restoreLastClosedTabHandler).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('matches Ctrl+Tab and Ctrl+Shift+Tab for switching opened tabs', async () => {
+    const shortcutsStore = useShortcutsStore();
+    const switchToNextTabHandler = vi.fn();
+    const switchToPreviousTabHandler = vi.fn();
+
+    shortcutsStore.registerHandler('switchToNextTab', switchToNextTabHandler);
+    shortcutsStore.registerHandler('switchToPreviousTab', switchToPreviousTabHandler);
+
+    expect(shortcutsStore.getShortcutLabel('switchToNextTab')).toBe('Ctrl+Tab');
+    expect(shortcutsStore.getShortcutLabel('switchToPreviousTab')).toBe('Ctrl+Shift+Tab');
+
+    const nextTabEvent = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      code: 'Tab',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const previousTabEvent = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      code: 'Tab',
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await expect(shortcutsStore.handleKeydown(nextTabEvent)).resolves.toBe(true);
+    await expect(shortcutsStore.handleKeydown(previousTabEvent)).resolves.toBe(true);
+    expect(switchToNextTabHandler).toHaveBeenCalledTimes(1);
+    expect(switchToPreviousTabHandler).toHaveBeenCalledTimes(1);
+    expect(nextTabEvent.defaultPrevented).toBe(true);
+    expect(previousTabEvent.defaultPrevented).toBe(true);
+  });
+
+  it('prevents Ctrl+Tab default behavior before async shortcut handlers finish', async () => {
+    const shortcutsStore = useShortcutsStore();
+
+    let resolveHandler: (value: boolean) => void = () => {};
+
+    const switchToNextTabHandler = vi.fn(() => new Promise<boolean>((resolve) => {
+      resolveHandler = resolve;
+    }));
+
+    shortcutsStore.registerHandler('switchToNextTab', switchToNextTabHandler);
+
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      code: 'Tab',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    const handledPromise = shortcutsStore.handleKeydown(event);
+
+    expect(event.defaultPrevented).toBe(true);
+
+    await Promise.resolve();
+    expect(switchToNextTabHandler).toHaveBeenCalledTimes(1);
+
+    resolveHandler(true);
+    await expect(handledPromise).resolves.toBe(true);
   });
 
   it('prevents default when an async shortcut handler resolves true', async () => {

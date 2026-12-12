@@ -77,6 +77,8 @@
   },
   "tabs": {
     "newTab": "Nov zavihek",
+    "duplicateTab": "Podvoji zavihek",
+    "separateTabs": "Loči zavihke",
     "closeOtherTabs": "Zapri druge zavihke",
     "closeDuplicateTabs": "Zapri vse podvojene",
     "closeAllTabs": "Zapri vse zavihke",
@@ -85,9 +87,10 @@
     "noClosedTabsToRestore": "Ni zaprtih zavihkov za obnovitev"
   },
   "splitView": "Razdeljen pogled",
-  "splitViewMode": "Način razdeljenega pogleda",
   "splitViewModeSplit": "Razdeljen",
+  "splitViewModeSplitTooltip": "Podokna delujeta neodvisno",
   "splitViewModeLinked": "Povezan",
+  "splitViewModeLinkedTooltip": "Drugo podokno sledi prvemu",
   "filter": {
     "filter": "Filter",
     "showHiddenItems": "Pokaži skrite predmete",
@@ -194,6 +197,10 @@
     "newDirectoryFile": "Nova mapa / datoteka",
     "newDirectory": "Nova mapa",
     "newFile": "Nova datoteka",
+    "navigationPanel": "Navigacijski panel",
+    "navigationPanelTree": "Drevo",
+    "navigationPanelEmpty": "Ni map",
+    "navigationPanelNoNestedDirs": "Ni ugnezdenih map",
     "reloadCurrentDirectory": "Ponovno naloži trenutno mapo"
   },
   "dashboard": {
@@ -202,7 +209,13 @@
       "favorites": "Priljubljene",
       "tagged": "Označene",
       "frequent": "Pogoste",
-      "history": "Zgodovina"
+      "history": "Nedavno ogledano"
+    },
+    "countScope": {
+      "total": "skupaj",
+      "last": "zadnjih",
+      "totalItems": "elementov skupaj",
+      "lastItems": "zadnjih elementov"
     },
     "emptyFavorites": "Še brez priljubljenih",
     "emptyFavoritesDescription": "Desno kliknite katerokoli datoteko ali mapo v navigatorju in izberite \"Dodaj med priljubljene\", da se bodo tukaj prikazale.",
@@ -218,15 +231,41 @@
     "daysAgo": "{n} dan nazaj | {n} dni nazaj | {n} dni nazaj | {n} dni nazaj",
     "openedCount": "Odprto {n} krat | Odprto {n} krat | Odprto {n} krat | Odprto {n} krat",
     "actions": {
+      "openContainingFolder": "Odpri vsebujočo mapo",
       "clearAll": "Odstrani vse s tega seznama",
-      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
+      "clearAllConfirmTitle": "Odstraniti vse s tega seznama?",
+      "clearAllConfirmDescription": "Tega ni mogoče razveljaviti.",
+      "confirmRemove": "Odstrani",
+      "removeAllTags": "Odstrani vse oznake",
+      "removeAllTagsConfirmTitle": "Odstraniti vse oznake z elementov?",
+      "removeAllTagsConfirmDescription": "Vsi elementi bodo brez oznak. Imena oznak ostanejo.",
+      "deleteTagConfirmTitle": "Izbrisati to oznako?",
+      "deleteTagConfirmDescription": "Oznaka bo izbrisana in odstranjena z vseh elementov."
+    },
+    "emptyTagItems": "Ni elementov s to oznako",
+    "tagItems": "Označi elemente",
+    "untag": "Odstrani oznako",
+    "typeFilter": {
+      "label": "Filtriraj po vrsti",
+      "all": "Vse",
+      "documents": "Dokumenti",
+      "archives": "Arhivi",
+      "showAll": "Pokaži vse",
+      "more": "Več filtrov"
+    },
+    "sort": {
+      "label": "Razvrsti",
+      "custom": "Po meri",
+      "name": "Ime",
+      "dateAdded": "Datum dodajanja",
+      "path": "Pot"
     }
   },
   "settingsCategories": {
     "navigation": "Navigacija"
   },
   "settings": {
-    "searchSettings": "Nastavitve iskanja",
+    "searchSettings": "Išči po nastavitvah",
     "general": {
       "windowScaling": "Umerjanje okna",
       "currentUiZoomLevel": "Trenutna stopnja povečave UI: ",
@@ -252,6 +291,26 @@
         "increaseFileViewGapsDescription": "Doda stranski odmik v seznamu in poveča razmike v mreži za lažje ciljanje.",
         "showPrintInContextMenu": "Show Print in the context menu",
         "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting."
+      },
+      "defaultTerminal": {
+        "title": "Privzeti terminal",
+        "description": "Izberite, kateri terminal se odpre z Odpri v terminalu.",
+        "systemDefault": "Sistemski privzeti",
+        "custom": "Po meri",
+        "command": "Ukaz",
+        "commandPlaceholder": "Pot ali ukaz, na primer kitty",
+        "arguments": "Argumenti",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Za pot mape uporabite {placeholder}. Pot se poda kot argument, ne prek lupine. Če ga izpustite, se terminal zažene v tej mapi.",
+        "notInstalled": "Ta terminal ni nameščen. Odpri v terminalu bo do takrat uporabil sistemski privzeti terminal.",
+        "commandNotFound": "Ukaz ni bil najden.",
+        "commandInvalid": "Ukaz terminala ni veljaven.",
+        "argumentsInvalid": "Argumenti imajo nezaključen narekovaj."
+      },
+      "startupPage": {
+        "title": "Stran ob zagonu",
+        "description": "Izberite, katera stran naj se prikaže ob zagonu aplikacije.",
+        "last": "Zadnja stran"
       }
     },
     "actions": {
@@ -281,16 +340,20 @@
         "darken": "Potemnitev",
         "lighten": "Posvetlitev",
         "color-dodge": "Posvetlitev barve",
+        "plus-lighter": "Linearno posvetljevanje (dodaj)",
         "color-burn": "Potemnitev barve",
         "hard-light": "Trda svetloba",
         "soft-light": "Mehka svetloba",
         "difference": "Razlika",
         "exclusion": "Izključitev",
-        "hue": "Barvni ton",
-        "saturation": "Nasičenost",
         "color": "Barva",
         "luminosity": "Svetlost"
       },
+      "blendTarget": "Mešaj z",
+      "blendTargetUi": "Vmesnikom",
+      "blendTargetFill": "Barvo polnila",
+      "blendTint": "Barva polnila",
+      "blendTintCustom": "Barva po meri",
       "overlayBackground": "Ozadje prekrivanja",
       "selectNextBackground": "Izberi naslednje ozadje",
       "useTheSameSettingsForAllPages": "Uporabi iste nastavitve za vse strani",
@@ -352,9 +415,9 @@
     },
     "clipboard": {
       "title": "Odložišče",
-      "showToolbarForExternalImages": "Prikaži orodno vrstico odložišča za slike, kopirane v drugih aplikacijah",
-      "showToolbarForExternalPaths": "Prikaži orodno vrstico odložišča za poti datotek, kopirane v drugih aplikacijah",
-      "pasteStillWorksWhenHidden": "Lepljenje s {shortcut} bo še vedno delovalo, ko so te možnosti onemogočene. Orodna vrstica odložišča se samo ne bo prikazala."
+      "showToolbarForExternalImages": "Prikaži pripomoček odložišča za slike, kopirane v drugih aplikacijah",
+      "showToolbarForExternalPaths": "Prikaži pripomoček odložišča za datoteke, kopirane ali izrezane v drugih aplikacijah",
+      "pasteStillWorksWhenHidden": "Lepljenje s {shortcut} še vedno deluje, ko je izklopljeno."
     },
     "homePageMediaBanner": {
       "title": "Medijska pasica domače strani"
@@ -370,7 +433,20 @@
       "muteVideoPreviewByDefault": "Privzeto utišaj predogled videoposnetka",
       "muteVideoPreviewByDefaultDescription": "Samodejno utiša videoposnetke v predogledu info panela, da prepreči nepričakovano zvočno predvajanje med brskanjem po mapah.",
       "autoplayVideoPreview": "Samodejno predvajaj predogled videoposnetka",
-      "autoplayVideoPreviewDescription": "Začne predvajanje v predogledu info panela, ko izberete video datoteko."
+      "autoplayVideoPreviewDescription": "Začne predvajanje v predogledu info panela, ko izberete video datoteko.",
+      "autoPreviewFileTypes": "Samodejni predogled",
+      "autoPreviewFileTypesDescription": "Vrste datotek, katerih predogled se naloži takoj ob izbiri. Neoznačene vrste prikažejo gumb \"Naloži predogled\".",
+      "previewFileTypes": {
+        "image": "Slike",
+        "video": "Videi",
+        "audio": "Zvok",
+        "pdf": "PDF",
+        "text": "Besedilo"
+      },
+      "autoPreviewMaxSize": "Omejitev za velike datoteke",
+      "autoPreviewMaxSizeDescription": "Večji PDF-ji in slike v polni velikosti prikažejo gumb \"Naloži predogled\", namesto da se naložijo, zato izbira za preimenovanje ali premik ostane hitra.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Brez omejitve"
     },
     "addressBar": {
       "addressBarActions": "Dejanja naslovne vrstice",
@@ -406,19 +482,29 @@
       "systemIconsDirectories": "Mape",
       "systemIconsFiles": "Datoteke",
       "sortBy": "Razvrsti po",
+      "sorting": "Razvrščanje",
       "sortAscending": "Naraščajoče",
       "sortDescending": "Padajoče",
+      "thisFolderOptions": "Možnosti te mape",
+      "setAsDefault": "Nastavi trenutne možnosti kot privzete",
+      "savedAsDefault": "Shranjeno kot privzeto",
+      "thisFolderDefaultActions": "Ta mapa preglasi privzete nastavitve",
+      "useGlobalSettings": "Ponastavi na privzete nastavitve",
+      "grouping": "Združi",
+      "groupingToday": "Danes",
+      "groupingYesterday": "Včeraj",
+      "groupingThisWeek": "Ta teden",
+      "groupingThisMonth": "Ta mesec",
+      "groupingOlder": "Starejše",
       "listDensity": "Row density",
       "listDensitySmallest": "Smallest",
       "listDensityCompact": "Compact",
-      "listDensityCurrent": "Current",
-      "showTextFilePreviews": "Text file previews",
-      "resetFolderSort": "Reset folder sorting"
+      "listDensityCurrent": "Current"
     },
     "tabs": {
       "lastTabCloseBehavior": {
         "title": "Ko je zadnji zavihek zaprt",
-        "createDefaultTab": "Ustvari privzet zavihek",
+        "createDefaultTab": "Ustvari zavihek v privzeti mapi",
         "closeWindow": "Zapri okno",
         "navigateToHomePage": "Pojdi na domačo stran"
       },
@@ -426,6 +512,13 @@
         "title": "Videz zavihkov",
         "description": "Prilagodite prikaz zavihkov navigatorja.",
         "boldActiveTabTitle": "Krepko besedilo aktivnega zavihka"
+      },
+      "defaultDirectory": {
+        "title": "Privzeta mapa",
+        "description": "Uporablja se za nove zavihke in kadar aplikacija potrebuje mapo, pa nobena ni navedena.",
+        "userHome": "Uporabniška mapa",
+        "custom": "Mapa po meri",
+        "customPath": "Pot mape"
       }
     },
     "globalSearch": {
@@ -464,9 +557,11 @@
     "experimental": {
       "defaultFileManager": {
         "title": "Nastavi Sigma File Manager kot privzeti upravljalnik datotek",
-        "description": "Ta možnost spremeni sistemski register in lahko povzroči nepričakovane stranske učinke na vaši napravi. Nadaljujte na lastno odgovornost."
+        "description": "Ta možnost spremeni sistemski register in lahko povzroči nepričakovane stranske učinke na vaši napravi. Nadaljujte na lastno odgovornost.",
+        "unavailableInMicrosoftStore": "Ni na voljo v različici iz trgovine Microsoft Store"
       }
-    }
+    },
+    "unavailableInPortableVersion": "Ni na voljo v prenosni različici"
   },
   "projectGithubButtons": {
     "projectPage": "Stran projekta",
@@ -513,7 +608,11 @@
     "extensions": "extensions, plugins, addons, configuration, settings",
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
-    "fileView": "pogled datotek, kvadrat, izbira, povleci, seznam, mreža, razmiki, odmik"
+    "fileView": "pogled datotek, kvadrat, izbira, povleci, seznam, mreža, razmiki, odmik",
+    "defaultTerminal": "terminal, konzola, lupina, ukaz, privzeti, odpri v terminalu",
+    "tabsWorkspaces": "zavihki, delovni prostori, zapri, zadnji zavihek, privzet zavihek",
+    "defaultDirectory": "domov, locations, ta računalnik, pogoni, privzeta mapa, nov zavihek, pot po meri",
+    "startupPage": "stran ob zagonu, zagon, odpri ob zagonu, domača stran, nadzorna plošča, navigator, zadnja stran, obnovi, stran"
   },
   "drag": {
     "holdShiftToChangeMode": "Zadržite [Shift] za spremembo načina",
@@ -566,10 +665,14 @@
     "uiZoomDecrease": "Zmanjšaj UI povečavo",
     "closeCurrentTab": "Zapri trenutni zavihek / zapri okno aplikacije",
     "restoreLastClosedTab": "Obnovi zadnji zaprti zavihek",
+    "switchToNextTab": "Preklopi na naslednji zavihek",
+    "switchToPreviousTab": "Preklopi na prejšnji zavihek",
     "toggleAddressBar": "Odpri urejevalnik naslova s trenutno potjo",
     "openEntry": "Odpri urejevalnik naslova",
     "copyCurrentDirectoryPathToClipboard": "Kopiraj pot trenutne mape v odložišče",
     "openCopiedPath": "Odpri kopirano pot",
+    "openNewTab": "Odpri nov zavihek",
+    "duplicateCurrentTab": "Podvoji trenutni zavihek",
     "openCurrentDirInNewTab": "Odpri trenutno mapo v novem zavihku",
     "openCurrentDirInTerminal": "Odpri trenutno mapo v terminalu",
     "openCurrentDirInTerminalAsAdmin": "Odpri trenutno mapo v terminalu kot admin",
@@ -586,6 +689,8 @@
     "focusUnfocusSettingsSearch": "Fokusiraj / odstraniti fokus iz iskanja nastavitev",
     "showHideGlobalSearch": "Pokaži / skrij globalno iskanje",
     "toggleSplitView": "Preklopi razdeljen pogled",
+    "toggleNavigationPanel": "Pokaži / skrij navigacijski panel",
+    "toggleInfoPanel": "Pokaži / skrij info panel",
     "createNewDirectoryInTheCurrentDirectory": "Ustvari novo mapo v trenutni mapi",
     "createNewFileInCurrentDirectory": "Ustvari novo datoteko v trenutni mapi",
     "renameSelectedItems": "Preimenuj izbrane predmete",
@@ -675,11 +780,18 @@
     "updateAvailable": "Posodobitev je na voljo",
     "updateDownloaded": "Posodobitev je bila prenesena",
     "installerSavedAs": "Shranjeno kot: {name}",
+    "portableUpdateSavedNextToApp": "Shranjeno v mapo aplikacije. Zaprite aplikacijo in jo zamenjajte z novo različico. Vaša mapa s podatki ostane.",
     "quickViewFileIsNotSupported": "Quick view: datoteka ni podprta",
     "printViewFileIsNotSupported": "Tiskanje: datoteka ni podprta",
     "createdNLinks": "Ustvarjenih 0 povezav | Ustvarjena 1 povezava | Ustvarjene {n} povezave | Ustvarjenih {n} povezav",
     "createdNOfNLinks": "Ustvarjenih {created} od {total} povezav",
-    "linkCreationPartialFailureDescription": "{count} povezav ni uspelo. Prva napaka: {error}"
+    "linkCreationPartialFailureDescription": "{count} povezav ni uspelo. Prva napaka: {error}",
+    "storageRestoredFromBackup": "Shranjeni podatki so bili obnovljeni iz varnostne kopije",
+    "storageRestoredFromBackupDescription": "Nekateri shranjeni podatki so bili poškodovani. Obnovljeni so bili iz varnostne kopije, ustvarjene ob zadnjem zagonu aplikacije, zato nedavne spremembe morda manjkajo.",
+    "storageResetToDefaults": "Shranjeni podatki so bili ponastavljeni",
+    "storageResetToDefaultsDescription": "Nekateri shranjeni podatki so bili poškodovani in varnostna kopija ni bila na voljo, zato so bili ponastavljeni na privzete vrednosti.",
+    "undo": "Razveljavi",
+    "undoFailed": "Razveljavitev ni uspela"
   },
   "contextMenus": {
     "dirItem": {
@@ -810,7 +922,19 @@
     "openInTerminal": "Odpri v terminalu",
     "noTerminalsFound": "Noben terminal ni bil najden",
     "holdModifierForAdmin": "Držite {modifier} za odprtje kot skrbnik",
-    "defaultLabel": "Privzeto"
+    "defaultLabel": "Privzeto",
+    "errorTitle": "Terminala ni bilo mogoče odpreti",
+    "openFailed": "Terminala ni bilo mogoče odpreti",
+    "noTerminalAvailable": "Ni razpoložljivega terminala",
+    "customCommandMissing": "Vnesite ukaz za terminal po meri",
+    "customCommandInvalid": "Ukaz terminala po meri ni veljaven",
+    "customArgumentsInvalid": "Argumenti terminala po meri imajo nezaključen narekovaj",
+    "customCommandNotFound": "Ukaz terminala po meri ni bil najden",
+    "selectedTerminalMissing": "Izbrani terminal ni nameščen",
+    "adminCancelled": "Skrbniška odobritev je bila preklicana.",
+    "adminUnavailable": "Tega terminala ni mogoče odpreti kot skrbnik.",
+    "directoryNotFound": "Mapa ni bila najdena: {path}",
+    "openedSystemDefault": "Namesto tega je bil odprt sistemski privzeti terminal."
   },
   "conflict": "Spor",
   "conflictDialog": {
@@ -824,6 +948,7 @@
     "applyToAll": "Uporabi za vse",
     "continue": "Nadaljuj",
     "typeMismatch": "Mapa in datoteka se na tej poti razlikujeta",
+    "replaceBlockedContainsSource": "Ni mogoče zamenjati: vsebuje izvorni element",
     "actionForItem": "Dejanje za ta spor",
     "replaceOverview": "{replaced} od {total} predmetov bo zamenjanih na cilju",
     "checkingConflicts": "Preverjanje sporov …",
@@ -874,6 +999,10 @@
     "videos": "Videi",
     "video": "Video",
     "pdfPreviewFrameTitle": "Predogled PDF",
+    "infoPanelLoadPreview": "Naloži predogled",
+    "infoPanelPreviewDisabled": "Samodejni predogled je za to vrsto datoteke izklopljen",
+    "infoPanelPreviewTooLarge": "Velika datoteka ({size}). Predogled se ne naloži samodejno",
+    "infoPanelPreviewQuickViewHint": "Ali pritisnite {shortcut}, da jo odprete v hitrem ogledu",
     "otherFiles": "Drugi datoteki",
     "itemCount": "{count} predmetov",
     "itemCountShort": "{count} pr.",
@@ -896,8 +1025,12 @@
     "removeFromClipboard": "Odstrani iz odložišča",
     "preparedForCopying": "Pripravljeno za kopiranje",
     "preparedForMoving": "Pripravljeno za premikanje",
-    "itemsPrepared": "{count} predmetov",
+    "itemsPrepared": "0 predmetov | 1 predmet | {count} predmeti | {count} predmetov",
     "discardClipboard": "Zavrzi",
+    "copiedInAnotherApp": "Kopirano v drugi aplikaciji",
+    "cutInAnotherApp": "Izrezano v drugi aplikaciji",
+    "copiedInApp": "Kopirano v {app}",
+    "cutInApp": "Izrezano v {app}",
     "cannotMoveToSameDirectory": "Ni mogoče premakniti elementov v isti imenik",
     "cannotPasteIntoItself": "Ni mogoče prilepiti mape v samo sebe",
     "cannotCreateLinkInsideItself": "Povezave do mape ni mogoče ustvariti znotraj nje same",
@@ -918,6 +1051,7 @@
       "copy": "Kopiraj",
       "move": "Premakni",
       "paste": "Prilepi",
+      "pasteAll": "Prilepi vse",
       "pasteToPane1": "Prilepi v podokno 1",
       "pasteToPane2": "Prilepi v podokno 2",
       "delete": "Izbriši",
@@ -1046,7 +1180,7 @@
     "toolbarOptions": "Možnosti razširitev",
     "createExtension": "Ustvari razširitev",
     "searchPlaceholder": "Search extensions...",
-    "refresh": "Refresh",
+    "refresh": "Osveži",
     "loadingExtension": "Nalaganje razširitve...",
     "loadingRegistry": "Loading extensions...",
     "noDescription": "No description available",
@@ -1058,7 +1192,7 @@
     "contextMenuLabel": "Razširitve",
     "autoUpdate": "Samodejna posodobitev",
     "latest": "latest",
-    "install": "Install",
+    "install": "Namesti",
     "installing": "Installing...",
     "cancellingInstall": "Preklicujem...",
     "cancelInstall": "Prekliči",
@@ -1066,25 +1200,25 @@
     "showExtensionsFolder": "Prikaži mapo razširitev",
     "installExtensionFromFolder": "Namesti razširitev iz mape",
     "installLocalError": "Failed to install extension from folder",
-    "selectExtensionFolder": "Select extension folder",
-    "uninstall": "Uninstall",
+    "selectExtensionFolder": "Izberite mapo razširitve",
+    "uninstall": "Odstrani",
     "reinstall": "Re-install",
     "reinstalledSuccessfully": "Ponovno uspešno nameščeno",
     "reusedDependencies": "Ponovno uporabljenih {count} obstoječih odvisnosti",
     "themesInstalled": "Teme so bile nameščene",
     "noLongerAvailable": "Ni več na voljo",
     "removedBecauseUnapproved": "Ta razširitev je bila odstranjena, ker je ni več v odobrenem registru.",
-    "update": "Update",
-    "updateAvailable": "Update available",
+    "update": "Posodobi",
+    "updateAvailable": "Posodobitev je na voljo",
     "installed": "Installed",
     "enabled": "Omogočeno",
     "disabled": "Onemogočeno",
-    "viewSource": "View source",
+    "viewSource": "Prikaži izvorno kodo",
     "previouslyKnownAs": "Previously known as \"{name}\"",
     "featured": "Featured",
     "allExtensions": "All Extensions",
     "otherExtensions": "Druge razširitve",
-    "searchResults": "Search Results",
+    "searchResults": "Rezultati iskanja",
     "noResults": "No extensions found",
     "noResultsDescription": "No extensions match \"{query}\". Try a different search term.",
     "noExtensionsAvailable": "No extensions available in the registry",
@@ -1241,6 +1375,11 @@
     "replaceShareDialogTitle": "Zamenjaj trenutno deljenje?",
     "replaceShareDialogDescription": "Datoteke se že delijo po omrežju. Trenutno deljenje bo ustavljeno in zamenjano z novim.",
     "replaceShareDialogConfirm": "Zamenjaj"
+  },
+  "dirSizeHints": {
+    "partial": "Delno šteto",
+    "unreadable": "Ni mogoče prebrati",
+    "skipped": "Nekaterih elementov ni mogoče prebrati"
   },
   "resolution": "Resolution"
 }

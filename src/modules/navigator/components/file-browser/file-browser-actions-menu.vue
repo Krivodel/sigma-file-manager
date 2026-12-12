@@ -118,6 +118,7 @@ const {
   createTagForEntries,
   renameTag,
   updateTagColor,
+  setTags,
 } = useFileBrowserTags();
 
 async function handleToggleTag(tagId: string) {
@@ -381,14 +382,10 @@ function handleCreateLink(linkKind: LinkCreationKind) {
   <component
     :is="menuItemComponent"
     v-if="isActionVisible('open-in-new-tab')"
-    class="file-browser-actions-menu__item-with-shortcut"
     @select="emitAction('open-in-new-tab')"
   >
     <SquarePlusIcon :size="16" />
     <span>{{ t('fileBrowser.actions.openInNewTab') }}</span>
-    <ContextMenuShortcut v-if="shortcutsStore.getShortcutLabel('openNewTab')">
-      {{ shortcutsStore.getShortcutLabel('openNewTab') }}
-    </ContextMenuShortcut>
   </component>
   <component
     :is="menuItemComponent"
@@ -450,8 +447,8 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       :tags="availableTags"
       :selected-tag-ids="selectedItemTagIds"
       :allow-create="true"
-      :max-badges="1"
       :full-width="true"
+      show-trigger-label
       trigger-variant="default"
       align="end"
       :side="inlineEndSide"
@@ -461,6 +458,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       @create-tag="handleCreateTag"
       @rename-tag="handleRenameTag"
       @update-tag-color="handleUpdateTagColor"
+      @reorder-tags="setTags"
     />
   </div>
 </template>

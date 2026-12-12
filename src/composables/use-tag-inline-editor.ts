@@ -37,10 +37,12 @@ export function useTagInlineEditor(options: {
   const { tags, onRename, onDelete, onUpdateColor } = options;
 
   const editingTagId = ref<string | null>(null);
+  const colorEditingTagId = ref<string | null>(null);
   const editDraft = ref('');
   const renameInputRef = ref<HTMLInputElement | null>(null);
   const previewTagColors = ref<Record<string, string>>({});
   const pendingTagColors = ref<Record<string, string>>({});
+  let skipClickToggle = false;
 
   function displayColor(tag: ItemTag): string {
     return previewTagColors.value[tag.id] ?? tag.color;
@@ -67,6 +69,10 @@ export function useTagInlineEditor(options: {
   }
 
   const schedulePersistTagColors = useThrottleFn(flushPendingColorsToParent, 1000, true, false);
+
+  function endColorEdit() {
+    colorEditingTagId.value = null;
+  }
 
   function cancelEdit() {
     editingTagId.value = null;
@@ -103,19 +109,12 @@ export function useTagInlineEditor(options: {
     cancelEdit();
   }
 
-  function startEdit(event: Event, tag: ItemTag) {
-    event.stopPropagation();
-    event.preventDefault();
-
-    if (editingTagId.value === tag.id) {
-      commitEdit();
-      return;
-    }
-
+  function beginEdit(tag: ItemTag) {
     if (editingTagId.value !== null && editingTagId.value !== tag.id) {
       commitEdit();
     }
 
+    endColorEdit();
     editingTagId.value = tag.id;
     editDraft.value = tag.name;
     nextTick(() => {
@@ -124,11 +123,70 @@ export function useTagInlineEditor(options: {
     });
   }
 
+  function beginColorEdit(tag: ItemTag) {
+    if (editingTagId.value !== null) {
+      commitEdit();
+    }
+
+    colorEditingTagId.value = tag.id;
+  }
+
+  function consumeSkipClickToggle(): boolean {
+    if (!skipClickToggle) {
+      return false;
+    }
+
+    skipClickToggle = false;
+    return true;
+  }
+
+  function onToggleControlPointerDown(event: Event, tag: ItemTag) {
+    event.stopPropagation();
+
+    if (editingTagId.value !== tag.id) {
+      return;
+    }
+
+    event.preventDefault();
+    commitEdit();
+    skipClickToggle = true;
+  }
+
+  function startEdit(event: Event, tag: ItemTag) {
+    event.stopPropagation();
+    event.preventDefault();
+
+    if (consumeSkipClickToggle()) {
+      return;
+    }
+
+    if (editingTagId.value === tag.id) {
+      commitEdit();
+      return;
+    }
+
+    beginEdit(tag);
+  }
+
+  function onColorPointerDown(event: Event, tag: ItemTag) {
+    event.stopPropagation();
+    beginColorEdit(tag);
+  }
+
+  function onColorClick(event: Event, tag: ItemTag) {
+    event.stopPropagation();
+    beginColorEdit(tag);
+  }
+
   function deleteTag(event: Event, tagId: string) {
     event.stopPropagation();
 
     if (editingTagId.value === tagId) {
       cancelEdit();
+    }
+
+    if (colorEditingTagId.value === tagId) {
+      endColorEdit();
     }
 
     onDelete?.(tagId);
@@ -166,11 +224,13 @@ export function useTagInlineEditor(options: {
   function onColorBlur(event: Event) {
     event.stopPropagation();
     flushPendingColorsToParent();
+    endColorEdit();
   }
 
   function resetEditState() {
     flushPendingColorsToParent();
     cancelEdit();
+    endColorEdit();
   }
 
   watch(
@@ -205,12 +265,17 @@ export function useTagInlineEditor(options: {
 
       previewTagColors.value = preview;
       pendingTagColors.value = pending;
+
+      if (colorEditingTagId.value !== null && !validIds.has(colorEditingTagId.value)) {
+        endColorEdit();
+      }
     },
     { deep: true },
   );
 
   return {
     editingTagId,
+    colorEditingTagId,
     editDraft,
     renameInputRef,
     setRenameInputRef,
@@ -219,6 +284,9 @@ export function useTagInlineEditor(options: {
     cancelEdit,
     commitEdit,
     startEdit,
+    onToggleControlPointerDown,
+    onColorPointerDown,
+    onColorClick,
     deleteTag,
     onColorInput,
     onColorBlur,

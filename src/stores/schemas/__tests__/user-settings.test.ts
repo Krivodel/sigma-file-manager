@@ -31,6 +31,40 @@ function createStorageAdapter(initialEntries: Record<string, unknown>): StorageA
 }
 
 describe('migrateUserSettingsStorage', () => {
+  it.each([true, false])('migrates the custom text preview preference (%s) to the native setting', async (enabled) => {
+    const folderSettings = {
+      'd:/work': {
+        layout: 'list',
+        listSortColumn: 'kind',
+        gridSortColumn: 'kind',
+        showSystemFiles: true,
+      },
+    };
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 25,
+      'navigator.showTextFilePreviews': enabled,
+      'navigator.listRowHeight': 28,
+      'navigator.folderSettings': folderSettings,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.text')).toBe(enabled);
+    expect(storage.values.get('navigator.listRowHeight')).toBe(28);
+    expect(storage.values.get('navigator.folderSettings')).toEqual(folderSettings);
+  });
+
+  it('preserves the native preview preference when there is no legacy value', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 29,
+      'navigator.infoPanel.autoPreviewFileTypes.text': true,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.text')).toBe(true);
+  });
+
   it.each([undefined, null, 'true'])('hides Print by default when the old preference is %s', async (value) => {
     const storage = createStorageAdapter({
       [USER_SETTINGS_SCHEMA_VERSION_KEY]: 24,
@@ -249,5 +283,154 @@ describe('migrateUserSettingsStorage', () => {
     expect(storage.values.get('navigator.increaseFileViewGaps')).toBe(true);
     expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
     expect(storage.save).toHaveBeenCalledOnce();
+  });
+
+  it('defaults navigator folder settings when migrating from schema version 25', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 25,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.folderSettings')).toEqual({});
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+    expect(storage.save).toHaveBeenCalledOnce();
+  });
+
+  it('preserves existing navigator folder settings when migrating from schema version 25', async () => {
+    const folderSettings = {
+      'C:/Users/aleks/Documents': {
+        layout: 'grid',
+        listSortColumn: 'modified',
+        listSortDirection: 'desc',
+        gridSortColumn: 'name',
+        gridSortDirection: 'asc',
+        showHiddenFiles: true,
+        splitViewMode: 'linked',
+        infoPanelDynamicSize: true,
+      },
+    };
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 25,
+      'navigator.folderSettings': folderSettings,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.folderSettings')).toEqual(folderSettings);
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+  });
+
+  it('renames stored language.isCorrected to isHumanReviewed', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 24,
+      language: {
+        name: 'English',
+        locale: 'en',
+        isCorrected: true,
+        isRtl: false,
+      },
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('language')).toEqual({
+      name: 'English',
+      locale: 'en',
+      isRtl: false,
+      isHumanReviewed: true,
+    });
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+    expect(storage.save).toHaveBeenCalledOnce();
+  });
+
+  it('migrates saved infusion blend modes to the new allowlist', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 26,
+      'infusion.pages.global.mixBlendMode': 'hue',
+      'infusion.pages.home.mixBlendMode': 'saturation',
+      'infusion.pages.navigator.mixBlendMode': 'multiply',
+      'infusion.pages.dashboard.mixBlendMode': 'linear-burn',
+      'infusion.pages.settings.mixBlendMode': 42,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('infusion.pages.global.mixBlendMode')).toBe('color');
+    expect(storage.values.get('infusion.pages.home.mixBlendMode')).toBe('color');
+    expect(storage.values.get('infusion.pages.navigator.mixBlendMode')).toBe('multiply');
+    expect(storage.values.get('infusion.pages.dashboard.mixBlendMode')).toBe('normal');
+    expect(storage.values.get('infusion.pages.settings.mixBlendMode')).toBe('normal');
+    expect(storage.values.has('infusion.pages.extensions.mixBlendMode')).toBe(false);
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+  });
+
+  it('does not add blend target or fill color keys to older settings files', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 26,
+      'infusion.pages.global.mixBlendMode': 'overlay',
+      'infusion.pages.global.opacity': 20,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('infusion.pages.global.mixBlendMode')).toBe('overlay');
+    expect(storage.values.get('infusion.pages.global.opacity')).toBe(20);
+    expect([...storage.values.keys()].filter(key => /blendTarget|blendTint/.test(key))).toEqual([]);
+  });
+
+  it('adds navigation panel defaults when upgrading the settings schema', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 27,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.navigationPanel.show')).toBe(false);
+    expect(storage.values.get('navigator.navigationPanel.widthPx')).toBeNull();
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+  });
+
+  it('keeps a saved navigation panel width and resets an invalid one', async () => {
+    const savedWidthStorage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 27,
+      'navigator.navigationPanel.show': true,
+      'navigator.navigationPanel.widthPx': 320,
+    });
+    const invalidWidthStorage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 27,
+      'navigator.navigationPanel.widthPx': '320px',
+    });
+
+    await migrateUserSettingsStorage(savedWidthStorage);
+    await migrateUserSettingsStorage(invalidWidthStorage);
+
+    expect(savedWidthStorage.values.get('navigator.navigationPanel.show')).toBe(true);
+    expect(savedWidthStorage.values.get('navigator.navigationPanel.widthPx')).toBe(320);
+    expect(invalidWidthStorage.values.get('navigator.navigationPanel.widthPx')).toBeNull();
+  });
+
+  it('sets kind grouping when migrating from schema version 28', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 28,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.grouping')).toBe('kind');
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+    expect(storage.save).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an existing grouping when migrating from schema version 28', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 28,
+      'navigator.grouping': 'none',
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.grouping')).toBe('none');
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
   });
 });

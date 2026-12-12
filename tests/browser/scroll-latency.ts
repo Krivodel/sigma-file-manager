@@ -29,6 +29,7 @@ const App = defineComponent({
     layout = useFileBrowserVirtualLayout({
       entries: computed(() => entries),
       layout: () => 'list',
+      grouping: () => 'none',
     });
     const wheel = useFileBrowserSmoothWheel();
 

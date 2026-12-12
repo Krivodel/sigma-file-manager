@@ -72,7 +72,7 @@ fn write_file_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if read_file_if_exists(path)?.as_deref() == Some(bytes) {
         return Ok(());
     }
-    windows_installation::write_file_atomically(path, bytes)
+    crate::utils::write_file_atomically(path, bytes)
 }
 
 fn deployment_is_current_in(

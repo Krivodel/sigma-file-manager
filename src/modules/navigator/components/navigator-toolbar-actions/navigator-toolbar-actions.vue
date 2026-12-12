@@ -12,7 +12,6 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import {
   Tooltip,
@@ -20,120 +19,70 @@ import {
   TooltipContent,
 } from '@/components/ui/tooltip';
 import { Switch } from '@/components/ui/switch';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { ContextMenuShortcut } from '@/components/ui/context-menu';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   FlipHorizontalIcon,
   PanelLeftRightDashedIcon,
+  PanelRightIcon,
   PanelRightOpenIcon,
-  LayoutGridIcon,
-  ListIcon,
   CircleHelpIcon,
   EllipsisVerticalIcon,
 } from '@lucide/vue';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
 import type { SplitViewMode } from '@/types/user-settings';
-import { useInfoPanelLayout } from '@/modules/navigator/components/info-panel/composables/use-info-panel-layout';
-import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
-import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
-import NavigatorLayoutSortControls from './navigator-layout-sort-controls.vue';
-
-type LayoutType = 'list' | 'grid';
 
 const props = defineProps<{
   isSplitView: boolean;
   showInfoPanel: boolean;
   isGlobalSearchOpen: boolean;
-  currentPath?: string;
 }>();
 
 const emit = defineEmits<{
   'toggle-split-view': [];
   'toggle-info-panel': [];
-  'set-split-view-mode': [mode: SplitViewMode];
 }>();
 
 const { t } = useI18n();
 const userSettingsStore = useUserSettingsStore();
 const shortcutsStore = useShortcutsStore();
 
-const currentLayout = computed(() => {
-  const layoutName = props.currentPath
-    ? resolveNavigatorFolderSettings(userSettingsStore.userSettings.navigator, props.currentPath).layout
-    : userSettingsStore.userSettings.navigator.layout.type.name;
-  return layoutName === 'compact-list' ? 'list' : layoutName;
-});
+const infoPanelDynamicSize = computed(() => (
+  userSettingsStore.userSettings.navigator.infoPanel.dynamicSize
+));
+const splitViewMode = computed(() => (
+  userSettingsStore.userSettings.navigator.splitViewMode
+));
+const listRowHeight = computed(() => String(userSettingsStore.userSettings.navigator.listRowHeight ?? 42));
 
-const folderSettings = computed(() => props.currentPath
-  ? resolveNavigatorFolderSettings(userSettingsStore.userSettings.navigator, props.currentPath)
-  : null);
-const showHiddenFiles = computed(() => folderSettings.value?.showHiddenFiles
-  ?? userSettingsStore.userSettings.navigator.showHiddenFiles);
-const showSystemFiles = computed(() => folderSettings.value?.showSystemFiles
-  ?? userSettingsStore.userSettings.navigator.showSystemFiles
-  ?? false);
-const listRowHeight = computed(() => userSettingsStore.userSettings.navigator.listRowHeight ?? 42);
-const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.showTextFilePreviews ?? false);
-const {
-  isDynamicSize: infoPanelDynamicSize,
-  enableDynamicSize,
-  disableDynamicSize,
-} = useInfoPanelLayout();
+async function handleRowHeightChange(value: string | number) {
+  const height = Number(value);
 
-const splitViewMode = computed(() => userSettingsStore.userSettings.navigator.splitViewMode);
-
-function setSplitViewMode(mode: SplitViewMode) {
-  emit('set-split-view-mode', mode);
+  if ([28, 35, 42].includes(height)) {
+    await userSettingsStore.set('navigator.listRowHeight', height);
+  }
 }
 
-async function setLayout(layoutName: LayoutType) {
-  const layoutTitle = layoutName === 'grid' ? 'gridLayout' : 'listLayout';
-
-  if (props.currentPath) {
-    const { persistNavigatorOptions } = await import('@/modules/navigator/utils/persist-navigator-folder-settings');
-    await persistNavigatorOptions({ folder: props.currentPath }, { layout: layoutName });
+async function setSplitViewMode(mode: SplitViewMode) {
+  if (props.isGlobalSearchOpen) {
     return;
   }
 
-  await userSettingsStore.set('navigator.layout.type', {
-    title: layoutTitle,
-    name: layoutName,
-  });
+  await userSettingsStore.set('navigator.splitViewMode', mode);
 }
 
-async function handleToggleHiddenFiles(checked: boolean) {
-  if (props.currentPath) {
-    await persistNavigatorOptions({ folder: props.currentPath }, { showHiddenFiles: checked });
+async function handleSplitViewModeChange(value: string | number) {
+  if (value !== 'split' && value !== 'linked') {
     return;
   }
 
-  await userSettingsStore.set('navigator.showHiddenFiles', checked);
+  await setSplitViewMode(value);
 }
 
-async function handleToggleSystemFiles(checked: boolean) {
-  if (props.currentPath) {
-    await persistNavigatorOptions({ folder: props.currentPath }, { showSystemFiles: checked });
-    return;
-  }
-
-  await userSettingsStore.set('navigator.showSystemFiles', checked);
-}
-
-function setListRowHeight(height: number) {
-  void userSettingsStore.set('navigator.listRowHeight', height);
-}
-
-function handleToggleTextFilePreviews(enabled: boolean) {
-  void userSettingsStore.set('navigator.showTextFilePreviews', enabled);
-}
-
-function handleToggleInfoPanelDynamicSize(enabled: boolean) {
-  if (enabled) {
-    void enableDynamicSize();
-    return;
-  }
-
-  void disableDynamicSize();
+async function handleToggleInfoPanelDynamicSize(enabled: boolean) {
+  await userSettingsStore.set('navigator.infoPanel.dynamicSize', enabled);
 }
 </script>
 
@@ -160,167 +109,119 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
             :align="'end'"
             class="navigator-settings-menu"
           >
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__item--layout"
+            <ScrollArea
+              type="auto"
+              class="navigator-settings-menu__scroll"
             >
-              <div class="navigator-settings-menu__layout-label">
-                {{ t('settings.navigator.navigatorViewLayout') }}
-              </div>
-              <div class="navigator-settings-menu__layout-row">
-                <button
-                  type="button"
-                  class="navigator-settings-menu__layout-option"
-                  :class="{ 'navigator-settings-menu__layout-option--active': currentLayout === 'list' }"
-                  @click="setLayout('list')"
+              <div class="navigator-settings-menu__scroll-content">
+                <div class="navigator-settings-menu__title">
+                  {{ t('settings.navigator.navigatorOptions') }}
+                </div>
+                <DropdownMenuItem
+                  @select.prevent
+                  class="navigator-settings-menu__item navigator-settings-menu__row"
                 >
-                  <ListIcon :size="20" />
-                  <span>{{ t('list') }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="navigator-settings-menu__layout-option"
-                  :class="{ 'navigator-settings-menu__layout-option--active': currentLayout === 'grid' }"
-                  @click="setLayout('grid')"
-                >
-                  <LayoutGridIcon :size="20" />
-                  <span>{{ t('grid') }}</span>
-                </button>
-              </div>
-              <NavigatorLayoutSortControls
-                :sort-layout="currentLayout"
-                :current-path="props.currentPath"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__item--layout"
-            >
-              <div class="navigator-settings-menu__layout-label">
-                {{ t('splitViewMode') }}
-              </div>
-              <div class="navigator-settings-menu__layout-row">
-                <button
-                  type="button"
-                  class="navigator-settings-menu__layout-option"
-                  :class="{ 'navigator-settings-menu__layout-option--active': splitViewMode === 'split' }"
-                  @click="setSplitViewMode('split')"
-                >
-                  <FlipHorizontalIcon :size="20" />
-                  <span>{{ t('splitViewModeSplit') }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="navigator-settings-menu__layout-option"
-                  :class="{ 'navigator-settings-menu__layout-option--active': splitViewMode === 'linked' }"
-                  @click="setSplitViewMode('linked')"
-                >
-                  <PanelLeftRightDashedIcon :size="20" />
-                  <span>{{ t('splitViewModeLinked') }}</span>
-                </button>
-              </div>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              class="navigator-settings-menu__item"
-              @select.prevent
-            >
-              <span class="navigator-settings-menu__item-label">{{ t('filter.showHiddenItems') }}</span>
-              <Switch
-                class="navigator-settings-menu__switch"
-                :model-value="showHiddenFiles"
-                @update:model-value="handleToggleHiddenFiles"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              class="navigator-settings-menu__item"
-              @select.prevent
-            >
-              <span class="navigator-settings-menu__item-label">{{ t('filter.showSystemFiles') }}</span>
-              <Switch
-                class="navigator-settings-menu__switch"
-                :model-value="showSystemFiles"
-                @update:model-value="handleToggleSystemFiles"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              class="navigator-settings-menu__item"
-              @select.prevent
-            >
-              <span class="navigator-settings-menu__item-label">{{ t('settings.navigator.showTextFilePreviews') }}</span>
-              <Switch
-                class="navigator-settings-menu__switch"
-                :model-value="showTextFilePreviews"
-                @update:model-value="handleToggleTextFilePreviews"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              class="navigator-settings-menu__item"
-              @select.prevent
-            >
-              <span class="navigator-settings-menu__item-label">{{ t('settings.infoPanel.dynamicSize') }}</span>
-              <div class="navigator-settings-menu__item-controls">
-                <Tooltip>
-                  <TooltipTrigger as-child>
-                    <button
-                      type="button"
-                      class="navigator-settings-menu__info-trigger"
-                      :aria-label="t('settings.infoPanel.dynamicSizeTooltip')"
-                      @click.stop
-                    >
-                      <CircleHelpIcon :size="14" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="top"
-                    class="navigator-settings-menu__info-tooltip"
+                  <span class="navigator-settings-menu__row-label">
+                    <FlipHorizontalIcon
+                      :size="16"
+                      class="navigator-settings-menu__row-icon"
+                    />
+                    {{ t('splitView') }}
+                  </span>
+                  <Tabs
+                    :model-value="splitViewMode"
+                    class="navigator-settings-menu__choice-tabs"
+                    @update:model-value="handleSplitViewModeChange"
                   >
-                    {{ t('settings.infoPanel.dynamicSizeTooltip') }}
-                  </TooltipContent>
-                </Tooltip>
-                <Switch
-                  class="navigator-settings-menu__switch"
-                  :model-value="infoPanelDynamicSize"
-                  @update:model-value="handleToggleInfoPanelDynamicSize"
-                />
+                    <TabsList class="sigma-ui-tabs-list--page">
+                      <Tooltip>
+                        <TooltipTrigger as-child>
+                          <TabsTrigger
+                            value="split"
+                            :disabled="isGlobalSearchOpen"
+                          >
+                            {{ t('splitViewModeSplit') }}
+                          </TabsTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">
+                          {{ t('splitViewModeSplitTooltip') }}
+                        </TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger as-child>
+                          <TabsTrigger
+                            value="linked"
+                            :disabled="isGlobalSearchOpen"
+                          >
+                            {{ t('splitViewModeLinked') }}
+                          </TabsTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">
+                          {{ t('splitViewModeLinkedTooltip') }}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TabsList>
+                  </Tabs>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  @select.prevent
+                  class="navigator-settings-menu__item navigator-settings-menu__row"
+                >
+                  <span class="navigator-settings-menu__row-label">
+                    <PanelRightIcon
+                      :size="16"
+                      class="navigator-settings-menu__row-icon"
+                    />
+                    {{ t('settings.infoPanel.dynamicSize') }}
+                  </span>
+                  <div class="navigator-settings-menu__item-controls">
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <button
+                          type="button"
+                          class="navigator-settings-menu__info-trigger"
+                          :aria-label="t('settings.infoPanel.dynamicSizeTooltip')"
+                          @click.stop
+                        >
+                          <CircleHelpIcon :size="14" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent
+                        side="top"
+                        class="navigator-settings-menu__info-tooltip"
+                      >
+                        {{ t('settings.infoPanel.dynamicSizeTooltip') }}
+                      </TooltipContent>
+                    </Tooltip>
+                    <Switch
+                      class="navigator-settings-menu__switch"
+                      :model-value="infoPanelDynamicSize"
+                      @update:model-value="handleToggleInfoPanelDynamicSize"
+                    />
+                  </div>
+                </DropdownMenuItem>
+                <div class="navigator-settings-menu__item navigator-settings-menu__row">
+                  <span class="navigator-settings-menu__row-label">{{ t('settings.navigator.listDensity') }}</span>
+                  <Tabs
+                    :model-value="listRowHeight"
+                    class="navigator-settings-menu__choice-tabs"
+                    @update:model-value="handleRowHeightChange"
+                  >
+                    <TabsList class="sigma-ui-tabs-list--page">
+                      <TabsTrigger value="28">
+                        {{ t('settings.navigator.listDensitySmallest') }}
+                      </TabsTrigger>
+                      <TabsTrigger value="35">
+                        {{ t('settings.navigator.listDensityCompact') }}
+                      </TabsTrigger>
+                      <TabsTrigger value="42">
+                        {{ t('settings.navigator.listDensityCurrent') }}
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
               </div>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              class="navigator-settings-menu__item"
-              @select.prevent
-            >
-              <span class="navigator-settings-menu__item-label">{{ t('settings.navigator.listDensity') }}</span>
-              <div
-                class="navigator-settings-menu__height-options"
-                @pointerdown.stop
-              >
-                <button
-                  type="button"
-                  :class="{ 'navigator-settings-menu__height-option--active': listRowHeight === 28 }"
-                  class="navigator-settings-menu__height-option"
-                  @click.stop="setListRowHeight(28)"
-                >
-                  {{ t('settings.navigator.listDensitySmallest') }}
-                </button>
-                <button
-                  type="button"
-                  :class="{ 'navigator-settings-menu__height-option--active': listRowHeight === 35 }"
-                  class="navigator-settings-menu__height-option"
-                  @click.stop="setListRowHeight(35)"
-                >
-                  {{ t('settings.navigator.listDensityCompact') }}
-                </button>
-                <button
-                  type="button"
-                  :class="{ 'navigator-settings-menu__height-option--active': listRowHeight === 42 }"
-                  class="navigator-settings-menu__height-option"
-                  @click.stop="setListRowHeight(42)"
-                >
-                  {{ t('settings.navigator.listDensityCurrent') }}
-                </button>
-              </div>
-            </DropdownMenuItem>
+            </ScrollArea>
           </DropdownMenuContent>
           <TooltipContent>
             {{ t('settings.navigator.navigatorOptions') }}
@@ -371,7 +272,10 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
           </Button>
         </TooltipTrigger>
         <TooltipContent>
-          {{ t('settings.infoPanel.title') }}
+          <div class="navigator-toolbar-actions__tooltip-row">
+            {{ t('settings.infoPanel.title') }}
+            <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('toggleInfoPanel') }}</ContextMenuShortcut>
+          </div>
         </TooltipContent>
       </Tooltip>
     </div>
@@ -410,108 +314,89 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
   stroke: hsl(var(--primary));
 }
 
-.navigator-settings-menu__layout-label.sigma-ui-dropdown-menu-label {
-  padding-bottom: 4px;
+.navigator-settings-menu__title {
+  padding: 6px 8px 2px;
+  color: hsl(var(--foreground));
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
 }
 
-.navigator-settings-menu__layout-row {
+.navigator-settings-menu__row-label {
   display: flex;
-  width: 100%;
-  height: 56px;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.navigator-settings-menu__height-options {
-  display: flex;
-  width: 100%;
-  gap: 4px;
-}
-
-.navigator-settings-menu__height-option {
-  flex: 1;
   min-width: 0;
-  padding: 6px 4px;
-  border: 1px solid hsl(var(--border));
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: hsl(var(--foreground));
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.navigator-settings-menu__height-option--active,
-.navigator-settings-menu__height-option:hover {
-  background-color: hsl(var(--primary) / 15%);
-  color: hsl(var(--primary));
-}
-
-.navigator-settings-menu__item--layout.sigma-ui-dropdown-menu-item {
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.navigator-settings-menu__layout-option {
-  display: flex;
-  height: 100%;
   flex: 1;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding-top: 4px;
-  border: 1px solid hsl(var(--border));
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: hsl(var(--foreground));
-  cursor: pointer;
+  font-size: 13px;
+  gap: 8px;
+  line-height: 1.25rem;
+}
+
+.navigator-settings-menu__row-icon {
+  flex-shrink: 0;
+  color: hsl(var(--muted-foreground));
+}
+
+.navigator-settings-menu__grouping-select.sigma-ui-select-trigger {
+  width: 7.5rem;
+  height: 28px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: hsl(var(--secondary) / 60%);
   font-size: 12px;
-  gap: 0;
-  transition: background-color 0.15s, color 0.15s;
 }
 
-.navigator-settings-menu__layout-option:focus-visible {
-  outline: 2px solid hsl(var(--ring) / 50%);
-  outline-offset: var(--ring-outline-offset);
-}
-
-.navigator-settings-menu__layout-option:hover {
+.navigator-settings-menu__grouping-select.sigma-ui-select-trigger:hover {
   background-color: hsl(var(--secondary));
 }
 
-.navigator-settings-menu__layout-option--active {
-  background-color: hsl(var(--primary) / 15%);
-  color: hsl(var(--primary));
-}
-
-.navigator-settings-menu__layout-option--active:hover {
-  background-color: hsl(var(--primary) / 25%);
-}
-
-.navigator-settings-menu__layout-option svg {
+.navigator-settings-menu__choice-tabs {
   flex-shrink: 0;
 }
 
 .navigator-settings-menu.sigma-ui-dropdown-menu-content {
-  min-width: 230px;
-  max-width: 300px;
+  --navigator-settings-menu-scroll-max: min(
+    80vh,
+    var(--reka-dropdown-menu-content-available-height, calc(100vh - var(--window-toolbar-height) - 12px))
+  );
+
+  width: 320px;
+  max-height: var(--navigator-settings-menu-scroll-max);
+  padding: 0;
+}
+
+.navigator-settings-menu__scroll {
+  max-height: var(--navigator-settings-menu-scroll-max);
+}
+
+.navigator-settings-menu__scroll [data-reka-scroll-area-viewport] {
+  height: auto;
+  max-height: var(--navigator-settings-menu-scroll-max);
+}
+
+.navigator-settings-menu__scroll-content {
+  padding: 0.25rem;
 }
 
 .navigator-settings-menu__item.sigma-ui-dropdown-menu-item {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   cursor: default;
-  gap: 8px;
+  gap: 12px;
+}
+
+.navigator-settings-menu__row.sigma-ui-dropdown-menu-item {
+  min-height: 36px;
+  padding-block: 4px;
 }
 
 .navigator-settings-menu__item.sigma-ui-dropdown-menu-item:focus,
 .navigator-settings-menu__item.sigma-ui-dropdown-menu-item:hover {
   background-color: transparent;
   color: inherit;
-}
-
-.navigator-settings-menu__item-label {
-  flex: 1;
 }
 
 .navigator-settings-menu__item-controls {

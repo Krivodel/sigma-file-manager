@@ -77,6 +77,8 @@
   },
   "tabs": {
     "newTab": "新しいタブ",
+    "duplicateTab": "タブを複製",
+    "separateTabs": "タブを分ける",
     "closeOtherTabs": "他のタブを閉じる",
     "closeDuplicateTabs": "すべての重複を閉じる",
     "closeAllTabs": "すべてのタブを閉じる",
@@ -85,9 +87,10 @@
     "noClosedTabsToRestore": "復元できる閉じたタブはありません"
   },
   "splitView": "分割表示",
-  "splitViewMode": "分割表示モード",
   "splitViewModeSplit": "分割",
+  "splitViewModeSplitTooltip": "ペインは独立して動く",
   "splitViewModeLinked": "連動",
+  "splitViewModeLinkedTooltip": "2つ目のペインは1つ目に従う",
   "filter": {
     "filter": "フィルター",
     "showHiddenItems": "隠しアイテムを表示",
@@ -165,6 +168,10 @@
     "newDirectoryFile": "新しいディレクトリ/ファイル",
     "newDirectory": "新しいディレクトリ",
     "newFile": "新しいファイル",
+    "navigationPanel": "ナビゲーションパネル",
+    "navigationPanelTree": "ツリー",
+    "navigationPanelEmpty": "フォルダがありません",
+    "navigationPanelNoNestedDirs": "ネストしたフォルダはありません",
     "reloadCurrentDirectory": "現在のディレクトリをリロード"
   },
   "dashboard": {
@@ -173,7 +180,13 @@
       "favorites": "お気に入り",
       "tagged": "タグ",
       "frequent": "よく使う",
-      "history": "履歴"
+      "history": "最近表示した項目"
+    },
+    "countScope": {
+      "total": "合計",
+      "last": "最新",
+      "totalItems": "件（合計）",
+      "lastItems": "件（最新）"
     },
     "emptyFavorites": "お気に入りはまだありません",
     "emptyFavoritesDescription": "ナビゲーターでファイルまたはフォルダーを右クリックし、「お気に入りに追加」を選択してください。",
@@ -189,8 +202,34 @@
     "daysAgo": "{n}日前 | {n}日前 | {n}日前 | {n}日前",
     "openedCount": "{n}回開いた | {n}回開いた | {n}回開いた | {n}回開いた",
     "actions": {
-      "clearAll": "このリストからすべて削除",
-      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
+      "openContainingFolder": "保存先フォルダーを開く",
+      "clearAll": "このリストからすべて外す",
+      "clearAllConfirmTitle": "このリストからすべて削除しますか？",
+      "clearAllConfirmDescription": "この操作は元に戻せません。",
+      "confirmRemove": "外す",
+      "removeAllTags": "すべてのタグを外す",
+      "removeAllTagsConfirmTitle": "すべての項目からタグを外しますか？",
+      "removeAllTagsConfirmDescription": "すべての項目のタグが外れます。タグ名は残ります。",
+      "deleteTagConfirmTitle": "このタグを削除しますか？",
+      "deleteTagConfirmDescription": "タグは削除され、すべての項目から外れます。"
+    },
+    "emptyTagItems": "このタグの項目はありません",
+    "tagItems": "項目にタグを付ける",
+    "untag": "タグを外す",
+    "typeFilter": {
+      "label": "種類で絞り込む",
+      "all": "すべて",
+      "documents": "ドキュメント",
+      "archives": "アーカイブ",
+      "showAll": "すべて表示",
+      "more": "その他のフィルター"
+    },
+    "sort": {
+      "label": "並べ替え",
+      "custom": "カスタム",
+      "name": "名前",
+      "dateAdded": "追加日",
+      "path": "パス"
     }
   },
   "settingsCategories": {
@@ -223,6 +262,26 @@
         "increaseFileViewGapsDescription": "リスト表示の左右余白を追加し、グリッド表示の間隔を広げて選択しやすくします。",
         "showPrintInContextMenu": "Show Print in the context menu",
         "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting."
+      },
+      "defaultTerminal": {
+        "title": "既定のターミナル",
+        "description": "「ターミナルで開く」で起動するターミナルを選びます。",
+        "systemDefault": "システムの既定",
+        "custom": "カスタム",
+        "command": "コマンド",
+        "commandPlaceholder": "パスまたはコマンド (例: kitty)",
+        "arguments": "引数",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "フォルダのパスには {placeholder} を使います。パスはシェルを通さず引数として渡されます。省略すると、そのフォルダでターミナルが起動します。",
+        "notInstalled": "このターミナルはインストールされていません。使えるようになるまで、システムの既定を開きます。",
+        "commandNotFound": "このコマンドは見つかりませんでした。",
+        "commandInvalid": "ターミナルのコマンドが正しくありません。",
+        "argumentsInvalid": "引数に閉じられていない引用符があります。"
+      },
+      "startupPage": {
+        "title": "起動ページ",
+        "description": "アプリ起動時に表示するページを選びます。",
+        "last": "最後のページ"
       }
     },
     "actions": {
@@ -252,16 +311,20 @@
         "darken": "比較（暗）",
         "lighten": "比較（明）",
         "color-dodge": "覆い焼きカラー",
+        "plus-lighter": "覆い焼き（リニア）- 加算",
         "color-burn": "焼き込みカラー",
         "hard-light": "ハードライト",
         "soft-light": "ソフトライト",
         "difference": "差分",
         "exclusion": "除外",
-        "hue": "色相",
-        "saturation": "彩度",
         "color": "カラー",
         "luminosity": "輝度"
       },
+      "blendTarget": "ブレンド対象",
+      "blendTargetUi": "インターフェース",
+      "blendTargetFill": "塗りつぶしカラー",
+      "blendTint": "塗りつぶしカラー",
+      "blendTintCustom": "カスタムカラー",
       "overlayBackground": "オーバーレイ背景",
       "selectNextBackground": "次の背景を選択",
       "useTheSameSettingsForAllPages": "すべてのページに同じ設定を使用する",
@@ -323,9 +386,9 @@
     },
     "clipboard": {
       "title": "クリップボード",
-      "showToolbarForExternalImages": "他のアプリでコピーした画像のクリップボードツールバーを表示",
-      "showToolbarForExternalPaths": "他のアプリでコピーしたファイルパスのクリップボードツールバーを表示",
-      "pasteStillWorksWhenHidden": "これらのオプションを無効にしても {shortcut} による貼り付けは引き続き利用できます。クリップボードツールバーだけが表示されなくなります。"
+      "showToolbarForExternalImages": "他のアプリでコピーした画像のクリップボードウィジェットを表示",
+      "showToolbarForExternalPaths": "他のアプリでコピーまたは切り取ったファイルのクリップボードウィジェットを表示",
+      "pasteStillWorksWhenHidden": "オフにしても {shortcut} による貼り付けは利用できます。"
     },
     "homePageMediaBanner": {
       "title": "ホームページメディアバナー"
@@ -341,7 +404,20 @@
       "muteVideoPreviewByDefault": "動画プレビューをデフォルトでミュート",
       "muteVideoPreviewByDefaultDescription": "情報パネルのプレビューで動画を自動的にミュートし、フォルダー閲覧中の予期しない音声を防ぎます。",
       "autoplayVideoPreview": "動画プレビューを自動再生",
-      "autoplayVideoPreviewDescription": "動画ファイルを選択したとき、情報パネルのプレビューで再生を開始します。"
+      "autoplayVideoPreviewDescription": "動画ファイルを選択したとき、情報パネルのプレビューで再生を開始します。",
+      "autoPreviewFileTypes": "自動プレビュー",
+      "autoPreviewFileTypesDescription": "選択するとすぐにプレビューを読み込むファイル形式です。チェックしていない形式には「プレビューを読み込む」ボタンが表示されます。",
+      "previewFileTypes": {
+        "image": "画像",
+        "video": "動画",
+        "audio": "音声",
+        "pdf": "PDF",
+        "text": "テキスト"
+      },
+      "autoPreviewMaxSize": "大きなファイルの上限",
+      "autoPreviewMaxSizeDescription": "これより大きな PDF と原寸表示の画像はすぐに読み込まず「プレビューを読み込む」ボタンを表示するため、名前の変更や移動のための選択が速いままです。",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "上限なし"
     },
     "addressBar": {
       "addressBarActions": "アドレスバーアクション",
@@ -377,19 +453,29 @@
       "systemIconsDirectories": "フォルダー",
       "systemIconsFiles": "ファイル",
       "sortBy": "並べ替え",
+      "sorting": "並べ替え",
       "sortAscending": "昇順",
       "sortDescending": "降順",
+      "thisFolderOptions": "このフォルダーのオプション",
+      "setAsDefault": "現在のオプションを既定にする",
+      "savedAsDefault": "既定として保存しました",
+      "thisFolderDefaultActions": "このフォルダーは既定の設定を上書きします",
+      "useGlobalSettings": "既定の設定に戻す",
+      "grouping": "グループ",
+      "groupingToday": "今日",
+      "groupingYesterday": "昨日",
+      "groupingThisWeek": "今週",
+      "groupingThisMonth": "今月",
+      "groupingOlder": "それ以前",
       "listDensity": "Row density",
       "listDensitySmallest": "Smallest",
       "listDensityCompact": "Compact",
-      "listDensityCurrent": "Current",
-      "showTextFilePreviews": "Text file previews",
-      "resetFolderSort": "Reset folder sorting"
+      "listDensityCurrent": "Current"
     },
     "tabs": {
       "lastTabCloseBehavior": {
         "title": "最後のタブを閉じたとき",
-        "createDefaultTab": "デフォルトタブを作成",
+        "createDefaultTab": "デフォルトディレクトリにタブを作成",
         "closeWindow": "ウィンドウを閉じる",
         "navigateToHomePage": "ホームページに移動"
       },
@@ -397,6 +483,13 @@
         "title": "タブの外観",
         "description": "ナビゲーターのタブの表示方法をカスタマイズします。",
         "boldActiveTabTitle": "アクティブなタブのテキストを太字にする"
+      },
+      "defaultDirectory": {
+        "title": "デフォルトディレクトリ",
+        "description": "新しいタブと、フォルダーが指定されていないときに使用されます。",
+        "userHome": "ユーザーホーム",
+        "custom": "カスタムフォルダー",
+        "customPath": "フォルダーのパス"
       }
     },
     "globalSearch": {
@@ -435,9 +528,11 @@
     "experimental": {
       "defaultFileManager": {
         "title": "Sigma File Manager を既定のファイルマネージャーとして設定",
-        "description": "このオプションはシステム レジストリを変更するため、デバイスで予期しない副作用が発生する可能性があります。自己責任で続行してください。"
+        "description": "このオプションはシステム レジストリを変更するため、デバイスで予期しない副作用が発生する可能性があります。自己責任で続行してください。",
+        "unavailableInMicrosoftStore": "Microsoft Store 版では利用できません"
       }
-    }
+    },
+    "unavailableInPortableVersion": "ポータブル版では利用できません"
   },
   "projectGithubButtons": {
     "projectPage": "プロジェクトページ",
@@ -484,7 +579,11 @@
     "extensions": "extensions, plugins, addons, configuration, settings",
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
-    "fileView": "ファイルビュー, ボックス選択, ドラッグ選択, リスト, グリッド, 間隔, 余白"
+    "fileView": "ファイルビュー, ボックス選択, ドラッグ選択, リスト, グリッド, 間隔, 余白",
+    "defaultTerminal": "ターミナル, コンソール, シェル, コマンド, 既定, ターミナルで開く",
+    "tabsWorkspaces": "タブ, ワークスペース, 閉じる, 最後のタブ, デフォルトタブ",
+    "defaultDirectory": "ホーム, locations, このPC, コンピュータ, ドライブ, デフォルトフォルダー, デフォルトディレクトリ, 新しいタブ, カスタムパス",
+    "startupPage": "起動ページ, 起動, スタート, 起動時に開く, ホーム, ダッシュボード, ナビゲーター, 最後のページ, 復元, ページ"
   },
   "drag": {
     "holdShiftToChangeMode": "[Shift] を押してモードを変更",
@@ -537,10 +636,14 @@
     "uiZoomDecrease": "UIズーム減少",
     "closeCurrentTab": "現在のタブを閉じる / アプリ ウィンドウを閉じる",
     "restoreLastClosedTab": "最後に閉じたタブを復元",
+    "switchToNextTab": "次のタブに切り替え",
+    "switchToPreviousTab": "前のタブに切り替え",
     "toggleAddressBar": "現在のパスでアドレスエディターを開く",
     "openEntry": "アドレスエディターを開く",
     "copyCurrentDirectoryPathToClipboard": "現在のディレクトリパスをクリップボードにコピー",
     "openCopiedPath": "コピーしたパスを開く",
+    "openNewTab": "新しいタブを開く",
+    "duplicateCurrentTab": "現在のタブを複製",
     "openCurrentDirInNewTab": "現在のディレクトリを新しいタブで開く",
     "openCurrentDirInTerminal": "ターミナルで現在のディレクトリを開く",
     "openCurrentDirInTerminalAsAdmin": "ターミナルで現在のディレクトリを管理者として開く",
@@ -557,6 +660,8 @@
     "focusUnfocusSettingsSearch": "設定検索のフォーカス/フォーカス解除",
     "showHideGlobalSearch": "グローバル検索の表示/非表示",
     "toggleSplitView": "分割表示の切り替え",
+    "toggleNavigationPanel": "ナビゲーションパネルの表示/非表示",
+    "toggleInfoPanel": "情報パネルの表示/非表示",
     "createNewDirectoryInTheCurrentDirectory": "現在のディレクトリに新しいディレクトリを作成",
     "createNewFileInCurrentDirectory": "現在のディレクトリに新しいファイルを作成",
     "renameSelectedItems": "選択したアイテムの名前を変更",
@@ -644,13 +749,20 @@
     "updateAvailable": "アップデートがあります",
     "updateDownloaded": "アップデートをダウンロードしました",
     "installerSavedAs": "保存名: {name}",
+    "portableUpdateSavedNextToApp": "アプリのフォルダーに保存しました。アプリを閉じて新しいバージョンに置き換えてください。データフォルダーはそのまま残ります。",
     "quickViewFileIsNotSupported": "クイック ビュー: ファイルはサポートされていません",
     "printViewFileIsNotSupported": "印刷: ファイルはサポートされていません",
     "removedFromFavorites": "お気に入りから 0 個のアイテムを削除しました | お気に入りから 1 個のアイテムを削除しました | お気に入りから {n} 個のアイテムを削除しました | お気に入りから {n} 個のアイテムを削除しました",
     "addedToFavorites": "お気に入りに 0 個のアイテムを追加しました | お気に入りに 1 個のアイテムを追加しました | 気に入りに {n} 個のアイテムをお追加しました | お気に入りに {n} 個のアイテムを追加しました",
     "createdNLinks": "0 個のリンクを作成しました | 1 個のリンクを作成しました | {n} 個のリンクを作成しました | {n} 個のリンクを作成しました",
     "createdNOfNLinks": "{total} 件中 {created} 件のリンクを作成しました",
-    "linkCreationPartialFailureDescription": "{count} 件のリンクに失敗しました。最初のエラー: {error}"
+    "linkCreationPartialFailureDescription": "{count} 件のリンクに失敗しました。最初のエラー: {error}",
+    "storageRestoredFromBackup": "保存データをバックアップから復元しました",
+    "storageRestoredFromBackupDescription": "一部の保存データが破損していたため、前回のアプリ起動時に作成されたバックアップから復元しました。最近の変更が失われている可能性があります。",
+    "storageResetToDefaults": "保存データをリセットしました",
+    "storageResetToDefaultsDescription": "一部の保存データが破損しており、利用できるバックアップがなかったため、既定値にリセットしました。",
+    "undo": "元に戻す",
+    "undoFailed": "元に戻せませんでした"
   },
   "contextMenus": {
     "dirItem": {
@@ -659,7 +771,7 @@
   },
   "version": "バージョン",
   "active": "アクティブ",
-  "close": "近い",
+  "close": "閉じる",
   "type": "タイプ",
   "image": "画像",
   "video": "ビデオ",
@@ -706,7 +818,7 @@
   "edit": "編集",
   "enabled": "有効",
   "disabled": "無効",
-  "enable": "有効",
+  "enable": "有効にする",
   "search": "探す",
   "results": "結果",
   "tab": "タブ",
@@ -780,7 +892,19 @@
     "openInTerminal": "ターミナルで開く",
     "noTerminalsFound": "ターミナルが見つかりません",
     "holdModifierForAdmin": "{modifier}キーを押しながら管理者として開く",
-    "defaultLabel": "デフォルト"
+    "defaultLabel": "デフォルト",
+    "errorTitle": "ターミナルを開けませんでした",
+    "openFailed": "ターミナルを開けませんでした",
+    "noTerminalAvailable": "使えるターミナルがありません",
+    "customCommandMissing": "カスタムターミナルのコマンドを入力してください",
+    "customCommandInvalid": "カスタムターミナルのコマンドが正しくありません",
+    "customArgumentsInvalid": "カスタムターミナルの引数に閉じられていない引用符があります",
+    "customCommandNotFound": "カスタムターミナルのコマンドが見つかりません",
+    "selectedTerminalMissing": "選択したターミナルはインストールされていません",
+    "adminCancelled": "管理者の承認がキャンセルされました。",
+    "adminUnavailable": "このターミナルを管理者として開くことはできません。",
+    "directoryNotFound": "フォルダが見つかりません: {path}",
+    "openedSystemDefault": "代わりにシステムの既定のターミナルを開きました。"
   },
   "conflict": "コンフリクト",
   "conflictDialog": {
@@ -794,6 +918,7 @@
     "applyToAll": "すべてに適用",
     "continue": "続行",
     "typeMismatch": "このパスでフォルダとファイルの種類が一致しません",
+    "replaceBlockedContainsSource": "置き換えできません: 元の項目を含んでいます",
     "actionForItem": "この競合の操作",
     "replaceOverview": "{total} 件中 {replaced} 件がコピー先で置き換えられます",
     "checkingConflicts": "競合を確認しています…",
@@ -844,6 +969,10 @@
     "videos": "動画",
     "video": "動画",
     "pdfPreviewFrameTitle": "PDFプレビュー",
+    "infoPanelLoadPreview": "プレビューを読み込む",
+    "infoPanelPreviewDisabled": "このファイル形式の自動プレビューはオフです",
+    "infoPanelPreviewTooLarge": "大きなファイル ({size})。プレビューは自動では読み込まれません",
+    "infoPanelPreviewQuickViewHint": "または {shortcut} を押してクイックビューで開きます",
     "otherFiles": "その他のファイル",
     "itemCount": "{count} 項目",
     "itemCountShort": "{count} 項目",
@@ -862,12 +991,16 @@
     "directoryIsEmpty": "このディレクトリは空です",
     "directoryIsEmptyDescription": "このディレクトリにはファイルやフォルダがありません",
     "directoryAccessErrorTitle": "このフォルダを開けません",
-    "removeFromSelection": "選択から削除",
-    "removeFromClipboard": "クリップボードから削除",
+    "removeFromSelection": "選択から外す",
+    "removeFromClipboard": "クリップボードから外す",
     "preparedForCopying": "コピー準備完了",
     "preparedForMoving": "移動準備完了",
-    "itemsPrepared": "{count} 項目",
+    "itemsPrepared": "0 項目 | 1 項目 | {count} 項目 | {count} 項目",
     "discardClipboard": "破棄",
+    "copiedInAnotherApp": "他のアプリでコピーされました",
+    "cutInAnotherApp": "他のアプリで切り取られました",
+    "copiedInApp": "{app} でコピーされました",
+    "cutInApp": "{app} で切り取られました",
     "cannotMoveToSameDirectory": "同じディレクトリに移動できません",
     "cannotPasteIntoItself": "フォルダを自身に貼り付けることはできません",
     "cannotCreateLinkInsideItself": "フォルダリンクをそのフォルダ自身の中に作成できません",
@@ -888,6 +1021,7 @@
       "copy": "コピー",
       "move": "移動",
       "paste": "貼り付け",
+      "pasteAll": "すべて貼り付け",
       "pasteToPane1": "ペイン1に貼り付け",
       "pasteToPane2": "ペイン2に貼り付け",
       "delete": "削除",
@@ -899,7 +1033,7 @@
       "share": "LAN で共有",
       "openInNewTab": "新しいタブで開く",
       "addToFavorites": "お気に入りに追加",
-      "removeFromFavorites": "お気に入りから削除",
+      "removeFromFavorites": "お気に入りから外す",
       "createLink": "リンクを作成"
     },
     "linkTypes": {
@@ -1241,6 +1375,11 @@
     "replaceShareDialogTitle": "現在の共有を置き換えますか？",
     "replaceShareDialogDescription": "すでにネットワーク上でファイルが共有されています。現在の共有を停止し、新しいものに置き換えます。",
     "replaceShareDialogConfirm": "置き換え"
+  },
+  "dirSizeHints": {
+    "partial": "一部のみ集計",
+    "unreadable": "読み取れません",
+    "skipped": "一部の項目を読み取れません"
   },
   "resolution": "Resolution"
 }

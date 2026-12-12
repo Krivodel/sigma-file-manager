@@ -45,6 +45,27 @@ Designed, developed, and maintained by [Aleksey Hoffman](https://github.com/alek
 - **Localization:** The app has translations for all most used languages. 
 - And more. Extensions provide additional features like video downloading (1000+ sites supported, including YouTube, Twitch, etc.), media converter, image size optimizer, etc.
 
+## Code signing policy
+
+<table>
+  <tbody>
+    <tr>
+      <td>
+          <a href="https://signpath.org" target="_blank">
+            <img width="64px" align="center" src="https://signpath.org/assets/favicon-50x50.png">
+          </a>
+      </td>
+      <td>
+        <b>Free code signing on Windows provided by <a href="https://signpath.io" target="_blank">SignPath.io</a>, certificate by <a href="https://signpath.org" target="_blank">SignPath Foundation</a></b>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+- Committers and reviewers: [Aleksey Hoffman](https://github.com/aleksey-hoffman)
+- Approvers: [Aleksey Hoffman](https://github.com/aleksey-hoffman)
+- Privacy policy: [PRIVACY_POLICY.md](./PRIVACY_POLICY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
 ## Sponsors
 
 <table>
@@ -131,11 +152,33 @@ The funding will be used for funding the development of this and my other big pr
       </td>
     </tr>
     <tr>
+      <td>Windows | Portable (experimental)</td>
+      <td>
+        <a target="_blank" href="https://github.com/aleksey-hoffman/sigma-file-manager/releases/latest">
+          Portable (.zip)
+        </a>
+        <br>
+        Keeps its data in the <code>sigma-file-manager-data</code> folder next to the app. Requires the WebView2 runtime (included in Windows 11)
+      </td>
+    </tr>
+    <tr>
       <td>Linux | Portable (experimental)</td>
       <td>
         <a target="_blank" href="https://github.com/aleksey-hoffman/sigma-file-manager/releases/latest">
           Portable (.AppImage)
         </a>
+        <br>
+        To keep its data next to the AppImage, create a <code>sigma-file-manager-data</code> folder beside it. Existing Linux app data is not moved into that folder automatically
+      </td>
+    </tr>
+    <tr>
+      <td>Linux | Portable, Chromium engine (experimental)</td>
+      <td>
+        <a target="_blank" href="https://github.com/aleksey-hoffman/sigma-file-manager/releases/latest">
+          Portable (<code>*-linux.chromium-x86_64.AppImage</code>)
+        </a>
+        <br>
+        Bundles Chromium (CEF) instead of WebKitGTK for faster rendering. Larger download (~175 MB); requires X11 or XWayland. Chromium cookies use its built-in basic store, so the system keyring stays untouched. On distros that restrict unprivileged user namespaces (Ubuntu 24.04 and later), this AppImage may run without the Chromium sandbox. <code>SFM_CEF_DISABLE_GPU=1</code> forces software rendering. Extra Chromium switches come from <code>SFM_CEF_ARGS</code>
       </td>
     </tr>
     <tr>
@@ -151,8 +194,8 @@ The funding will be used for funding the development of this and my other big pr
     <tr>
       <td>Linux | Snapcraft </td>
       <td>
-        <a target="_blank" href="https://snapcraft.io/sigma-file-manager">
-          snapcraft.io/sigma-file-manager
+        <a href="https://snapcraft.io/sigma-file-manager">
+          <img alt="Get it from the Snap Store" src=https://snapcraft.io/en/dark/install.svg />
         </a>
         <br>
         <code>sudo snap install sigma-file-manager --edge</code>

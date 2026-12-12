@@ -77,6 +77,8 @@
   },
   "tabs": {
     "newTab": "Nuova scheda",
+    "duplicateTab": "Duplica scheda",
+    "separateTabs": "Separa schede",
     "closeOtherTabs": "Chiudi altre schede",
     "closeDuplicateTabs": "Chiudi tutti i duplicati",
     "closeAllTabs": "Chiudi tutte le schede",
@@ -85,9 +87,10 @@
     "noClosedTabsToRestore": "Nessuna scheda chiusa da ripristinare"
   },
   "splitView": "Vista divisa",
-  "splitViewMode": "Modalità vista divisa",
   "splitViewModeSplit": "Divisa",
+  "splitViewModeSplitTooltip": "I riquadri funzionano separatamente",
   "splitViewModeLinked": "Collegata",
+  "splitViewModeLinkedTooltip": "Il secondo riquadro segue il primo",
   "filter": {
     "filter": "Filtro",
     "showHiddenItems": "Mostra elementi nascosti",
@@ -108,7 +111,7 @@
     "globalSearch": "Ricerca globale",
     "driveScanInProgress": "Indicizzazione dell'unità in corso",
     "searchDataIncomplete": "I dati di ricerca sono incompleti",
-    "clearSearchField": "Cancella il campo di ricerca",
+    "clearSearchField": "Svuota il campo di ricerca",
     "scanDepth": "Profondità della scansione",
     "searchResults": "Risultati della ricerca",
     "selectDrives": "Seleziona unità da indicizzare",
@@ -165,6 +168,10 @@
     "newDirectoryFile": "Nuova cartella/file",
     "newDirectory": "Nuova cartella",
     "newFile": "Nuovo file",
+    "navigationPanel": "Pannello di navigazione",
+    "navigationPanelTree": "Albero",
+    "navigationPanelEmpty": "Nessuna cartella",
+    "navigationPanelNoNestedDirs": "Nessuna cartella nidificata",
     "reloadCurrentDirectory": "Ricarica la cartella corrente"
   },
   "dashboard": {
@@ -173,7 +180,13 @@
       "favorites": "Preferiti",
       "tagged": "Taggati",
       "frequent": "Frequenti",
-      "history": "Cronologia"
+      "history": "Visti di recente"
+    },
+    "countScope": {
+      "total": "in totale",
+      "last": "ultimi",
+      "totalItems": "elementi in totale",
+      "lastItems": "ultimi elementi"
     },
     "emptyFavorites": "Nessun preferito ancora",
     "emptyFavoritesDescription": "Fai clic destro su qualsiasi file o cartella nel navigatore e seleziona \"Aggiungi ai preferiti\".",
@@ -189,8 +202,34 @@
     "daysAgo": "{n} giorno fa | {n} giorni fa | {n} giorni fa | {n} giorni fa",
     "openedCount": "Aperto {n} volta | Aperto {n} volte | Aperto {n} volte | Aperto {n} volte",
     "actions": {
+      "openContainingFolder": "Apri cartella contenitore",
       "clearAll": "Rimuovi tutto da questa lista",
-      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
+      "clearAllConfirmTitle": "Rimuovere tutto da questa lista?",
+      "clearAllConfirmDescription": "Questa azione non può essere annullata.",
+      "confirmRemove": "Rimuovi",
+      "removeAllTags": "Rimuovi tutti i tag",
+      "removeAllTagsConfirmTitle": "Rimuovere tutti i tag dagli elementi?",
+      "removeAllTagsConfirmDescription": "Tutti gli elementi resteranno senza tag. I nomi dei tag resteranno.",
+      "deleteTagConfirmTitle": "Eliminare questo tag?",
+      "deleteTagConfirmDescription": "Il tag verrà eliminato e rimosso da tutti gli elementi."
+    },
+    "emptyTagItems": "Nessun elemento con questo tag",
+    "tagItems": "Aggiungi tag",
+    "untag": "Rimuovi tag",
+    "typeFilter": {
+      "label": "Filtra per tipo",
+      "all": "Tutti",
+      "documents": "Documenti",
+      "archives": "Archivi",
+      "showAll": "Mostra tutti",
+      "more": "Altri filtri"
+    },
+    "sort": {
+      "label": "Ordina",
+      "custom": "Personalizzato",
+      "name": "Nome",
+      "dateAdded": "Data di aggiunta",
+      "path": "Percorso"
     }
   },
   "settingsCategories": {
@@ -223,6 +262,26 @@
         "increaseFileViewGapsDescription": "Aggiunge padding laterale nella vista elenco e aumenta le distanze nella vista griglia per una selezione più facile.",
         "showPrintInContextMenu": "Show Print in the context menu",
         "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting."
+      },
+      "defaultTerminal": {
+        "title": "Terminale predefinito",
+        "description": "Scegli quale terminale si apre con Apri nel terminale.",
+        "systemDefault": "Predefinito di sistema",
+        "custom": "Personalizzato",
+        "command": "Comando",
+        "commandPlaceholder": "Percorso o comando, ad esempio kitty",
+        "arguments": "Argomenti",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Usa {placeholder} per il percorso della cartella. Il percorso viene passato come argomento, non tramite una shell. Se manca, il terminale si avvia in quella cartella.",
+        "notInstalled": "Questo terminale non è installato. Apri nel terminale userà quello di sistema finché non è disponibile.",
+        "commandNotFound": "Comando non trovato.",
+        "commandInvalid": "Il comando del terminale non è valido.",
+        "argumentsInvalid": "Gli argomenti hanno virgolette non chiuse."
+      },
+      "startupPage": {
+        "title": "Pagina di avvio",
+        "description": "Scegli quale pagina mostrare all'avvio dell'app.",
+        "last": "Ultima pagina"
       }
     },
     "actions": {
@@ -252,16 +311,20 @@
         "darken": " scurisci",
         "lighten": "Schiarisci",
         "color-dodge": "Schiarisci colore",
+        "plus-lighter": "Scherma lineare (aggiungi)",
         "color-burn": "Scurisci colore",
         "hard-light": "Luce dura",
         "soft-light": "Luce morbida",
         "difference": "Differenza",
         "exclusion": "Esclusione",
-        "hue": "Tonalità",
-        "saturation": "Saturazione",
         "color": "Colore",
         "luminosity": "Luminosità"
       },
+      "blendTarget": "Fondi con",
+      "blendTargetUi": "Interfaccia",
+      "blendTargetFill": "Colore di riempimento",
+      "blendTint": "Colore di riempimento",
+      "blendTintCustom": "Colore personalizzato",
       "overlayBackground": "Sfondo in sovrimpressione",
       "selectNextBackground": "Seleziona il prossimo sfondo",
       "useTheSameSettingsForAllPages": "Usa le stesse impostazioni per tutte le pagine",
@@ -323,9 +386,9 @@
     },
     "clipboard": {
       "title": "Appunti",
-      "showToolbarForExternalImages": "Mostra barra degli strumenti degli appunti per immagini copiate in altre app",
-      "showToolbarForExternalPaths": "Mostra barra degli strumenti degli appunti per percorsi file copiati in altre app",
-      "pasteStillWorksWhenHidden": "Incollare con {shortcut} continuerà a funzionare quando queste opzioni sono disattivate. Non vedrai solo la barra degli strumenti degli appunti."
+      "showToolbarForExternalImages": "Mostra il widget degli appunti per le immagini copiate in altre app",
+      "showToolbarForExternalPaths": "Mostra il widget degli appunti per i file copiati o tagliati in altre app",
+      "pasteStillWorksWhenHidden": "Incollare con {shortcut} funziona anche quando è disattivato."
     },
     "homePageMediaBanner": {
       "title": "Banner multimediale nella pagina iniziale"
@@ -341,7 +404,20 @@
       "muteVideoPreviewByDefault": "Disattiva l'audio dell'anteprima video per impostazione predefinita",
       "muteVideoPreviewByDefaultDescription": "Disattiva automaticamente l'audio dei video nell'anteprima del pannello informativo per evitare suoni imprevisti durante la navigazione delle cartelle.",
       "autoplayVideoPreview": "Riproduci automaticamente le anteprime video",
-      "autoplayVideoPreviewDescription": "Avvia la riproduzione nell'anteprima del pannello informativo quando selezioni un file video."
+      "autoplayVideoPreviewDescription": "Avvia la riproduzione nell'anteprima del pannello informativo quando selezioni un file video.",
+      "autoPreviewFileTypes": "Anteprima automatica",
+      "autoPreviewFileTypesDescription": "Tipi di file la cui anteprima viene caricata appena li selezioni. I tipi non selezionati mostrano il pulsante \"Carica anteprima\".",
+      "previewFileTypes": {
+        "image": "Immagini",
+        "video": "Video",
+        "audio": "Audio",
+        "pdf": "PDF",
+        "text": "Testo"
+      },
+      "autoPreviewMaxSize": "Limite per file grandi",
+      "autoPreviewMaxSizeDescription": "I PDF e le immagini a dimensione piena più grandi mostrano il pulsante \"Carica anteprima\" invece di caricarsi, così selezionarli per rinominarli o spostarli resta veloce.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Nessun limite"
     },
     "addressBar": {
       "addressBarActions": "Azioni della barra degli indirizzi",
@@ -377,19 +453,29 @@
       "systemIconsDirectories": "Cartelle",
       "systemIconsFiles": "File",
       "sortBy": "Ordina per",
+      "sorting": "Ordinamento",
       "sortAscending": "Crescente",
       "sortDescending": "Decrescente",
+      "thisFolderOptions": "Opzioni di questa cartella",
+      "setAsDefault": "Imposta le opzioni attuali come predefinite",
+      "savedAsDefault": "Salvato come predefinito",
+      "thisFolderDefaultActions": "Questa cartella sostituisce le impostazioni predefinite",
+      "useGlobalSettings": "Reimposta le impostazioni predefinite",
+      "grouping": "Raggruppa",
+      "groupingToday": "Oggi",
+      "groupingYesterday": "Ieri",
+      "groupingThisWeek": "Questa settimana",
+      "groupingThisMonth": "Questo mese",
+      "groupingOlder": "Precedente",
       "listDensity": "Row density",
       "listDensitySmallest": "Smallest",
       "listDensityCompact": "Compact",
-      "listDensityCurrent": "Current",
-      "showTextFilePreviews": "Text file previews",
-      "resetFolderSort": "Reset folder sorting"
+      "listDensityCurrent": "Current"
     },
     "tabs": {
       "lastTabCloseBehavior": {
         "title": "Quando l'ultima scheda viene chiusa",
-        "createDefaultTab": "Crea scheda predefinita",
+        "createDefaultTab": "Crea una scheda nella cartella predefinita",
         "closeWindow": "Chiudi finestra",
         "navigateToHomePage": "Vai alla pagina iniziale"
       },
@@ -397,6 +483,13 @@
         "title": "Aspetto delle schede",
         "description": "Personalizza la visualizzazione delle schede del navigatore.",
         "boldActiveTabTitle": "Testo della scheda attiva in grassetto"
+      },
+      "defaultDirectory": {
+        "title": "Cartella predefinita",
+        "description": "Usata per le nuove schede e ogni volta che l'app ha bisogno di una cartella e non ne è stata specificata una.",
+        "userHome": "Cartella utente",
+        "custom": "Cartella personalizzata",
+        "customPath": "Percorso della cartella"
       }
     },
     "globalSearch": {
@@ -435,9 +528,11 @@
     "experimental": {
       "defaultFileManager": {
         "title": "Imposta Sigma File Manager come file manager predefinito",
-        "description": "Questa opzione modifica il registro di sistema e può avere effetti collaterali imprevisti sul dispositivo. Continua a tuo rischio."
+        "description": "Questa opzione modifica il registro di sistema e può avere effetti collaterali imprevisti sul dispositivo. Continua a tuo rischio.",
+        "unavailableInMicrosoftStore": "Non disponibile nella versione Microsoft Store"
       }
-    }
+    },
+    "unavailableInPortableVersion": "Non disponibile nella versione portatile"
   },
   "projectGithubButtons": {
     "projectPage": "Pagina del progetto",
@@ -484,7 +579,11 @@
     "extensions": "extensions, plugins, addons, configuration, settings",
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
-    "fileView": "vista file, riquadro, selezione, trascinamento, elenco, griglia, spazi, padding"
+    "fileView": "vista file, riquadro, selezione, trascinamento, elenco, griglia, spazi, padding",
+    "defaultTerminal": "terminale, console, shell, comando, predefinito, apri nel terminale",
+    "tabsWorkspaces": "schede, spazi di lavoro, chiudi, ultima scheda, scheda predefinita",
+    "defaultDirectory": "home, locations, questo PC, computer, unità, cartella predefinita, nuova scheda, percorso personalizzato",
+    "startupPage": "pagina di avvio, avvio, apri all'avvio, home, dashboard, navigator, ultima pagina, ripristina, pagina"
   },
   "drag": {
     "holdShiftToChangeMode": "Tieni premuto il tasto [Shift] per cambiare modalità",
@@ -537,10 +636,14 @@
     "uiZoomDecrease": "Diminuzione zoom della UI",
     "closeCurrentTab": "Chiudi la scheda attuale / chiudi la finestra dell'app",
     "restoreLastClosedTab": "Ripristina l'ultima scheda chiusa",
+    "switchToNextTab": "Passa alla scheda successiva",
+    "switchToPreviousTab": "Passa alla scheda precedente",
     "toggleAddressBar": "Apri l'editor dell'indirizzo con il percorso corrente",
     "openEntry": "Apri l'editor dell'indirizzo",
     "copyCurrentDirectoryPathToClipboard": "Copia il percorso della directory corrente negli appunti",
     "openCopiedPath": "Apri il percorso copiato",
+    "openNewTab": "Apri una nuova scheda",
+    "duplicateCurrentTab": "Duplica la scheda attuale",
     "openCurrentDirInNewTab": "Apri la cartella attuale in una nuova scheda",
     "openCurrentDirInTerminal": "Apri la cartella attuale nel terminale",
     "openCurrentDirInTerminalAsAdmin": "Apri la cartella attuale nel terminale come amministratore",
@@ -557,6 +660,8 @@
     "focusUnfocusSettingsSearch": "Focalizza / non focalizza ricerca impostazioni",
     "showHideGlobalSearch": "Mostra / nascondi la ricerca globale",
     "toggleSplitView": "Mostra / nascondi vista divisa",
+    "toggleNavigationPanel": "Mostra / nascondi pannello di navigazione",
+    "toggleInfoPanel": "Mostra / nascondi pannello informativo",
     "createNewDirectoryInTheCurrentDirectory": "Crea una nuova cartella nella cartella attuale",
     "createNewFileInCurrentDirectory": "Crea un nuovo file nella cartella attuale",
     "renameSelectedItems": "Rinomina gli elementi selezionati",
@@ -642,6 +747,7 @@
     "updateAvailable": "Aggiornamento disponibile",
     "updateDownloaded": "Aggiornamento scaricato",
     "installerSavedAs": "Salvato come: {name}",
+    "portableUpdateSavedNextToApp": "Salvato nella cartella dell'app. Chiudi l'app e sostituiscila con la nuova versione. La cartella dei dati viene mantenuta.",
     "quickViewFileIsNotSupported": "Visualizzazione rapida: il file non è supportato",
     "printViewFileIsNotSupported": "Stampa: file non supportato",
     "trashedNItems": "Spostati nel cestino {totalAmount} elementi",
@@ -650,7 +756,13 @@
     "addedToFavorites": "Added 0 items to favorites | Added 1 item to favorites | Added {n} items to favorites | Added {n} items to favorites",
     "createdNLinks": "Creati 0 collegamenti | Creato 1 collegamento | Creati {n} collegamenti | Creati {n} collegamenti",
     "createdNOfNLinks": "Creati {created} link su {total}",
-    "linkCreationPartialFailureDescription": "{count} link non riusciti. Primo errore: {error}"
+    "linkCreationPartialFailureDescription": "{count} link non riusciti. Primo errore: {error}",
+    "storageRestoredFromBackup": "Dati salvati ripristinati da un backup",
+    "storageRestoredFromBackupDescription": "Alcuni dati salvati erano danneggiati. Sono stati ripristinati dal backup creato all'ultimo avvio dell'app, quindi le modifiche recenti potrebbero mancare.",
+    "storageResetToDefaults": "I dati salvati sono stati reimpostati",
+    "storageResetToDefaultsDescription": "Alcuni dati salvati erano danneggiati e non era disponibile alcun backup, quindi sono stati reimpostati ai valori predefiniti.",
+    "undo": "Annulla operazione",
+    "undoFailed": "Impossibile annullare l'operazione"
   },
   "contextMenus": {
     "dirItem": {
@@ -706,7 +818,7 @@
   "edit": "Modifica",
   "enabled": "Abilitato",
   "disabled": "Disabilitato",
-  "enable": "Abilitato",
+  "enable": "Abilita",
   "search": "Cerca",
   "results": "Risultati",
   "tab": "Scheda",
@@ -749,7 +861,7 @@
   "create": "Crea",
   "new": "Nuovo",
   "name": "Nome",
-  "download": "Download",
+  "download": "Scarica",
   "url": "URL",
   "stream": "stream",
   "left": "Sinistra",
@@ -780,7 +892,19 @@
     "openInTerminal": "Apri nel terminale",
     "noTerminalsFound": "Nessun terminale trovato",
     "holdModifierForAdmin": "Tieni premuto {modifier} per aprire come amministratore",
-    "defaultLabel": "Predefinito"
+    "defaultLabel": "Predefinito",
+    "errorTitle": "Impossibile aprire il terminale",
+    "openFailed": "Impossibile aprire il terminale",
+    "noTerminalAvailable": "Nessun terminale disponibile",
+    "customCommandMissing": "Inserisci un comando per il terminale personalizzato",
+    "customCommandInvalid": "Il comando del terminale personalizzato non è valido",
+    "customArgumentsInvalid": "Gli argomenti del terminale personalizzato hanno virgolette non chiuse",
+    "customCommandNotFound": "Il comando del terminale personalizzato non è stato trovato",
+    "selectedTerminalMissing": "Il terminale selezionato non è installato",
+    "adminCancelled": "L'approvazione dell'amministratore è stata annullata.",
+    "adminUnavailable": "Non è possibile aprire questo terminale come amministratore.",
+    "directoryNotFound": "Directory non trovata: {path}",
+    "openedSystemDefault": "È stato aperto il terminale predefinito di sistema."
   },
   "conflict": "Conflitto",
   "conflictDialog": {
@@ -794,6 +918,7 @@
     "applyToAll": "Applica a tutti",
     "continue": "Continua",
     "typeMismatch": "Cartella e file diversi in questo percorso",
+    "replaceBlockedContainsSource": "Impossibile sostituire: contiene l'elemento di origine",
     "actionForItem": "Azione per questo conflitto",
     "replaceOverview": "{replaced} di {total} elementi saranno sostituiti nella destinazione",
     "checkingConflicts": "Verifica conflitti in corso…",
@@ -844,6 +969,10 @@
     "videos": "Video",
     "video": "Video",
     "pdfPreviewFrameTitle": "Anteprima PDF",
+    "infoPanelLoadPreview": "Carica anteprima",
+    "infoPanelPreviewDisabled": "L'anteprima automatica è disattivata per questo tipo di file",
+    "infoPanelPreviewTooLarge": "File grande ({size}). L'anteprima non viene caricata automaticamente",
+    "infoPanelPreviewQuickViewHint": "Oppure premi {shortcut} per aprirlo in Visualizzazione rapida",
     "otherFiles": "Altri file",
     "itemCount": "{count} elementi",
     "itemCountShort": "{count} elem.",
@@ -866,8 +995,12 @@
     "removeFromClipboard": "Rimuovi dagli appunti",
     "preparedForCopying": "Preparato per la copia",
     "preparedForMoving": "Preparato per lo spostamento",
-    "itemsPrepared": "{count} elementi",
+    "itemsPrepared": "0 elementi | 1 elemento | {count} elementi | {count} elementi",
     "discardClipboard": "Scarta",
+    "copiedInAnotherApp": "Copiato in un'altra app",
+    "cutInAnotherApp": "Tagliato in un'altra app",
+    "copiedInApp": "Copiato in {app}",
+    "cutInApp": "Tagliato in {app}",
     "cannotMoveToSameDirectory": "Impossibile spostare gli elementi nella stessa directory",
     "cannotPasteIntoItself": "Impossibile incollare una cartella in se stessa",
     "cannotCreateLinkInsideItself": "Impossibile creare un collegamento della cartella dentro se stessa",
@@ -888,6 +1021,7 @@
       "copy": "Copia",
       "move": "Sposta",
       "paste": "Incolla",
+      "pasteAll": "Incolla tutto",
       "pasteToPane1": "Incolla nel pannello 1",
       "pasteToPane2": "Incolla nel pannello 2",
       "delete": "Elimina",
@@ -1190,7 +1324,7 @@
   },
   "statusCenter": {
     "title": "Centro stato",
-    "clearCompleted": "Cancella completate",
+    "clearCompleted": "Rimuovi completate",
     "noOperations": "Nessuna operazione",
     "activeOperations": "Operazioni in corso",
     "completedOperations": "Operazioni completate",
@@ -1241,6 +1375,11 @@
     "replaceShareDialogTitle": "Sostituire la condivisione attuale?",
     "replaceShareDialogDescription": "Ci sono già file condivisi in rete. La condivisione attuale verrà interrotta e sostituita con quella nuova.",
     "replaceShareDialogConfirm": "Sostituisci"
+  },
+  "dirSizeHints": {
+    "partial": "Conteggio parziale",
+    "unreadable": "Non leggibile",
+    "skipped": "Alcuni elementi non sono leggibili"
   },
   "resolution": "Resolution"
 }

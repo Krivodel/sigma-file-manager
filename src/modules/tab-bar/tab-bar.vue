@@ -18,7 +18,9 @@ import {
 import { ContextMenuShortcut } from '@/components/ui/context-menu';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
+import { useUserDirectories } from '@/modules/home/composables/use-user-directories';
 import { useHorizontalScrollFade } from '@/composables/use-horizontal-scroll-fade';
+import { getScrollLeftToRevealInFadedContainer } from '@/composables/get-scroll-left-to-reveal-in-faded-container';
 import type { Tab as TabType, TabGroup } from '@/types/workspaces';
 import { PlusIcon } from '@lucide/vue';
 
@@ -34,8 +36,10 @@ const props = withDefaults(defineProps<{
 
 const workspacesStore = useWorkspacesStore();
 const shortcutsStore = useShortcutsStore();
+const { userDirectories } = useUserDirectories();
 
 const tabGroupCount = computed(() => workspacesStore.currentWorkspace?.tabGroups?.length ?? 0);
+const lastTabId = computed(() => workspacesStore.currentWorkspace?.tabGroups?.at(-1)?.at(-1)?.id);
 const teleportDisabled = computed(() => !props.teleportTarget);
 const teleportTo = computed(() => props.teleportTarget || 'body');
 const { openNewTabGroup, closeTabGroup, setTabs } = workspacesStore;
@@ -44,13 +48,13 @@ const previewEnabled = ref(true);
 const scrollContainerRef = ref<HTMLElement | null>(null);
 const scrollContentRef = ref<HTMLElement | null>(null);
 let scrollDisableTimeoutId: number | null = null;
-const { scrollFadeClass, scrollFadeStyle, updateScrollFade } = useHorizontalScrollFade(scrollContainerRef, {
+const { fadeWidth, scrollFadeClass, scrollFadeStyle, updateScrollFade } = useHorizontalScrollFade(scrollContainerRef, {
   scrollContentRef,
 });
 
-watch(tabGroupCount, (newCount, previousCount) => {
+watch([tabGroupCount, lastTabId], ([newCount, newLastTabId], [previousCount, previousLastTabId]) => {
   nextTick(() => {
-    if (previousCount !== undefined && newCount > previousCount) {
+    if (newCount > previousCount && newLastTabId !== previousLastTabId) {
       scrollTabBarToEnd();
       return;
     }
@@ -58,6 +62,20 @@ watch(tabGroupCount, (newCount, previousCount) => {
     updateScrollFade();
   });
 });
+
+watch(
+  [
+    () => workspacesStore.currentTabGroup?.[0]?.id,
+    () => workspacesStore.currentTabGroup?.length,
+  ],
+  ([currentTabId]) => {
+    if (!currentTabId) {
+      return;
+    }
+
+    scrollSelectedTabGroupIntoView();
+  },
+);
 
 function handleScrollActivity() {
   previewEnabled.value = false;
@@ -99,15 +117,28 @@ function scrollTabBarToEnd() {
 
 function scrollSelectedTabGroupIntoView() {
   nextTick(() => {
-    const selectedTab = document.querySelector('.tab[is-active="true"]');
+    const container = scrollContainerRef.value;
+    const selectedTab = container?.querySelector('.tab[is-active="true"]');
 
-    if (selectedTab) {
-      selectedTab.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: 'instant',
-      });
+    if (!container || !(selectedTab instanceof HTMLElement)) {
+      return;
     }
+
+    const elementOffsetLeft = selectedTab.getBoundingClientRect().left
+      - container.getBoundingClientRect().left
+      + container.scrollLeft;
+
+    container.scrollTo({
+      left: getScrollLeftToRevealInFadedContainer({
+        containerScrollLeft: container.scrollLeft,
+        containerClientWidth: container.clientWidth,
+        containerScrollWidth: container.scrollWidth,
+        elementOffsetLeft,
+        elementWidth: selectedTab.offsetWidth,
+        fadeWidth,
+      }),
+      behavior: 'instant',
+    });
 
     updateScrollFade();
   });
@@ -157,6 +188,7 @@ onBeforeUnmount(() => {
               <Tab
                 :tab-group="(item as TabType[])"
                 :preview-enabled="previewEnabled"
+                :user-directories="userDirectories"
                 @close-tab="closeTabGroup($event)"
               />
             </template>
@@ -176,9 +208,15 @@ onBeforeUnmount(() => {
           </Button>
         </TooltipTrigger>
         <TooltipContent>
-          <div class="tab-bar__tooltip-row">
-            {{ t('tabs.newTab') }}
-            <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('openNewTab') }}</ContextMenuShortcut>
+          <div class="tab-bar__tooltip">
+            <div class="tab-bar__tooltip-row">
+              {{ t('tabs.newTab') }}
+              <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('openNewTab') }}</ContextMenuShortcut>
+            </div>
+            <div class="tab-bar__tooltip-row">
+              {{ t('shortcuts.duplicateCurrentTab') }}
+              <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('duplicateCurrentTab') }}</ContextMenuShortcut>
+            </div>
           </div>
         </TooltipContent>
       </Tooltip>
@@ -217,6 +255,12 @@ onBeforeUnmount(() => {
 
 .tab-bar__add-tab-button {
   color: hsl(var(--muted-foreground));
+}
+
+.tab-bar__tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .tab-bar__tooltip-row {

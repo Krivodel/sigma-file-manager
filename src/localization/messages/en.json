@@ -77,6 +77,8 @@
   },
   "tabs": {
     "newTab": "New tab",
+    "duplicateTab": "Duplicate tab",
+    "separateTabs": "Separate tabs",
     "closeOtherTabs": "Close other tabs",
     "closeDuplicateTabs": "Close all duplicates",
     "closeAllTabs": "Close all tabs",
@@ -85,13 +87,13 @@
     "noClosedTabsToRestore": "No closed tabs to restore"
   },
   "splitView": "Split view",
-  "splitViewMode": "Split view mode",
   "splitViewModeSplit": "Split",
+  "splitViewModeSplitTooltip": "Panes work independently",
   "splitViewModeLinked": "Linked",
+  "splitViewModeLinkedTooltip": "Second pane follows the first",
   "filter": {
     "filter": "Filter",
     "showHiddenItems": "Show Hidden Items",
-    "showSystemFiles": "Show protected system files",
     "prefixes": {
       "itemName": "item name",
       "directoryItemCount": "directory item count",
@@ -102,7 +104,8 @@
       "noteGroup": "note group",
       "itemPath": "item path",
       "settingTags": "setting tags"
-    }
+    },
+    "showSystemFiles": "Show protected system files"
   },
   "statusCenter": {
     "title": "Status center",
@@ -194,6 +197,10 @@
     "newDirectoryFile": "New directory / file",
     "newDirectory": "New directory",
     "newFile": "New file",
+    "navigationPanel": "Navigation panel",
+    "navigationPanelTree": "Tree",
+    "navigationPanelEmpty": "No folders",
+    "navigationPanelNoNestedDirs": "No nested dirs",
     "reloadCurrentDirectory": "Reload current directory"
   },
   "dashboard": {
@@ -202,7 +209,13 @@
       "favorites": "Favorites",
       "tagged": "Tagged",
       "frequent": "Frequent",
-      "history": "History"
+      "history": "Recently viewed"
+    },
+    "countScope": {
+      "total": "total",
+      "last": "last",
+      "totalItems": "total items",
+      "lastItems": "last items"
     },
     "emptyFavorites": "No favorites yet",
     "emptyFavoritesDescription": "Right-click on any file or folder in the navigator and select \"Add to favorites\" to see them here.",
@@ -217,9 +230,35 @@
     "hoursAgo": "{n} hour ago | {n} hours ago | {n} hours ago | {n} hours ago",
     "daysAgo": "{n} day ago | {n} days ago | {n} days ago | {n} days ago",
     "openedCount": "Opened {n} time | Opened {n} times | Opened {n} times | Opened {n} times",
+    "emptyTagItems": "No items with this tag",
+    "tagItems": "Tag items",
+    "untag": "Remove tag",
+    "typeFilter": {
+      "label": "Filter by type",
+      "all": "All",
+      "documents": "Documents",
+      "archives": "Archives",
+      "showAll": "Show all",
+      "more": "More filters"
+    },
+    "sort": {
+      "label": "Sort",
+      "custom": "Custom",
+      "name": "Name",
+      "dateAdded": "Date added",
+      "path": "Path"
+    },
     "actions": {
+      "openContainingFolder": "Open containing folder",
       "clearAll": "Remove all from this list",
-      "clearAllConfirmation": "Are you sure you want to remove everything from this list?"
+      "clearAllConfirmTitle": "Remove all from this list?",
+      "clearAllConfirmDescription": "This cannot be undone.",
+      "confirmRemove": "Remove",
+      "deleteTagConfirmTitle": "Delete this tag?",
+      "deleteTagConfirmDescription": "The tag will be deleted and removed from all items.",
+      "removeAllTags": "Remove all tags",
+      "removeAllTagsConfirmTitle": "Remove all tags from items?",
+      "removeAllTagsConfirmDescription": "Every item will be untagged. Tag names will stay."
     }
   },
   "settingsCategories": {
@@ -234,6 +273,11 @@
       "startupBehavior": "Startup behavior",
       "launchAppOnSystemLogin": "Launch app on system login",
       "launchAppInHiddenState": "Launch app in hidden state",
+      "startupPage": {
+        "title": "Startup page",
+        "description": "Choose which page to show when the app starts.",
+        "last": "Last page"
+      },
       "decreaseZoomLevel": "Decrease zoom level",
       "increaseZoomLevel": "Increase zoom level",
       "resetZoomLevel": "Reset zoom level",
@@ -246,12 +290,27 @@
       },
       "fileView": {
         "title": "File view",
-        "showPrintInContextMenu": "Show Print in the context menu",
-        "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting.",
         "enableBoxSelection": "Enable box selection",
         "enableBoxSelectionDescription": "Drag on empty space to select multiple items with a selection box. Hold Ctrl or Shift to add to the selection; hold Alt to invert.",
         "increaseFileViewGaps": "Increase file view gaps",
-        "increaseFileViewGapsDescription": "Adds side padding in list layout and increases gaps in grid layout for easier targeting."
+        "increaseFileViewGapsDescription": "Adds side padding in list layout and increases gaps in grid layout for easier targeting.",
+        "showPrintInContextMenu": "Show Print in the context menu",
+        "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting."
+      },
+      "defaultTerminal": {
+        "title": "Default terminal",
+        "description": "Choose which terminal opens for Open in terminal.",
+        "systemDefault": "System default",
+        "custom": "Custom",
+        "command": "Command",
+        "commandPlaceholder": "Path or command, for example kitty",
+        "arguments": "Arguments",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Use {placeholder} for the folder path. It is passed as an argument, not through a shell. If you leave it out, the terminal starts in that folder.",
+        "notInstalled": "This terminal is not installed. Open in terminal will use the system default until it is available.",
+        "commandNotFound": "This command was not found.",
+        "commandInvalid": "The terminal command is not valid.",
+        "argumentsInvalid": "The arguments have an unclosed quote."
       }
     },
     "actions": {
@@ -281,16 +340,20 @@
         "darken": "Darken",
         "lighten": "Lighten",
         "color-dodge": "Color dodge",
+        "plus-lighter": "Linear dodge (add)",
         "color-burn": "Color burn",
         "hard-light": "Hard light",
         "soft-light": "Soft light",
         "difference": "Difference",
         "exclusion": "Exclusion",
-        "hue": "Hue",
-        "saturation": "Saturation",
         "color": "Color",
         "luminosity": "Luminosity"
       },
+      "blendTarget": "Blend with",
+      "blendTargetUi": "Interface",
+      "blendTargetFill": "Fill color",
+      "blendTint": "Fill color",
+      "blendTintCustom": "Custom color",
       "overlayBackground": "Overlay background",
       "selectNextBackground": "Select next background",
       "useTheSameSettingsForAllPages": "Use the same settings for all pages",
@@ -352,9 +415,9 @@
     },
     "clipboard": {
       "title": "Clipboard",
-      "showToolbarForExternalImages": "Show clipboard toolbar for images copied in other apps",
-      "showToolbarForExternalPaths": "Show clipboard toolbar for file paths copied in other apps",
-      "pasteStillWorksWhenHidden": "Paste with {shortcut} will still work when these options are disabled. You just won't see the clipboard toolbar."
+      "showToolbarForExternalImages": "Show clipboard widget for images copied in other apps",
+      "showToolbarForExternalPaths": "Show clipboard widget for files copied or cut in other apps",
+      "pasteStillWorksWhenHidden": "Pasting with {shortcut} still works when turned off."
     },
     "homePageMediaBanner": {
       "title": "Home page media banner"
@@ -370,7 +433,20 @@
       "muteVideoPreviewByDefault": "Mute video preview by default",
       "muteVideoPreviewByDefaultDescription": "Automatically mutes videos in the info panel preview to prevent unexpected audio while browsing.",
       "autoplayVideoPreview": "Automatically play video previews",
-      "autoplayVideoPreviewDescription": "Starts playback in the info panel preview when you select a video file."
+      "autoplayVideoPreviewDescription": "Starts playback in the info panel preview when you select a video file.",
+      "autoPreviewFileTypes": "Preview automatically",
+      "autoPreviewFileTypesDescription": "File types that load a preview as soon as you select them. Unchecked types show a \"Load preview\" button instead.",
+      "previewFileTypes": {
+        "image": "Images",
+        "video": "Videos",
+        "audio": "Audio",
+        "pdf": "PDF",
+        "text": "Text"
+      },
+      "autoPreviewMaxSize": "Large file limit",
+      "autoPreviewMaxSizeDescription": "PDFs and full-size images larger than this show a \"Load preview\" button instead of loading, so selecting them to rename or move stays fast.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "No limit"
     },
     "addressBar": {
       "addressBarActions": "Address bar actions",
@@ -406,21 +482,38 @@
       "systemIconsDirectories": "Directories",
       "systemIconsFiles": "Files",
       "sortBy": "Sort by",
+      "sorting": "Sorting",
       "sortAscending": "Ascending",
       "sortDescending": "Descending",
+      "thisFolderOptions": "This folder options",
+      "setAsDefault": "Set current options as default",
+      "savedAsDefault": "Saved as default",
+      "thisFolderDefaultActions": "This folder overrides default settings",
+      "useGlobalSettings": "Reset to default settings",
+      "grouping": "Group by",
+      "groupingToday": "Today",
+      "groupingYesterday": "Yesterday",
+      "groupingThisWeek": "This week",
+      "groupingThisMonth": "This month",
+      "groupingOlder": "Older",
       "listDensity": "Row height",
       "listDensitySmallest": "Small",
       "listDensityCompact": "Medium",
-      "listDensityCurrent": "Large",
-      "showTextFilePreviews": "Text file previews",
-      "resetFolderSort": "Reset folder sorting"
+      "listDensityCurrent": "Large"
     },
     "tabs": {
       "lastTabCloseBehavior": {
         "title": "When last tab is closed",
-        "createDefaultTab": "Create default tab",
+        "createDefaultTab": "Create a tab at the default directory",
         "closeWindow": "Close window",
         "navigateToHomePage": "Navigate to home page"
+      },
+      "defaultDirectory": {
+        "title": "Default directory",
+        "description": "Used for new tabs and whenever the app needs a folder and none was specified.",
+        "userHome": "User Home",
+        "custom": "Custom folder",
+        "customPath": "Folder path"
       },
       "tabAppearance": {
         "title": "Tab appearance",
@@ -464,9 +557,11 @@
     "experimental": {
       "defaultFileManager": {
         "title": "Set Sigma File Manager as the default file manager",
-        "description": "This option modifies the system registry and can have unexpected side effects on your device. Continue at your own risk."
+        "description": "This option modifies the system registry and can have unexpected side effects on your device. Continue at your own risk.",
+        "unavailableInMicrosoftStore": "Not available in the Microsoft Store version"
       }
-    }
+    },
+    "unavailableInPortableVersion": "Not available in the portable version"
   },
   "projectGithubButtons": {
     "projectPage": "Project page",
@@ -504,6 +599,9 @@
     "navigator": "design, ui, navigator, dividers, titles, sorting, view, layout, list, grid, item, file, directory, hover, scale, highlight, OCD",
     "shortcuts": "shortcuts",
     "tabAppearance": "tabs, active tab, bold, text",
+    "tabsWorkspaces": "tabs, workspaces, close, last tab, default tab",
+    "defaultDirectory": "home, locations, this pc, computer, drives, default folder, default directory, new tab, custom path",
+    "startupPage": "startup page, startup, launch, open on launch, home, dashboard, navigator, last page, restore, page",
     "globalSearch": "global, search, find, look, filter, scan",
     "stats": "stats, data, user, favorites, tags, history, recent, dashboard, storage",
     "driveDetection": "drive, usb, storage, disk, device, detection, connection",
@@ -513,6 +611,7 @@
     "autostart": "autostart, startup, boot, login, launch, system, wake",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "file view, box selection, drag selection, list, grid, gaps, padding, spacing, context menu, print",
+    "defaultTerminal": "terminal, console, shell, command, prompt, default, open in terminal",
     "extensions": "extensions, plugins, addons, configuration, settings"
   },
   "drag": {
@@ -566,10 +665,14 @@
     "uiZoomDecrease": "UI zoom decrease",
     "closeCurrentTab": "Close current tab / close app window",
     "restoreLastClosedTab": "Restore last closed tab",
+    "switchToNextTab": "Switch to next tab",
+    "switchToPreviousTab": "Switch to previous tab",
     "toggleAddressBar": "Open address editor with the current path",
     "openEntry": "Open address editor",
     "copyCurrentDirectoryPathToClipboard": "Copy current directory path to clipboard",
     "openCopiedPath": "Open copied path",
+    "openNewTab": "Open new tab",
+    "duplicateCurrentTab": "Duplicate current tab",
     "openCurrentDirInNewTab": "Open current dir in new tab",
     "openCurrentDirInTerminal": "Open current dir in terminal",
     "openCurrentDirInTerminalAsAdmin": "Open current dir in terminal as admin",
@@ -587,6 +690,8 @@
     "showHideGlobalSearch": "Show / hide global search",
     "toggleCommandPalette": "Open / close command palette",
     "toggleSplitView": "Toggle split view",
+    "toggleNavigationPanel": "Show / hide navigation panel",
+    "toggleInfoPanel": "Show / hide info panel",
     "createNewDirectoryInTheCurrentDirectory": "Create new directory in the current directory",
     "createNewFileInCurrentDirectory": "Create new file in current directory",
     "renameSelectedItems": "Rename selected items",
@@ -675,11 +780,18 @@
     "updateAvailable": "Update available",
     "updateDownloaded": "Update downloaded",
     "installerSavedAs": "Saved as: {name}",
+    "portableUpdateSavedNextToApp": "Saved to the app folder. Close the app and replace it with the new version. Your data folder is kept.",
     "quickViewFileIsNotSupported": "Quick view: file is not supported",
     "printViewFileIsNotSupported": "Print: file is not supported",
     "createdNLinks": "Created 0 links | Created 1 link | Created {n} links | Created {n} links",
     "createdNOfNLinks": "Created {created} of {total} links",
-    "linkCreationPartialFailureDescription": "{count} links failed. First error: {error}"
+    "linkCreationPartialFailureDescription": "{count} links failed. First error: {error}",
+    "storageRestoredFromBackup": "Saved data restored from a backup",
+    "storageRestoredFromBackupDescription": "Some saved data was damaged. It was restored from the backup made when the app last started, so recent changes may be missing.",
+    "storageResetToDefaults": "Saved data was reset",
+    "storageResetToDefaultsDescription": "Some saved data was damaged and no backup was available, so it was reset to defaults.",
+    "undo": "Undo",
+    "undoFailed": "Could not undo"
   },
   "contextMenus": {
     "dirItem": {
@@ -762,7 +874,6 @@
   "item": "0 items | 1 item | {n} items | {n} items",
   "items": "items",
   "size": "Size",
-  "resolution": "Resolution",
   "fileSize": "File size",
   "getSize": "Get size",
   "recalculate": "Recalculate",
@@ -811,7 +922,19 @@
     "openInTerminal": "Open in terminal",
     "noTerminalsFound": "No terminals found",
     "holdModifierForAdmin": "Hold {modifier} to open as admin",
-    "defaultLabel": "Default"
+    "defaultLabel": "Default",
+    "errorTitle": "Could not open the terminal",
+    "openFailed": "Could not open the terminal",
+    "noTerminalAvailable": "No terminal is available",
+    "customCommandMissing": "Enter a command for the custom terminal",
+    "customCommandInvalid": "The custom terminal command is not valid",
+    "customArgumentsInvalid": "The custom terminal arguments have an unclosed quote",
+    "customCommandNotFound": "The custom terminal command was not found",
+    "selectedTerminalMissing": "The selected terminal is not installed",
+    "adminCancelled": "Administrator approval was cancelled.",
+    "adminUnavailable": "Opening this terminal as administrator is not available.",
+    "directoryNotFound": "Directory not found: {path}",
+    "openedSystemDefault": "Opened the system default terminal instead."
   },
   "conflict": "Conflict",
   "conflictDialog": {
@@ -825,6 +948,7 @@
     "applyToAll": "Apply to all",
     "continue": "Continue",
     "typeMismatch": "Folder and file differ at this path",
+    "replaceBlockedContainsSource": "Can't replace: it contains the source item",
     "actionForItem": "Action for this conflict",
     "replaceOverview": "{replaced} of {total} items will be replaced at the destination",
     "checkingConflicts": "Checking for conflicts…",
@@ -877,6 +1001,10 @@
     "videos": "Videos",
     "video": "Video",
     "pdfPreviewFrameTitle": "PDF preview",
+    "infoPanelLoadPreview": "Load preview",
+    "infoPanelPreviewDisabled": "Automatic preview is off for this file type",
+    "infoPanelPreviewTooLarge": "Large file ({size}). The preview is not loaded automatically",
+    "infoPanelPreviewQuickViewHint": "Or press {shortcut} to open it in Quick view",
     "otherFiles": "Other Files",
     "itemCount": "{count} items",
     "itemCountShort": "{count} items",
@@ -899,8 +1027,12 @@
     "removeFromClipboard": "Remove from clipboard",
     "preparedForCopying": "Prepared for copying",
     "preparedForMoving": "Prepared for moving",
-    "itemsPrepared": "{count} items",
+    "itemsPrepared": "0 items | 1 item | {count} items | {count} items",
     "discardClipboard": "Discard",
+    "copiedInAnotherApp": "Copied in another app",
+    "cutInAnotherApp": "Cut in another app",
+    "copiedInApp": "Copied in {app}",
+    "cutInApp": "Cut in {app}",
     "cannotMoveToSameDirectory": "Cannot move items to the same directory",
     "cannotPasteIntoItself": "Cannot paste a folder into itself",
     "cannotCreateLinkInsideItself": "Cannot create a folder link inside itself",
@@ -922,6 +1054,7 @@
       "move": "Move",
       "createLink": "Create link",
       "paste": "Paste",
+      "pasteAll": "Paste all",
       "pasteToPane1": "Paste to pane 1",
       "pasteToPane2": "Paste to pane 2",
       "delete": "Delete",
@@ -1242,5 +1375,11 @@
     "replaceShareDialogTitle": "Replace current share?",
     "replaceShareDialogDescription": "Files are already being shared over the network. The current share will be stopped and replaced with the new one.",
     "replaceShareDialogConfirm": "Replace"
-  }
+  },
+  "dirSizeHints": {
+    "partial": "Partial count",
+    "unreadable": "Can't be read",
+    "skipped": "Some items can't be read"
+  },
+  "resolution": "Resolution"
 }

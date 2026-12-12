@@ -29,12 +29,13 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+
 function focusDeleteButton() {
   const button = document.getElementById('permanent-delete-confirm-delete-button');
   button?.focus();
 }
 
-watch(() => props.open, async open => {
+watch(() => props.open, async (open) => {
   if (open) {
     await nextTick();
     window.setTimeout(focusDeleteButton, 50);

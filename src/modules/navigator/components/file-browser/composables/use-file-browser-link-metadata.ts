@@ -9,10 +9,12 @@ import type { DirEntry, ReadDirOptions } from '@/types/dir-entry';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { FileBrowserVirtualRow } from './use-file-browser-virtual-layout';
+import { getVirtualRowEntries } from '../utils/file-browser-virtual-rows';
 import {
   getNavigatorSortSettingsForLayout,
   isLinkMetadataSortColumn,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 
 interface UseFileBrowserLinkMetadataOptions {
   enabled: boolean;
@@ -33,10 +35,14 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
   const isHydratingDirectoryLinkMetadata = ref(false);
   let hydrationGeneration = 0;
 
+  const appliedFolderSettings = computed(() => resolveNavigatorFolderSettings(
+    userSettingsStore.userSettings.navigator,
+    options.currentPath.value,
+  ));
   const metadataOptions = computed<ReadDirOptions>(() => {
     const columnVisibility = userSettingsStore.userSettings.navigator.listColumnVisibility;
     const activeSortColumn = getNavigatorSortSettingsForLayout(
-      userSettingsStore.userSettings.navigator,
+      appliedFolderSettings.value,
       options.layout(),
     ).column;
     const includeShortcutTargets = columnVisibility.linkTarget
@@ -65,7 +71,7 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
   });
   const shouldHydrateDirectoryMetadata = computed(() => {
     const activeSortColumn = getNavigatorSortSettingsForLayout(
-      userSettingsStore.userSettings.navigator,
+      appliedFolderSettings.value,
       options.layout(),
     ).column;
 
@@ -87,7 +93,7 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
           return;
         }
 
-        const visiblePaths = getVisibleLinkMetadataEntries(visibleRows)
+        const visiblePaths = getVirtualRowEntries(visibleRows)
           .map(entry => entry.path);
 
         if (visiblePaths.length === 0) {
@@ -159,7 +165,7 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
           linkMetadataStore.setSortMetadataScope(paths);
           const pathsNeedingMetadata = getPrioritizedLinkMetadataPaths(
             paths,
-            getVisibleLinkMetadataEntries(options.visibleRows.value).map(entry => entry.path),
+            getVirtualRowEntries(options.visibleRows.value).map(entry => entry.path),
             path => linkMetadataStore.hasSufficientMetadata(path, requestOptions),
           );
 
@@ -219,21 +225,6 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
   return {
     isLinkMetadataLoading: computed(() => isHydratingDirectoryLinkMetadata.value),
   };
-}
-
-function getVisibleLinkMetadataEntries(rows: FileBrowserVirtualRow[]): DirEntry[] {
-  const entries: DirEntry[] = [];
-
-  for (const row of rows) {
-    if (row.type === 'list-entry') {
-      entries.push(row.entry);
-    }
-    else if (row.type === 'grid-items') {
-      entries.push(...row.entries);
-    }
-  }
-
-  return entries;
 }
 
 function getPrioritizedLinkMetadataPaths(

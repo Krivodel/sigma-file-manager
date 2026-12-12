@@ -58,7 +58,7 @@ const { t } = useI18n();
 
 const QUICK_VIEW_TEXT_PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
 const userSettingsStore = useUserSettingsStore();
-const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.showTextFilePreviews ?? false);
+const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.infoPanel.autoPreviewFileTypes.text);
 
 const currentFilePath = ref<string | null>(null);
 const resolvedSiblingPaths = ref<string[]>([]);

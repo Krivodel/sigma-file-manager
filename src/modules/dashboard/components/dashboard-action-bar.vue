@@ -4,7 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, useSlots } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { EllipsisVerticalIcon, Trash2Icon } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
@@ -15,10 +15,15 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import DashboardConfirmDialog from '@/modules/dashboard/components/dashboard-confirm-dialog.vue';
+import { getStaggerSlideUpBinding } from '@/utils/stagger-animation';
 
 defineProps<{
+  title: string;
   isEmpty?: boolean;
 }>();
 
@@ -27,70 +32,79 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const confirmationOpen = ref(false);
+const slots = useSlots();
+const isConfirmOpen = ref(false);
+const hasCustomMenu = computed(() => !!slots.menu);
 
-function handleClearAll() {
-  confirmationOpen.value = true;
+function openClearAllConfirm() {
+  isConfirmOpen.value = true;
 }
 
-function confirmClearAll() {
-  confirmationOpen.value = false;
+function handleClearAll() {
   emit('clear-all');
 }
 </script>
 
 <template>
-  <div class="dashboard-action-bar">
+  <div
+    class="dashboard-action-bar"
+    v-bind="getStaggerSlideUpBinding(0)"
+  >
     <div class="dashboard-action-bar__left">
+      <h2 class="dashboard-action-bar__title">
+        {{ title }}
+      </h2>
       <slot name="left" />
+    </div>
+    <div
+      v-if="slots.filters"
+      class="dashboard-action-bar__filters"
+    >
+      <slot name="filters" />
     </div>
     <div class="dashboard-action-bar__right">
       <slot name="right" />
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="dashboard-action-bar__menu-button"
-          >
-            <EllipsisVerticalIcon :size="16" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            :disabled="isEmpty"
-            class="dashboard-action-bar__menu-item dashboard-action-bar__menu-item--destructive"
-            @click="handleClearAll"
-          >
-            <Trash2Icon :size="14" />
-            <span>{{ t('dashboard.actions.clearAll') }}</span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Tooltip>
+        <DropdownMenu>
+          <TooltipTrigger as-child>
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="dashboard-action-bar__menu-button"
+              >
+                <EllipsisVerticalIcon :size="16" />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>
+            {{ t('options') }}
+          </TooltipContent>
+          <DropdownMenuContent align="end">
+            <slot
+              v-if="hasCustomMenu"
+              name="menu"
+            />
+            <DropdownMenuItem
+              v-else
+              :disabled="isEmpty"
+              class="dashboard-action-bar__menu-item dashboard-action-bar__menu-item--destructive"
+              @click="openClearAllConfirm"
+            >
+              <Trash2Icon :size="14" />
+              <span>{{ t('dashboard.actions.clearAll') }}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Tooltip>
     </div>
+    <DashboardConfirmDialog
+      v-model:open="isConfirmOpen"
+      :title="t('dashboard.actions.clearAllConfirmTitle')"
+      :description="t('dashboard.actions.clearAllConfirmDescription')"
+      @confirm="handleClearAll"
+    />
   </div>
-  <Dialog v-model:open="confirmationOpen">
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{{ t('dashboard.actions.clearAll') }}</DialogTitle>
-        <DialogDescription>{{ t('dashboard.actions.clearAllConfirmation') }}</DialogDescription>
-      </DialogHeader>
-      <DialogFooter>
-        <Button
-          variant="outline"
-          @click="confirmationOpen = false"
-        >
-          {{ t('cancel') }}
-        </Button>
-        <Button
-          variant="destructive"
-          @click="confirmClearAll"
-        >
-          {{ t('dashboard.actions.clearAll') }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
 </template>
 
 <style>
@@ -99,13 +113,33 @@ function confirmClearAll() {
   min-height: 36px;
   align-items: center;
   justify-content: space-between;
+  margin-top: 8px;
   gap: 12px;
 }
 
 .dashboard-action-bar__left {
   display: flex;
+  min-width: 0;
+  flex: 1;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+}
+
+.dashboard-action-bar__title {
+  overflow: hidden;
+  margin: 0;
+  color: hsl(var(--foreground));
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-action-bar__filters {
+  display: flex;
+  min-width: 0;
+  align-items: center;
 }
 
 .dashboard-action-bar__right {
@@ -114,9 +148,20 @@ function confirmClearAll() {
   gap: 8px;
 }
 
+@media (width <= 768px) {
+  .dashboard-action-bar {
+    flex-wrap: wrap;
+  }
+
+  .dashboard-action-bar__filters {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
 .dashboard-action-bar__menu-button {
-  width: 32px;
-  height: 32px;
+  width: 2.25rem;
+  height: 2.25rem;
 }
 
 .dashboard-action-bar__menu-item {

@@ -8,13 +8,14 @@ import { computed, provide, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BlocksIcon } from '@lucide/vue';
 import { useAppStore } from '@/stores/runtime/app';
+import { useAppWindowStore } from '@/stores/runtime/app-window';
 import { useExtensionsStore } from '@/stores/runtime/extensions';
 import {
   BUILTIN_NAVIGATION_PAGE_SHORTCUTS,
   useShortcutsStore,
 } from '@/stores/runtime/shortcuts';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
-import { openNavigatorPath } from '@/utils/open-navigator-directory';
+import { openNavigatorPath, openNavigatorPathInNewTab } from '@/utils/open-navigator-directory';
 import { useDrives } from '@/modules/home/composables';
 import { DriveCard } from '@/modules/home/components';
 import { getLucideIcon } from '@/utils/lucide-icons';
@@ -32,6 +33,7 @@ import { useTextDirection } from '@/composables/use-text-direction';
 
 const router = useRouter();
 const appStore = useAppStore();
+const appWindowStore = useAppWindowStore();
 const extensionsStore = useExtensionsStore();
 const shortcutsStore = useShortcutsStore();
 const userSettingsStore = useUserSettingsStore();
@@ -39,17 +41,30 @@ const { drives } = useDrives();
 const { inlineEndSide } = useTextDirection();
 
 const quickAccessOnHover = computed(() => userSettingsStore.userSettings.quickAccessOnHover);
+const windowDragRegion = computed(() => (appWindowStore.isMainWindowFullscreen ? 'false' : ''));
 
 const quickAccessContextMenuOpenCount = ref(0);
 provide(CONTEXT_MENU_OPEN_COUNT_KEY, quickAccessContextMenuOpenCount);
 
 const quickAccessHoverOpen = ref(false);
+const quickAccessReorderOpen = ref(false);
 const quickAccessTooltipOpen = computed(() =>
-  quickAccessHoverOpen.value || quickAccessContextMenuOpenCount.value > 0,
+  quickAccessHoverOpen.value
+  || quickAccessContextMenuOpenCount.value > 0
+  || quickAccessReorderOpen.value,
 );
 
 function handleQuickAccessTooltipOpenChange(value: boolean) {
   quickAccessHoverOpen.value = value;
+}
+
+function handleQuickAccessReorderStart() {
+  quickAccessReorderOpen.value = true;
+}
+
+function handleQuickAccessReorderEnd() {
+  quickAccessHoverOpen.value = true;
+  quickAccessReorderOpen.value = false;
 }
 
 function isDashboardPage(item: { name?: unknown }) {
@@ -96,6 +111,17 @@ function openDrive(path: string) {
 function getDriveLetter(path: string, fallbackName: string) {
   return path.match(/^[A-Za-z]:/)?.[0] ?? fallbackName.slice(0, 1).toUpperCase();
 }
+
+function handleDriveMouseDown(event: MouseEvent, path: string) {
+  if (event.button !== 1) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  openNavigatorPathInNewTab(router, path);
+}
+
 </script>
 
 <template>
@@ -105,11 +131,11 @@ function getDriveLetter(path: string, fallbackName: string) {
   >
     <div
       class="nav-sidebar-header"
-      data-tauri-drag-region
+      :data-tauri-drag-region="windowDragRegion"
     >
       <div class="nav-sidebar-header-logo">
         <img
-          data-tauri-drag-region
+          :data-tauri-drag-region="windowDragRegion"
           src="@/assets/icons/logo-32x32.png"
           width="20"
           height="20"
@@ -157,7 +183,10 @@ function getDriveLetter(path: string, fallbackName: string) {
                 </ContextMenuShortcut>
               </div>
             </div>
-            <QuickAccessPanel />
+            <QuickAccessPanel
+              @drag-start="handleQuickAccessReorderStart"
+              @drag-end="handleQuickAccessReorderEnd"
+            />
           </TooltipContent>
         </Tooltip>
         <Tooltip
@@ -236,6 +265,7 @@ function getDriveLetter(path: string, fallbackName: string) {
             class="nav-sidebar-drive"
             size="icon"
             @click="openDrive(drive.path)"
+            @mousedown="handleDriveMouseDown($event, drive.path)"
           >
             <span class="nav-sidebar-drive-letter">{{ getDriveLetter(drive.mount_point || drive.path, drive.name) }}</span>
           </Button>
@@ -354,7 +384,8 @@ function getDriveLetter(path: string, fallbackName: string) {
 </style>
 
 <style>
-.nav-sidebar__quick-access-tooltip {
+.sigma-ui-tooltip-content.nav-sidebar__quick-access-tooltip {
+  overflow: visible;
   padding: 0;
   border: 1px solid hsl(var(--border) / 50%);
   margin-top: 0;

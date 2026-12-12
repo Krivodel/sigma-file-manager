@@ -6,8 +6,8 @@ import { computed } from 'vue';
 import type { DirEntry } from '@/types/dir-entry';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import type { ItemTag } from '@/types/user-stats';
-
-const tagColors = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'];
+import { getTagsByIdsInListOrder } from '@/utils/item-tag-order';
+import { pickRandomTagColor } from '@/utils/tag-colors';
 
 export function useFileBrowserTags() {
   const userStatsStore = useUserStatsStore();
@@ -15,18 +15,13 @@ export function useFileBrowserTags() {
   const tagIdsByPath = computed(() => {
     return new Map(userStatsStore.taggedItems.map(item => [item.path, item.tagIds]));
   });
-  const tagsById = computed(() => {
-    return new Map(userStatsStore.tags.map(tag => [tag.id, tag]));
-  });
 
   function getEntryTagIds(entry: DirEntry): string[] {
     return tagIdsByPath.value.get(entry.path) ?? [];
   }
 
   function getEntryTags(entry: DirEntry): ItemTag[] {
-    return getEntryTagIds(entry)
-      .map(tagId => tagsById.value.get(tagId))
-      .filter((tag): tag is ItemTag => !!tag);
+    return getTagsByIdsInListOrder(availableTags.value, getEntryTagIds(entry));
   }
 
   function getEntriesSharedTagIds(entries: DirEntry[]): string[] {
@@ -61,7 +56,7 @@ export function useFileBrowserTags() {
   }
 
   async function createTagForEntries(entries: DirEntry[], name: string) {
-    const randomColor = tagColors[Math.floor(Math.random() * tagColors.length)];
+    const randomColor = pickRandomTagColor();
     const newTag = await userStatsStore.createTag(name, randomColor);
 
     for (const entry of entries) {
@@ -78,5 +73,6 @@ export function useFileBrowserTags() {
     createTagForEntries,
     renameTag: userStatsStore.renameTag,
     updateTagColor: userStatsStore.updateTagColor,
+    setTags: userStatsStore.setTags,
   };
 }

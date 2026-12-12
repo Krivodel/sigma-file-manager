@@ -9,14 +9,13 @@ import { ref, computed, watch } from 'vue';
 import type {
   UserSettings,
   LocalizationLanguage,
+  NavigatorFolderSettingsMap,
   UserSettingsPath,
   UserSettingsValue,
   InfusionPageSettings,
   VisualFiltersSettings,
   Theme,
 } from '@/types/user-settings';
-import type { StoredNavigatorFolderSettingsMap } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
-import { getStoredNavigatorFolderSettingsMap } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import {
   backgroundMedia,
   DEFAULT_BACKGROUND_FILE_NAME,
@@ -26,7 +25,9 @@ import { normalizeThemeSelection } from '@/modules/themes/registry';
 import { useTheme } from './composables/use-theme';
 import type { ThemeTransitionOrigin } from './composables/use-theme';
 import { useUserPathsStore } from './user-paths';
+import type { MovedPathPair } from '@/stores/runtime/clipboard';
 import { useExtensionsStorageStore } from './extensions';
+import { usePlatformStore } from '@/stores/runtime/platform';
 import { i18n } from '@/localization';
 import { getLanguage } from '@/localization/data';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -39,6 +40,13 @@ import {
   USER_SETTINGS_SCHEMA_VERSION,
 } from '@/stores/schemas/user-settings';
 import { SEARCH_CONSTANTS } from '@/constants';
+import { DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB } from '@/modules/navigator/components/info-panel/utils/info-panel-preview-gate';
+import {
+  DEFAULT_INFUSION_BLEND_MODE,
+  DEFAULT_INFUSION_BLEND_TARGET,
+  DEFAULT_INFUSION_BLEND_TINT,
+  normalizeInfusionBlendSettings,
+} from '@/utils/infusion-blend';
 import {
   canUseStartupStorageFastPath,
   getStartupStorageFile,
@@ -46,11 +54,23 @@ import {
   type StartupStorageFileBootstrap,
 } from './utils/startup-storage-bootstrap';
 import { BUILTIN_NAVIGATOR_ICON_THEME_IDS } from '@/types/icon-theme';
+import {
+  getStoredNavigatorFolderSettingsMap,
+  remapNavigatorFolderSettingsPaths,
+  removeNavigatorFolderSettingsPaths,
+  type StoredNavigatorFolderSettingsMap,
+} from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { createDefaultTerminalSettings } from '@/utils/default-terminal';
 
 export const USER_SETTINGS_THEME_CHANGED_EVENT = 'user-settings:theme-changed';
+export const USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT = 'user-settings:info-panel-show-changed';
 
 type ThemeChangedEventPayload = {
   theme: Theme;
+};
+
+type InfoPanelShowChangedEventPayload = {
+  show: boolean;
 };
 
 export const useUserSettingsStore = defineStore('userSettings', () => {
@@ -62,12 +82,13 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
   const themeTransitionOrigin = ref<ThemeTransitionOrigin | null>(null);
   const themeTransitionsEnabled = ref(false);
   const themeChangeEventUnlisten = ref<UnlistenFn | null>(null);
+  const infoPanelShowChangeEventUnlisten = ref<UnlistenFn | null>(null);
   const allowedUserSettingsStorageKeys = ref<Set<string>>(new Set());
   const userSettings = ref<UserSettings>({
     language: {
       name: 'English',
       locale: 'en',
-      isCorrected: true,
+      isHumanReviewed: true,
       isRtl: false,
     },
     theme: 'dark',
@@ -91,6 +112,10 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     },
     navigator: {
       lastTabCloseBehavior: 'createDefaultTab',
+      defaultDirectory: {
+        kind: 'userHome',
+        customPath: '',
+      },
       boldActiveTabTitle: false,
       layout: {
         type: {
@@ -110,17 +135,29 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
         },
       },
       infoPanel: {
-        show: false,
+        show: true,
         dynamicSize: false,
         widthPx: null,
         previewHeightPx: null,
         showFullSizeImagePreview: false,
         muteVideoPreviewByDefault: false,
         autoplayVideoPreview: false,
+        autoPreviewFileTypes: {
+          image: true,
+          video: true,
+          audio: true,
+          pdf: true,
+          text: false,
+        },
+        autoPreviewMaxSizeMb: DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB,
+      },
+      navigationPanel: {
+        show: false,
+        widthPx: null,
       },
       showHiddenFiles: false,
-      showSystemFiles: false,
       splitViewMode: 'split',
+      folderSettings: {},
       folderIconTheme: BUILTIN_NAVIGATOR_ICON_THEME_IDS.system,
       fileIconTheme: BUILTIN_NAVIGATOR_ICON_THEME_IDS.system,
       listColumnVisibility: {
@@ -144,10 +181,10 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       gridSortDirection: 'asc',
       enableBoxSelection: false,
       increaseFileViewGaps: false,
+      grouping: 'kind',
       listRowHeight: 42,
-      showTextFilePreviews: false,
+      showSystemFiles: false,
       showPrintInContextMenu: false,
-      folderSettings: {},
     },
     globalSearch: {
       scanDepth: 7,
@@ -201,9 +238,15 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     focusWindowOnDriveConnected: true,
     preventDropdownCloseFocusReturn: false,
     quickAccessOnHover: true,
+    quickAccessSectionOrder: ['favorites', 'tagged'],
     tooltipDelayMs: 0,
     launchAtStartup: false,
     launchAtStartupHidden: false,
+    startupPage: 'home',
+    lastRoute: {
+      name: 'home',
+      fullPageId: '',
+    },
     performance: {
       prelaunchQuickViewWindow: true,
       prelaunchPrintViewWindow: false,
@@ -216,6 +259,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       showOnUpdate: true,
       lastSeenVersion: '',
     },
+    terminal: createDefaultTerminalSettings(),
   });
 
   function createDefaultInfusionBackground() {
@@ -241,7 +285,9 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       opacity: 15,
       noise: 5,
       noiseScale: 0.5,
-      mixBlendMode: 'normal',
+      mixBlendMode: DEFAULT_INFUSION_BLEND_MODE,
+      blendTarget: DEFAULT_INFUSION_BLEND_TARGET,
+      blendTint: DEFAULT_INFUSION_BLEND_TINT,
       background,
     };
   }
@@ -256,7 +302,9 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       opacity: 5,
       noise: 5,
       noiseScale: 0.5,
-      mixBlendMode: 'normal',
+      mixBlendMode: DEFAULT_INFUSION_BLEND_MODE,
+      blendTarget: DEFAULT_INFUSION_BLEND_TARGET,
+      blendTint: DEFAULT_INFUSION_BLEND_TINT,
       background,
     };
   }
@@ -353,6 +401,24 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
 
       setNestedValue(userSettings.value as Record<string, unknown>, normalizedKey, value);
     }
+
+    normalizeInfusionPagesBlendSettings();
+  }
+
+  function normalizeInfusionPagesBlendSettings() {
+    const pages = userSettings.value.infusion?.pages;
+
+    if (!pages) {
+      return;
+    }
+
+    for (const pageSettings of Object.values(pages)) {
+      if (!pageSettings || typeof pageSettings !== 'object') {
+        continue;
+      }
+
+      Object.assign(pageSettings, normalizeInfusionBlendSettings(pageSettings));
+    }
   }
 
   async function loadUserSettings() {
@@ -432,6 +498,15 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     }
   }
 
+  async function broadcastInfoPanelShowChange(show: boolean) {
+    try {
+      await emit(USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT, { show } satisfies InfoPanelShowChangedEventPayload);
+    }
+    catch (error) {
+      console.error('Failed to broadcast info panel visibility:', error);
+    }
+  }
+
   async function ensureThemeChangeListener() {
     if (themeChangeEventUnlisten.value) {
       return;
@@ -451,6 +526,28 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     }
     catch (error) {
       console.error('Failed to listen for theme changes:', error);
+    }
+  }
+
+  async function ensureInfoPanelShowChangeListener() {
+    if (infoPanelShowChangeEventUnlisten.value) {
+      return;
+    }
+
+    try {
+      infoPanelShowChangeEventUnlisten.value = await listen<InfoPanelShowChangedEventPayload>(
+        USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT,
+        (event) => {
+          if (event.payload.show === userSettings.value.navigator.infoPanel.show) {
+            return;
+          }
+
+          userSettings.value.navigator.infoPanel.show = event.payload.show;
+        },
+      );
+    }
+    catch (error) {
+      console.error('Failed to listen for info panel visibility changes:', error);
     }
   }
 
@@ -490,12 +587,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     await webview.setZoom(zoomLevel);
   }
 
-  async function toggleInfoPanel() {
-    userSettings.value.navigator.infoPanel.show = !userSettings.value.navigator.infoPanel.show;
-    await setUserSettingsStorage('navigator.infoPanel.show', userSettings.value.navigator.infoPanel.show);
-  }
-
-  async function set<P extends UserSettingsPath>(key: P, value: UserSettingsValue<P>) {
+  function applySettingValue(key: string, value: unknown) {
     const keys = key.split('.');
     let current: Record<string, unknown> = userSettings.value as Record<string, unknown>;
 
@@ -504,39 +596,122 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     }
 
     current[keys[keys.length - 1]] = value;
+  }
+
+  async function set<P extends UserSettingsPath>(key: P, value: UserSettingsValue<P>) {
+    applySettingValue(key, value);
 
     if (key === 'theme') {
       await broadcastThemeChange(value as Theme);
     }
 
+    if (key === 'navigator.infoPanel.show') {
+      await broadcastInfoPanelShowChange(value as boolean);
+    }
+
     await setUserSettingsStorage(key, value);
+  }
+
+  async function toggleInfoPanel() {
+    await set('navigator.infoPanel.show', !userSettings.value.navigator.infoPanel.show);
   }
 
   async function setMany(entries: Array<{
     key: UserSettingsPath;
     value: unknown;
   }>) {
-    for (const entry of entries) {
-      const keys = entry.key.split('.');
-      let current: Record<string, unknown> = userSettings.value as Record<string, unknown>;
+    if (entries.length === 0) {
+      return;
+    }
 
-      for (let index = 0; index < keys.length - 1; index += 1) {
-        current = current[keys[index]] as Record<string, unknown>;
+    for (const entry of entries) {
+      applySettingValue(entry.key, entry.value);
+
+      if (entry.key === 'theme') {
+        await broadcastThemeChange(entry.value as Theme);
       }
 
-      current[keys[keys.length - 1]] = entry.value;
-      await setUserSettingsStorage(entry.key, entry.value);
+      if (entry.key === 'navigator.infoPanel.show' && typeof entry.value === 'boolean') {
+        await broadcastInfoPanelShowChange(entry.value);
+      }
     }
+
+    if (!userSettingsStorage.value) {
+      return;
+    }
+
+    for (const entry of entries) {
+      await userSettingsStorage.value.set(entry.key, entry.value);
+    }
+
+    await userSettingsStorage.value.save();
   }
+
+  let folderSettingsWriteQueue: Promise<void> = Promise.resolve();
 
   async function updateFolderSettings(
     mutator: (currentMap: StoredNavigatorFolderSettingsMap) => StoredNavigatorFolderSettingsMap | null,
   ) {
-    const nextMap = mutator(getStoredNavigatorFolderSettingsMap(userSettings.value.navigator));
+    const run = folderSettingsWriteQueue.then(async () => {
+      const nextMap = mutator(getStoredNavigatorFolderSettingsMap(userSettings.value.navigator));
 
-    if (nextMap) {
-      await set('navigator.folderSettings', nextMap as UserSettingsValue<'navigator.folderSettings'>);
+      if (!nextMap) {
+        return;
+      }
+
+      await set('navigator.folderSettings', nextMap as NavigatorFolderSettingsMap);
+    });
+
+    folderSettingsWriteQueue = run.then(() => undefined, () => undefined);
+    await run;
+  }
+
+  async function handlePathRenamed(oldPath: string, newPath: string) {
+    await updateFolderSettings(() => {
+      const folderSettings = userSettings.value.navigator.folderSettings;
+
+      if (!folderSettings || typeof folderSettings !== 'object') {
+        return null;
+      }
+
+      return remapNavigatorFolderSettingsPaths(
+        folderSettings as StoredNavigatorFolderSettingsMap,
+        oldPath,
+        newPath,
+      );
+    });
+  }
+
+  async function handlePathsMoved(movedPaths: MovedPathPair[]) {
+    for (const movedPath of movedPaths) {
+      await handlePathRenamed(movedPath.from, movedPath.to);
     }
+  }
+
+  function getFolderSettingsUnderPaths(paths: string[]): StoredNavigatorFolderSettingsMap {
+    const currentMap = getStoredNavigatorFolderSettingsMap(userSettings.value.navigator);
+    const remainingMap = removeNavigatorFolderSettingsPaths(currentMap, paths) ?? currentMap;
+
+    return Object.fromEntries(
+      Object.entries(currentMap).filter(([path]) => !(path in remainingMap)),
+    );
+  }
+
+  async function restoreFolderSettings(folderSettings: StoredNavigatorFolderSettingsMap) {
+    if (Object.keys(folderSettings).length === 0) {
+      return;
+    }
+
+    await updateFolderSettings(currentMap => ({
+      ...folderSettings,
+      ...currentMap,
+    }));
+  }
+
+  async function handlePathsDeleted(deletedPaths: string[]) {
+    await updateFolderSettings(currentMap => (
+      removeNavigatorFolderSettingsPaths(currentMap, deletedPaths)
+    ));
   }
 
   function hydrateUserSettingsFromBootstrap(bootstrapFile?: StartupStorageFileBootstrap): boolean {
@@ -572,8 +747,9 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     }
 
     initTheme();
-    themeTransitionsEnabled.value = true;
+    themeTransitionsEnabled.value = !usePlatformStore().webviewCompositingDisabled;
     await ensureThemeChangeListener();
+    await ensureInfoPanelShowChangeListener();
     initLanguage();
     await initZoom();
   }
@@ -590,5 +766,10 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     setLanguage,
     setThemeTransitionOrigin,
     toggleInfoPanel,
+    handlePathRenamed,
+    handlePathsMoved,
+    getFolderSettingsUnderPaths,
+    restoreFolderSettings,
+    handlePathsDeleted,
   };
 });

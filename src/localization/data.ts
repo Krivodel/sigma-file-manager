@@ -10,6 +10,7 @@ import fa from './messages/fa.json';
 import fr from './messages/fr.json';
 import he from './messages/he.json';
 import hi from './messages/hi.json';
+import hy from './messages/hy.json';
 import it from './messages/it.json';
 import ja from './messages/ja.json';
 import pt from './messages/pt.json';
@@ -37,104 +38,111 @@ export const messages = {
   hi,
   ur,
   he,
+  hy,
 };
 
 export const languages: LocalizationLanguage[] = [
   {
     name: 'English',
     locale: 'en',
-    isCorrected: true,
+    isHumanReviewed: true,
     isRtl: false,
   },
   {
     name: 'Русский',
     locale: 'ru',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Español',
     locale: 'es',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Deutsch',
     locale: 'de',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Français',
     locale: 'fr',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Italiano',
     locale: 'it',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Português',
     locale: 'pt',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Slovenščina',
     locale: 'sl',
-    isCorrected: true,
+    isHumanReviewed: true,
     isRtl: false,
   },
   {
     name: 'Türkçe',
     locale: 'tr',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: '日本語 (nihongo)',
     locale: 'ja',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'فارسى (fārsī)',
     locale: 'fa',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: true,
   },
   {
     name: '中文 (zhōngwén)',
     locale: 'ch',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'Tiếng Việt (Vietnamese)',
     locale: 'vi',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'हिन्दी',
     locale: 'hi',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: false,
   },
   {
     name: 'اردو',
     locale: 'ur',
-    isCorrected: false,
+    isHumanReviewed: false,
     isRtl: true,
   },
   {
     name: 'עברית',
     locale: 'he',
-    isCorrected: true,
+    isHumanReviewed: true,
     isRtl: true,
+  },
+  {
+    name: 'Հայերեն',
+    locale: 'hy',
+    isHumanReviewed: true,
+    isRtl: false,
   },
 ] as const;
 
@@ -161,6 +169,7 @@ export const dayjsLocaleMapping: Record<AppLocale, string> = {
   hi: 'hi',
   ur: 'ur',
   he: 'he',
+  hy: 'hy-am',
 };
 
 export const intlLocaleMapping: Record<AppLocale, string> = {
@@ -180,4 +189,5 @@ export const intlLocaleMapping: Record<AppLocale, string> = {
   hi: 'hi-IN',
   ur: 'ur-PK',
   he: 'he-IL',
+  hy: 'hy-AM',
 };

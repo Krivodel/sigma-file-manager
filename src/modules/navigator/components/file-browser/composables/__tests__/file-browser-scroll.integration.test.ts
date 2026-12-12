@@ -56,6 +56,7 @@ describe('large-folder wheel and virtual-list integration', () => {
         layout = useFileBrowserVirtualLayout({
           entries: computed(() => entries),
           layout: () => 'list',
+          grouping: () => 'none',
           entryDescription: describeEntry,
         });
         const wheel = useFileBrowserSmoothWheel();

@@ -46,7 +46,24 @@ export type UserDirectoryCustomization = {
 
 export type UserDirectoriesCustomizations = Record<string, UserDirectoryCustomization>;
 
-export type MixBlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
+export type MixBlendMode
+  = | 'normal'
+    | 'darken'
+    | 'multiply'
+    | 'color-burn'
+    | 'lighten'
+    | 'screen'
+    | 'color-dodge'
+    | 'plus-lighter'
+    | 'overlay'
+    | 'soft-light'
+    | 'hard-light'
+    | 'difference'
+    | 'exclusion'
+    | 'color'
+    | 'luminosity';
+
+export type InfusionBlendTarget = 'ui' | 'fill';
 
 export type InfusionPageSettings = {
   blur: number;
@@ -56,6 +73,8 @@ export type InfusionPageSettings = {
   noise: number;
   noiseScale: number;
   mixBlendMode: MixBlendMode;
+  blendTarget: InfusionBlendTarget;
+  blendTint: string;
   background: {
     type: 'image' | 'video';
     path: string;
@@ -105,6 +124,8 @@ export type ShortcutId
     | 'toggleAddressBar'
     | 'openEntry'
     | 'toggleSplitView'
+    | 'toggleNavigationPanel'
+    | 'toggleInfoPanel'
     | 'createNewFile'
     | 'createNewDirectory'
     | 'copyCurrentDirectoryPath'
@@ -122,8 +143,11 @@ export type ShortcutId
     | 'print'
     | 'properties'
     | 'openNewTab'
+    | 'duplicateCurrentTab'
     | 'closeCurrentTab'
     | 'restoreLastClosedTab'
+    | 'switchToNextTab'
+    | 'switchToPreviousTab'
     | 'openTerminal'
     | 'openTerminalAdmin'
     | 'navigateUp'
@@ -159,6 +183,15 @@ export type ChangelogSettings = {
   lastSeenVersion: string;
 };
 
+export type DefaultTerminalMode = 'system' | 'detected' | 'custom';
+
+export type DefaultTerminalSettings = {
+  mode: DefaultTerminalMode;
+  terminalId: string;
+  customCommand: string;
+  customArgs: string;
+};
+
 export type PerformanceSettings = {
   prelaunchQuickViewWindow: boolean;
   prelaunchPrintViewWindow: boolean;
@@ -172,6 +205,8 @@ export type ClipboardSettings = {
   showToolbarForExternalImages: boolean;
   showToolbarForExternalPaths: boolean;
 };
+
+export type QuickAccessSectionId = 'favorites' | 'tagged';
 
 export type UserSettings = {
   language: LocalizationLanguage;
@@ -200,12 +235,16 @@ export type UserSettings = {
   focusWindowOnDriveConnected: boolean;
   preventDropdownCloseFocusReturn: boolean;
   quickAccessOnHover: boolean;
+  quickAccessSectionOrder: QuickAccessSectionId[];
   tooltipDelayMs: number;
   launchAtStartup: boolean;
   launchAtStartupHidden: boolean;
+  startupPage: StartupPage;
+  lastRoute: LastRoute;
   performance: PerformanceSettings;
   appUpdates: AppUpdatesSettings;
   changelog: ChangelogSettings;
+  terminal: DefaultTerminalSettings;
 };
 
 export type UserSettingsGlobalSearch = {
@@ -233,7 +272,7 @@ export type DriveCardSettings = {
 export type LocalizationLanguage = {
   name: string;
   locale: string;
-  isCorrected: boolean;
+  isHumanReviewed: boolean;
   isRtl: boolean;
 };
 
@@ -310,9 +349,38 @@ export type ListSortDirection = 'asc' | 'desc';
 
 export type LastTabCloseBehavior = 'createDefaultTab' | 'closeWindow' | 'navigateToHomePage';
 
+export type StartupPage = 'last' | 'home' | 'dashboard' | 'navigator';
+
+export type RestorableRouteName
+  = 'home'
+    | 'navigator'
+    | 'dashboard'
+    | 'settings'
+    | 'extensions'
+    | 'extension-page';
+
+export type LastRoute = {
+  name: RestorableRouteName;
+  fullPageId: string;
+};
+
+export type DefaultDirectoryKind = 'userHome' | 'locations' | 'custom';
+
+export type DefaultDirectorySettings = {
+  kind: DefaultDirectoryKind;
+  customPath: string;
+};
+
 export type SplitViewMode = 'split' | 'linked';
 
 export type NavigatorFolderLayoutName = 'list' | 'grid';
+
+export type NavigatorGrouping = 'none' | 'kind' | 'modified';
+
+export function isNavigatorGrouping(value: unknown): value is NavigatorGrouping {
+  return value === 'none' || value === 'kind' || value === 'modified';
+}
+
 export type NavigatorFolderSettings = {
   layout: NavigatorFolderLayoutName;
   listSortColumn: ListSortColumn | null;
@@ -321,17 +389,22 @@ export type NavigatorFolderSettings = {
   gridSortDirection: ListSortDirection;
   showHiddenFiles: boolean;
   showSystemFiles?: boolean;
+  grouping: NavigatorGrouping;
 };
+
 export type NavigatorFolderSettingsMap = Record<string, NavigatorFolderSettings>;
 
 export type UserSettingsNavigator = {
   lastTabCloseBehavior: LastTabCloseBehavior;
+  defaultDirectory: DefaultDirectorySettings;
   boldActiveTabTitle: boolean;
   layout: NavigatorLayout;
   infoPanel: UserSettingsNavigatorInfoPanel;
+  navigationPanel: UserSettingsNavigatorNavigationPanel;
   showHiddenFiles: boolean;
   showSystemFiles?: boolean;
   splitViewMode: SplitViewMode;
+  folderSettings: NavigatorFolderSettingsMap;
   folderIconTheme: NavigatorIconTheme;
   fileIconTheme: NavigatorIconTheme;
   listColumnVisibility: ListColumnVisibility;
@@ -346,9 +419,13 @@ export type UserSettingsNavigator = {
   enableBoxSelection: boolean;
   increaseFileViewGaps: boolean;
   listRowHeight?: number;
-  showTextFilePreviews?: boolean;
   showPrintInContextMenu: boolean;
-  folderSettings?: NavigatorFolderSettingsMap;
+  grouping: NavigatorGrouping;
+};
+
+export type UserSettingsNavigatorNavigationPanel = {
+  show: boolean;
+  widthPx: number | null;
 };
 
 export type UserSettingsNavigatorInfoPanel = {
@@ -359,7 +436,13 @@ export type UserSettingsNavigatorInfoPanel = {
   showFullSizeImagePreview: boolean;
   muteVideoPreviewByDefault: boolean;
   autoplayVideoPreview: boolean;
+  autoPreviewFileTypes: InfoPanelAutoPreviewFileTypes;
+  autoPreviewMaxSizeMb: number;
 };
+
+export type InfoPanelPreviewFileType = 'image' | 'video' | 'audio' | 'pdf' | 'text';
+
+export type InfoPanelAutoPreviewFileTypes = Record<InfoPanelPreviewFileType, boolean>;
 
 export type NavigatorLayout = {
   type: {

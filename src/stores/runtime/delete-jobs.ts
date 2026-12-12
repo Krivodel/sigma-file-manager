@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { toast, ToastStatic } from '@/components/ui/toaster';
 import { i18n } from '@/localization';
+import { showOperationToast, type UndoAction } from '@/utils/operation-toast';
 import uniqueId from '@/utils/unique-id';
 import { sourceDisplayNameFromPaths } from '@/utils/source-display-name';
 import { useStatusCenterStore } from './status-center';
@@ -39,22 +40,23 @@ export interface DeleteJobResult {
 export interface StartDeleteJobOptions {
   label: string;
   displayPath: string;
+  getUndo?: (trashedPaths: string[]) => UndoAction | null;
 }
 
-function toastDeleteSuccess(payload: DeleteJobFinishedPayload) {
+function toastDeleteSuccess(
+  payload: DeleteJobFinishedPayload,
+  undo: UndoAction | null,
+) {
   const deletedCount = payload.deletedPaths.length;
   const titleKey = payload.useTrash
     ? 'notifications.trashedNItems'
     : 'notifications.deletedNItems';
 
-  toast.custom(markRaw(ToastStatic), {
-    componentProps: {
-      data: {
-        title: i18n.global.t(titleKey, { totalAmount: deletedCount }),
-        description: '',
-      },
-    },
+  showOperationToast({
+    title: i18n.global.t(titleKey, { totalAmount: deletedCount }),
+    paths: { sources: payload.deletedPaths },
     duration: 2500,
+    undo,
   });
 }
 
@@ -62,10 +64,44 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
   const eventUnlisteners = shallowRef<UnlistenFn[]>([]);
   const completionHandlers = new Map<
     string,
-    { resolve: (result: DeleteJobResult) => void }
+    {
+      resolve: (result: DeleteJobResult) => void;
+      getUndo: StartDeleteJobOptions['getUndo'];
+    }
   >();
-  const lastTrashedPathBatches: string[][] = [];
-  let lastTrashUndoExpiresAt = 0;
+  const trashUndoHistory: Array<{
+    paths: string[];
+    undo: UndoAction;
+    expiresAt: number;
+  }> = [];
+
+  function rememberTrashUndo(payload: DeleteJobFinishedPayload, getUndo: StartDeleteJobOptions['getUndo']): UndoAction | null {
+    const action = payload.useTrash ? getUndo?.(payload.deletedPaths) : null;
+    if (!action) return null;
+
+    let running = false;
+    let completed = false;
+    const record = {
+      paths: [...payload.deletedPaths],
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      undo: async () => {
+        if (running || completed) return;
+        running = true;
+
+        try {
+          await action();
+          completed = true;
+          const index = trashUndoHistory.indexOf(record);
+          if (index >= 0) trashUndoHistory.splice(index, 1);
+        }
+        finally {
+          running = false;
+        }
+      },
+    };
+    trashUndoHistory.push(record);
+    return record.undo;
+  }
 
   async function ensureEventListeners() {
     if (eventUnlisteners.value.length > 0) {
@@ -128,13 +164,7 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
         }
         else if (payload.success) {
           statusCenterStore.completeOperation(payload.jobId, 'completed');
-          toastDeleteSuccess(payload);
-
-          if (payload.useTrash) {
-            lastTrashedPathBatches.push([...payload.deletedPaths]);
-            lastTrashUndoExpiresAt = Date.now() + 10 * 60 * 1000;
-          }
-
+          toastDeleteSuccess(payload, rememberTrashUndo(payload, handlers.getUndo));
           handlers.resolve({
             success: true,
             cancelled: false,
@@ -184,7 +214,10 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
     const jobId = uniqueId();
 
     return new Promise((resolve, reject) => {
-      completionHandlers.set(jobId, { resolve });
+      completionHandlers.set(jobId, {
+        resolve,
+        getUndo: options.getUndo,
+      });
       statusCenterStore.addOperation({
         id: jobId,
         type: useTrash ? 'deleteTrash' : 'deletePermanent',
@@ -212,27 +245,25 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
   }
 
   async function undoLastTrashWithPaths(): Promise<string[]> {
-    if (lastTrashedPathBatches.length === 0 || Date.now() > lastTrashUndoExpiresAt) return [];
-    const paths = lastTrashedPathBatches.pop() ?? [];
+    while (trashUndoHistory.length > 0) {
+      const record = trashUndoHistory[trashUndoHistory.length - 1];
 
-    try {
-      return await invoke<string[]>('restore_trash_items', { paths });
-    }
-    catch (error) {
-      console.error('Failed to restore trashed items:', error);
-      return [];
-    }
-  }
+      if (Date.now() > record.expiresAt) {
+        trashUndoHistory.pop();
+        continue;
+      }
 
-  async function undoLastTrash(): Promise<boolean> {
-    return (await undoLastTrashWithPaths()).length > 0;
+      await record.undo();
+      return record.paths;
+    }
+
+    return [];
   }
 
   return {
     ensureEventListeners,
     startJob,
     cancelJob,
-    undoLastTrash,
     undoLastTrashWithPaths,
   };
 });

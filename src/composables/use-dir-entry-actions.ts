@@ -10,6 +10,7 @@ import type { DirEntry } from '@/types/dir-entry';
 import type { ContextMenuAction } from '@/modules/navigator/components/file-browser/types';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
+import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import {
   useClipboardStore,
   type FileOperationResult,
@@ -18,14 +19,18 @@ import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
 import { toast, ToastStatic } from '@/components/ui/toaster';
+import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
+import { createTrashUndo, showRenamedToast } from '@/composables/file-operation-undo';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
-import { getParentDirectory } from '@/utils/normalize-path';
-import { getSharedSourceDirectory } from '@/utils/file-operation-paths';
+import { getParentDirectory, joinPath } from '@/utils/normalize-path';
+import { arePathsEquivalent, getSharedSourceDirectory } from '@/utils/file-operation-paths';
+import { getRenameConflictError } from '@/utils/rename-conflict';
 import { basenameFromPath } from '@/utils/source-display-name';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
 import { openNavigatorNavigablePath } from '@/utils/open-navigator-directory';
 import { usePermanentDeleteConfirm } from '@/composables/use-permanent-delete-confirm';
+import { planDeleteJobs } from '@/utils/recycle-bin-delete';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { openNativeProperties } from '@/utils/open-native-properties';
 import { disconnectDriveForEntry } from '@/utils/disconnect-drive';
@@ -37,6 +42,7 @@ export function useDirEntryActions() {
   const router = useRouter();
   const workspacesStore = useWorkspacesStore();
   const userStatsStore = useUserStatsStore();
+  const userSettingsStore = useUserSettingsStore();
   const clipboardStore = useClipboardStore();
   const dirSizesStore = useDirSizesStore();
   const deleteJobsStore = useDeleteJobsStore();
@@ -190,55 +196,95 @@ export function useDirEntryActions() {
       return false;
     }
 
-    if (!useTrash) {
-      const confirmed = await permanentDeleteConfirm.requestConfirm(entries);
+    const jobs = await planDeleteJobs({
+      entries,
+      useTrash,
+      requestPermanentConfirm: pendingEntries => permanentDeleteConfirm.requestConfirm(pendingEntries),
+    });
 
-      if (!confirmed) {
-        return false;
-      }
-    }
-
-    const paths = entries.map(entry => entry.path);
-    const sharedParentDirectory = getSharedSourceDirectory(paths);
-    const displayPath = sharedParentDirectory
-      ? basenameFromPath(sharedParentDirectory)
-      : '';
-
-    try {
-      const result = await deleteJobsStore.startJob(paths, useTrash, {
-        label: useTrash ? t('notifications.trashingItems') : t('notifications.deletingItems'),
-        displayPath,
-      });
-
-      if (result.deletedPaths.length > 0) {
-        workspacesStore.handlePathsDeleted(result.deletedPaths);
-        userStatsStore.handlePathsDeleted(result.deletedPaths);
-        dirSizesStore.invalidate(result.deletedPaths);
-
-        const parentDirs = [...new Set(result.deletedPaths.map(path => getParentDirectory(path)))];
-        workspacesStore.handleDirectoryContentsChanged(parentDirs);
-      }
-
-      return result.success && !result.cancelled;
-    }
-    catch (error) {
-      toast.custom(markRaw(ToastStatic), {
-        componentProps: {
-          data: {
-            title: useTrash ? t('notifications.errorTrashItems') : t('notifications.errorDeleteItems'),
-            description: String(error),
-          },
-        },
-      });
-
+    if (!jobs) {
       return false;
     }
+
+    let allSucceeded = true;
+
+    for (const job of jobs) {
+      const sharedParentDirectory = getSharedSourceDirectory(job.paths);
+      const displayPath = sharedParentDirectory
+        ? basenameFromPath(sharedParentDirectory)
+        : '';
+
+      try {
+        const result = await deleteJobsStore.startJob(job.paths, job.useTrash, {
+          label: job.useTrash ? t('notifications.trashingItems') : t('notifications.deletingItems'),
+          displayPath,
+          getUndo: createTrashUndo,
+        });
+
+        if (result.deletedPaths.length > 0) {
+          workspacesStore.handlePathsDeleted(result.deletedPaths);
+          userStatsStore.handlePathsDeleted(result.deletedPaths);
+          userSettingsStore.handlePathsDeleted(result.deletedPaths);
+          dirSizesStore.invalidate(result.deletedPaths);
+
+          const parentDirs = [...new Set(result.deletedPaths.map(path => getParentDirectory(path)))];
+          workspacesStore.handleDirectoryContentsChanged(parentDirs);
+        }
+
+        if (!result.success || result.cancelled) {
+          allSucceeded = false;
+        }
+      }
+      catch (error) {
+        allSucceeded = false;
+        toast.custom(markRaw(ToastStatic), {
+          componentProps: {
+            data: {
+              title: job.useTrash ? t('notifications.errorTrashItems') : t('notifications.errorDeleteItems'),
+              description: String(error),
+            },
+          },
+        });
+      }
+    }
+
+    return allSucceeded;
+  }
+
+  function directoryEntryNames(parentPath: string): string[] {
+    const currentTab = workspacesStore.currentTab;
+
+    if (!currentTab || !arePathsEquivalent(currentTab.path, parentPath)) {
+      return [];
+    }
+
+    return currentTab.dirEntries.map(directoryEntry => directoryEntry.name);
   }
 
   async function renameItem(entry: DirEntry, newName: string): Promise<boolean> {
     const trimmedName = newName.trim();
 
     if (!trimmedName || trimmedName === entry.name) {
+      return false;
+    }
+
+    const parentDir = getParentDirectory(entry.path);
+    const conflictError = getRenameConflictError(
+      directoryEntryNames(parentDir),
+      entry.name,
+      trimmedName,
+      parentDir,
+    );
+
+    if (conflictError) {
+      toast.custom(markRaw(ToastStatic), {
+        componentProps: {
+          data: {
+            title: t('notifications.failedToRenameItem'),
+            description: conflictError,
+          },
+        },
+      });
       return false;
     }
 
@@ -249,27 +295,15 @@ export function useDirEntryActions() {
       });
 
       if (result.success) {
-        toast.custom(markRaw(ToastStatic), {
-          componentProps: {
-            data: {
-              title: t('notifications.renamed'),
-              description: '',
-            },
-          },
-        });
+        const newPath = joinPath(parentDir, trimmedName);
 
-        const oldPath = entry.path;
-        const parentDir = getParentDirectory(oldPath);
-        const newPath = `${parentDir}${parentDir.endsWith('/') ? '' : '/'}${trimmedName}`;
-
-        workspacesStore.handlePathRenamed(oldPath, newPath);
-        userStatsStore.handlePathRenamed(oldPath, newPath);
-        dirSizesStore.invalidate([entry.path]);
-        workspacesStore.handleDirectoryContentsChanged([parentDir]);
+        showRenamedToast(entry.path, newPath);
+        await recordRenamedPath(entry.path, newPath);
 
         return true;
       }
       else {
+        await recordStrandedRename(result);
         toast.custom(markRaw(ToastStatic), {
           componentProps: {
             data: {

@@ -16,6 +16,11 @@ import { useUserPathsStore } from '@/stores/storage/user-paths';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { UI_CONSTANTS } from '@/constants';
 import clone from '@/utils/clone';
+import {
+  createMovedPathResolver,
+  remapDirEntry,
+  replacePathPrefix,
+} from '@/utils/file-operation-paths';
 import normalizePath, { canonicalizePath, getPathDisplayName } from '@/utils/normalize-path';
 import {
   isVirtualLocationPath,
@@ -23,7 +28,13 @@ import {
   resolveDirectoryContents,
 } from '@/utils/virtual-locations';
 import { getPathReadTimeoutMs } from '@/utils/path-slowness';
+import {
+  createDefaultDirectoryResolveInput,
+  resolveDefaultDirectory,
+  resolveDefaultDirectoryPath,
+} from '@/utils/resolve-default-directory';
 import uniqueId from '@/utils/unique-id';
+import type { MovedPathPair } from '@/stores/runtime/clipboard';
 import type { DirContents, DirEntry } from '@/types/dir-entry';
 import type { Workspace, Tab, TabGroup } from '@/types/workspaces';
 import type { ComputedRef } from 'vue';
@@ -126,7 +137,13 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
   }
 
   async function createNewTab(path?: string): Promise<Tab> {
-    const tabPath = path || userPathsStore.userPaths.homeDir;
+    const tabPath = path || await resolveDefaultDirectory({
+      ...createDefaultDirectoryResolveInput(
+        userSettingsStore.userSettings.navigator?.defaultDirectory,
+        userPathsStore.userPaths.homeDir,
+      ),
+      pathExists: candidatePath => invoke<boolean>('path_exists', { path: candidatePath }),
+    });
     const tabName = getPathDisplayName(tabPath) || tabPath;
 
     return {
@@ -198,6 +215,29 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
       if (updatedPath !== null) {
         updateTabPath(tab, updatedPath);
       }
+
+      tab.dirEntries = tab.dirEntries.map(entry => remapDirEntry(entry, oldPath, newPath));
+      tab.selectedDirEntries = tab.selectedDirEntries.map(entry => remapDirEntry(entry, oldPath, newPath));
+    }
+  }
+
+  function updateTabGroupPathsAfterMove(
+    tabGroup: TabGroup,
+    resolveMovedPath: (path: string) => string | null,
+  ) {
+    for (const tab of tabGroup) {
+      const previousPath = tab.path;
+      const updatedPath = resolveMovedPath(previousPath);
+
+      if (updatedPath === null) {
+        continue;
+      }
+
+      updateTabPath(tab, updatedPath);
+      tab.dirEntries = tab.dirEntries.map(entry => remapDirEntry(entry, previousPath, updatedPath));
+      tab.selectedDirEntries = tab.selectedDirEntries.map(
+        entry => remapDirEntry(entry, previousPath, updatedPath),
+      );
     }
   }
 
@@ -285,7 +325,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
 
     if (behavior === 'navigateToHomePage') {
       recordClosedTabGroups(closedTabGroups);
-      const newTab = await createNewTab(userPathsStore.userPaths.homeDir);
+      const newTab = await createNewTab();
       const newTabGroup = [newTab];
       currentWorkspace.value.tabGroups = [newTabGroup];
       currentWorkspace.value.currentTabGroupIndex = 0;
@@ -550,6 +590,31 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     ) ?? -1;
   }
 
+  async function switchToAdjacentTabGroup(direction: 'next' | 'previous'): Promise<boolean> {
+    if (!currentWorkspace.value) {
+      return false;
+    }
+
+    const tabGroups = currentWorkspace.value.tabGroups;
+    const tabGroupTotal = tabGroups.length;
+
+    if (tabGroupTotal < 2) {
+      return true;
+    }
+
+    const currentIndex = currentWorkspace.value.currentTabGroupIndex || 0;
+    const offset = direction === 'next' ? 1 : -1;
+    const nextIndex = (currentIndex + offset + tabGroupTotal) % tabGroupTotal;
+    const nextTabGroup = tabGroups[nextIndex];
+
+    if (!nextTabGroup) {
+      return false;
+    }
+
+    await openTabGroup(nextTabGroup);
+    return true;
+  }
+
   async function openOrFocusTabGroup(path: string) {
     const existingIndex = findTabGroupIndexByPath(path);
 
@@ -738,6 +803,34 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     tabGroup.push(newTab);
   }
 
+  function separateTabGroup(tabGroup: TabGroup) {
+    const workspace = currentWorkspace.value;
+    const tabGroupIndex = getTabGroupIndex(workspace, tabGroup) ?? -1;
+
+    if (!workspace || tabGroupIndex < 0 || !isTabGroupSplit(tabGroup)) {
+      return;
+    }
+
+    const separatedTabGroups = workspace.tabGroups[tabGroupIndex].map(tab => [tab]);
+    const isCurrentTabGroup = workspace.currentTabGroupIndex === tabGroupIndex;
+    let nextTabGroupIndex = workspace.currentTabGroupIndex;
+
+    if (isCurrentTabGroup) {
+      nextTabGroupIndex += Math.min(workspace.currentTabIndex, separatedTabGroups.length - 1);
+    }
+    else if (workspace.currentTabGroupIndex > tabGroupIndex) {
+      nextTabGroupIndex += separatedTabGroups.length - 1;
+    }
+
+    separatedTabGroups.forEach(adjustSplitViewPanes);
+    workspace.tabGroups.splice(tabGroupIndex, 1, ...separatedTabGroups);
+    setCurrentTabGroupIndex(nextTabGroupIndex);
+
+    if (isCurrentTabGroup) {
+      setCurrentTabIndex(0);
+    }
+  }
+
   function adjustSplitViewPanes(tabGroup: TabGroup) {
     tabGroup.forEach((tab: Tab) => {
       tab.paneWidth = Math.round(100 / (tabGroup.length || 1));
@@ -748,6 +841,8 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     oldPath: string;
     newPath: string;
   } | null>(null);
+  const pathRenameEpoch = ref(0);
+  const lastMovedPaths = ref<MovedPathPair[] | null>(null);
   const lastDeletedPaths = ref<string[] | null>(null);
   const lastModifiedDirectoryPaths = ref<string[] | null>(null);
 
@@ -766,29 +861,46 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
       updateTabGroupPathsAfterRename(historyEntry.tabGroup, oldPath, newPath);
     }
 
+    pathRenameEpoch.value += 1;
     lastRenamedPath.value = {
       oldPath,
       newPath,
     };
   }
 
-  function replacePathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
-    if (path === oldPrefix) return newPrefix;
-    if (path.startsWith(oldPrefix + '/')) return newPrefix + path.slice(oldPrefix.length);
-    return null;
-  }
-
-  function handlePathsDeleted(paths: string[]) {
-    const homePath = userPathsStore.userPaths.homeDir;
+  function handlePathsMoved(movedPaths: MovedPathPair[]) {
+    const resolveMovedPath = createMovedPathResolver(movedPaths);
 
     for (const workspace of workspaces.value) {
       for (const tabGroup of workspace.tabGroups) {
-        updateTabGroupPathsAfterDelete(tabGroup, paths, homePath);
+        updateTabGroupPathsAfterMove(tabGroup, resolveMovedPath);
       }
     }
 
     for (const historyEntry of closedTabGroupHistory.value) {
-      updateTabGroupPathsAfterDelete(historyEntry.tabGroup, paths, homePath);
+      updateTabGroupPathsAfterMove(historyEntry.tabGroup, resolveMovedPath);
+    }
+
+    pathRenameEpoch.value += 1;
+    lastMovedPaths.value = movedPaths;
+  }
+
+  function handlePathsDeleted(paths: string[]) {
+    const defaultDirectoryPath = resolveDefaultDirectoryPath(
+      createDefaultDirectoryResolveInput(
+        userSettingsStore.userSettings.navigator?.defaultDirectory,
+        userPathsStore.userPaths.homeDir,
+      ),
+    );
+
+    for (const workspace of workspaces.value) {
+      for (const tabGroup of workspace.tabGroups) {
+        updateTabGroupPathsAfterDelete(tabGroup, paths, defaultDirectoryPath);
+      }
+    }
+
+    for (const historyEntry of closedTabGroupHistory.value) {
+      updateTabGroupPathsAfterDelete(historyEntry.tabGroup, paths, defaultDirectoryPath);
     }
 
     lastDeletedPaths.value = paths;
@@ -958,6 +1070,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     openPathInCurrentTab,
     consumeCurrentTabPathNavigationRequest,
     restoreLastClosedTabGroup,
+    switchToAdjacentTabGroup,
     openOrFocusTabGroup,
     preloadDefaultTab,
     getDirEntry,
@@ -971,12 +1084,16 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     setCurrentTabIndex,
     setTabs,
     toggleSplitView,
+    separateTabGroup,
     setTabFilterQuery,
     setPendingLaunchReveal,
     clearPendingLaunchReveal,
     lastRenamedPath,
+    pathRenameEpoch,
     handlePathRenamed,
     lastDeletedPaths,
+    handlePathsMoved,
+    lastMovedPaths,
     handlePathsDeleted,
     lastModifiedDirectoryPaths,
     handleDirectoryContentsChanged,

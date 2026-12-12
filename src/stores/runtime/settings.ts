@@ -10,10 +10,20 @@ import {
   markRaw,
   type Component,
 } from 'vue';
-import { messages } from '@/localization/data';
 import { i18n } from '@/localization';
+import { formatKeybindingKeys } from '@/modules/extensions/api';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { usePlatformStore } from '@/stores/runtime/platform';
+import {
+  formatShortcutKeys,
+  useShortcutsStore,
+} from '@/stores/runtime/shortcuts';
+import { useGlobalShortcutsStore } from '@/stores/runtime/global-shortcuts';
+import { useExtensionsStore } from '@/stores/runtime/extensions';
+import {
+  filterSettingsSections,
+  shortcutSearchItemMatches,
+} from '@/modules/settings/utils/settings-search';
 
 export interface SettingsSection {
   key: string;
@@ -71,39 +81,76 @@ function normalizeSettingsTabName(tabName: string): string {
   return settingsTabs.some(tab => tab.name === tabName) ? tabName : 'general';
 }
 
-function getNestedValue(obj: Record<string, unknown>, path: string): string | undefined {
-  const keys = path.split('.');
-  let current: unknown = obj;
+function getExtensionCommandSearchTitles(extensionId: string, commandId: string): string[] {
+  const extensionsStore = useExtensionsStore();
+  const titles = [commandId];
+  const command = extensionsStore.commands.find(registeredCommand => registeredCommand.command.id === commandId);
 
-  for (const key of keys) {
-    if (current === null || current === undefined || typeof current !== 'object') {
-      return undefined;
-    }
-
-    current = (current as Record<string, unknown>)[key];
+  if (command?.command.title) {
+    titles.push(command.command.title);
   }
 
-  return typeof current === 'string' ? current : undefined;
-}
+  const contextMenuItem = extensionsStore.contextMenuItems.find(
+    item => item.extensionId === extensionId && item.item.id === commandId,
+  );
 
-function getAllTranslations(key: string): string[] {
-  const translations: string[] = [];
-
-  for (const locale of Object.keys(messages)) {
-    const localeMessages = messages[locale as keyof typeof messages];
-    const value = getNestedValue(localeMessages as Record<string, unknown>, key);
-
-    if (value) {
-      translations.push(value.toLowerCase());
-    }
+  if (contextMenuItem?.item.title) {
+    titles.push(contextMenuItem.item.title);
   }
 
-  return translations;
+  return titles;
 }
 
-function matchesAnyLocale(key: string, searchTerm: string): boolean {
-  const translations = getAllTranslations(key);
-  return translations.some(translation => translation.includes(searchTerm));
+function shortcutsSectionMatchesSearch(searchTerm: string): boolean {
+  const shortcutsStore = useShortcutsStore();
+  const globalShortcutsStore = useGlobalShortcutsStore();
+  const extensionsStore = useExtensionsStore();
+
+  const appShortcutMatches = shortcutsStore.definitions.some(definition =>
+    shortcutSearchItemMatches({
+      labelKey: definition.labelKey,
+      combinations: [shortcutsStore.getShortcutBindingLabel(definition)],
+    }, searchTerm),
+  );
+
+  if (appShortcutMatches) {
+    return true;
+  }
+
+  const globalShortcutMatches = globalShortcutsStore.definitions.some(definition =>
+    shortcutSearchItemMatches({
+      labelKey: definition.labelKey,
+      combinations: [globalShortcutsStore.getShortcutLabel(definition.id)],
+    }, searchTerm),
+  );
+
+  if (globalShortcutMatches) {
+    return true;
+  }
+
+  const extensionLocalMatches = extensionsStore.keybindings.some(keybinding =>
+    shortcutSearchItemMatches({
+      titles: getExtensionCommandSearchTitles(keybinding.extensionId, keybinding.commandId),
+      combinations: [
+        formatKeybindingKeys(keybinding.keys),
+        formatShortcutKeys(keybinding.keys),
+      ],
+    }, searchTerm),
+  );
+
+  if (extensionLocalMatches) {
+    return true;
+  }
+
+  return globalShortcutsStore.extensionDefinitions.some(shortcut =>
+    shortcutSearchItemMatches({
+      titles: [shortcut.commandTitle],
+      combinations: [
+        formatKeybindingKeys(shortcut.keys),
+        formatShortcutKeys(shortcut.keys),
+      ],
+    }, searchTerm),
+  );
 }
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -120,14 +167,22 @@ export const useSettingsStore = defineStore('settings', () => {
   });
 
   const search = ref<string>('');
-  const sections = shallowRef<SettingsSection[]>([]);
+  const allSections = shallowRef<SettingsSection[]>([]);
   const isInitialized = ref(false);
 
+  const sections = computed(() => allSections.value.filter(
+    section => section.key !== 'defaultFileManager' || platformStore.isWindows,
+  ));
   const tabs = computed(() =>
-    settingsTabs.map(tab => ({
-      name: tab.name,
-      label: i18n.global.t(tab.labelKey),
-    })),
+    settingsTabs
+      .filter(tab =>
+        tab.name !== 'experimental'
+        || sections.value.some(section => section.category === 'experimental'),
+      )
+      .map(tab => ({
+        name: tab.name,
+        label: i18n.global.t(tab.labelKey),
+      })),
   );
 
   async function init() {
@@ -139,8 +194,10 @@ export const useSettingsStore = defineStore('settings', () => {
       { default: WindowScalingSection },
       { default: WhatsNewSection },
       { default: StartupSection },
+      { default: StartupPageSection },
       { default: PerformanceSection },
       { default: FileViewSection },
+      { default: DefaultTerminalSection },
       { default: ThemeSection },
       { default: HomePageMediaBannerSection },
       { default: DriveCardSection },
@@ -148,6 +205,7 @@ export const useSettingsStore = defineStore('settings', () => {
       { default: VisualFiltersSection },
       { default: SystemIconsSection },
       { default: ShowHiddenItemsSection },
+      { default: GroupingSection },
       { default: FontsSection },
       { default: DropdownFocusSection },
       { default: QuickAccessHoverSection },
@@ -161,6 +219,7 @@ export const useSettingsStore = defineStore('settings', () => {
       { default: AutoplaySection },
       { default: AppUpdatesSection },
       { default: LastTabCloseBehaviorSection },
+      { default: DefaultDirectorySection },
       { default: TabAppearanceSection },
       { default: ExtensionsListSection },
       { default: DefaultFileManagerSection },
@@ -170,8 +229,10 @@ export const useSettingsStore = defineStore('settings', () => {
       import('@/modules/settings/ui/categories/general/window-scaling.vue'),
       import('@/modules/settings/ui/categories/general/whats-new.vue'),
       import('@/modules/settings/ui/categories/general/startup.vue'),
+      import('@/modules/settings/ui/categories/general/startup-page.vue'),
       import('@/modules/settings/ui/categories/general/performance.vue'),
       import('@/modules/settings/ui/categories/general/file-view.vue'),
+      import('@/modules/settings/ui/categories/general/default-terminal.vue'),
       import('@/modules/settings/ui/categories/appearance/theme.vue'),
       import('@/modules/settings/ui/categories/appearance/home-page-media-banner.vue'),
       import('@/modules/settings/ui/categories/appearance/drive-card.vue'),
@@ -179,6 +240,7 @@ export const useSettingsStore = defineStore('settings', () => {
       import('@/modules/settings/ui/categories/appearance/visual-filters.vue'),
       import('@/modules/settings/ui/categories/appearance/system-icons.vue'),
       import('@/modules/settings/ui/categories/appearance/show-hidden-items.vue'),
+      import('@/modules/settings/ui/categories/appearance/grouping.vue'),
       import('@/modules/settings/ui/categories/appearance/fonts.vue'),
       import('@/modules/settings/ui/categories/appearance/dropdown-focus.vue'),
       import('@/modules/settings/ui/categories/appearance/quick-access-hover.vue'),
@@ -192,12 +254,13 @@ export const useSettingsStore = defineStore('settings', () => {
       import('@/modules/settings/ui/categories/storage/autoplay.vue'),
       import('@/modules/settings/ui/categories/general/app-updates.vue'),
       import('@/modules/settings/ui/categories/tabs/last-tab-close-behavior.vue'),
+      import('@/modules/settings/ui/categories/tabs/default-directory.vue'),
       import('@/modules/settings/ui/categories/tabs/tab-appearance.vue'),
       import('@/modules/settings/ui/categories/extensions/extensions-list.vue'),
       import('@/modules/settings/ui/categories/experimental/default-file-manager.vue'),
     ]);
 
-    sections.value = [
+    allSections.value = [
       {
         key: 'language',
         titleKey: 'language.language',
@@ -238,6 +301,13 @@ export const useSettingsStore = defineStore('settings', () => {
         category: 'general',
       },
       {
+        key: 'startupPage',
+        titleKey: 'settings.general.startupPage.title',
+        tags: 'settingsTags.startupPage',
+        component: markRaw(StartupPageSection),
+        category: 'general',
+      },
+      {
         key: 'performance',
         titleKey: 'settings.general.performance.title',
         tags: 'settingsTags.performance',
@@ -249,6 +319,13 @@ export const useSettingsStore = defineStore('settings', () => {
         titleKey: 'settings.general.fileView.title',
         tags: 'settingsTags.fileView',
         component: markRaw(FileViewSection),
+        category: 'general',
+      },
+      {
+        key: 'defaultTerminal',
+        titleKey: 'settings.general.defaultTerminal.title',
+        tags: 'settingsTags.defaultTerminal',
+        component: markRaw(DefaultTerminalSection),
         category: 'general',
       },
       {
@@ -305,6 +382,13 @@ export const useSettingsStore = defineStore('settings', () => {
         titleKey: 'filter.showHiddenItems',
         tags: 'settingsTags.navigator',
         component: markRaw(ShowHiddenItemsSection),
+        category: 'appearance',
+      },
+      {
+        key: 'grouping',
+        titleKey: 'settings.navigator.grouping',
+        tags: 'settingsTags.navigator',
+        component: markRaw(GroupingSection),
         category: 'appearance',
       },
       {
@@ -371,6 +455,13 @@ export const useSettingsStore = defineStore('settings', () => {
         category: 'tabs',
       },
       {
+        key: 'defaultDirectory',
+        titleKey: 'settings.tabs.defaultDirectory.title',
+        tags: 'settingsTags.defaultDirectory',
+        component: markRaw(DefaultDirectorySection),
+        category: 'tabs',
+      },
+      {
         key: 'tabAppearance',
         titleKey: 'settings.tabs.tabAppearance.title',
         tags: 'settingsTags.tabAppearance',
@@ -405,15 +496,13 @@ export const useSettingsStore = defineStore('settings', () => {
         component: markRaw(ExtensionsListSection),
         category: 'extensions',
       },
-      ...(platformStore.isWindows
-        ? [{
-            key: 'defaultFileManager',
-            titleKey: 'settings.experimental.defaultFileManager.title',
-            tags: 'settingsTags.experimental',
-            component: markRaw(DefaultFileManagerSection),
-            category: 'experimental',
-          }]
-        : []),
+      {
+        key: 'defaultFileManager',
+        titleKey: 'settings.experimental.defaultFileManager.title',
+        tags: 'settingsTags.experimental',
+        component: markRaw(DefaultFileManagerSection),
+        category: 'experimental',
+      },
     ];
 
     const normalizedStoredTab = normalizeSettingsTabName(userSettingsStore.userSettings.settingsCurrentTab);
@@ -433,20 +522,14 @@ export const useSettingsStore = defineStore('settings', () => {
     return sections.value.filter(section => section.category === category);
   }
 
-  const filteredSections = computed(() => {
-    if (!search.value) {
-      return sections.value.filter(section => section.category === currentTab.value);
-    }
-
-    const searchTerm = search.value.toLowerCase();
-
-    return sections.value.filter((section) => {
-      const titleMatches = matchesAnyLocale(section.titleKey, searchTerm);
-      const tagsMatch = matchesAnyLocale(section.tags, searchTerm);
-
-      return titleMatches || tagsMatch;
-    });
-  });
+  const filteredSections = computed(() => filterSettingsSections(
+    sections.value,
+    search.value,
+    currentTab.value,
+    {
+      shortcuts: shortcutsSectionMatchesSearch,
+    },
+  ));
 
   const currentTabSections = computed(() => filteredSections.value);
 

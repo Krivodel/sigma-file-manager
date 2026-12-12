@@ -21,12 +21,17 @@ import { useRelativeDateDisplayClock } from '@/composables/use-relative-date-dis
 import { useFileBrowserContext } from './composables/use-file-browser-context';
 import { useFileBrowserTags } from './composables/use-file-browser-tags';
 import { getDriveEntryVolumeSizeBytes } from '@/utils/drive-icon';
+import { DIR_SIZE_HINT_MESSAGE_KEYS, getSettledDirSizeDisplay, UNKNOWN_DIR_SIZE } from '@/utils/dir-size-display';
 import {
   useFileBrowserVisibleListColumns,
   type FileBrowserVisibleOptionalListColumn,
 } from './composables/use-file-browser-visible-list-columns';
 import FileBrowserListViewColumnCell from './file-browser-list-view-column-cell.vue';
-import type { FileBrowserListVirtualRow } from './composables/use-file-browser-virtual-layout';
+import FileBrowserGridSectionBar from './file-browser-grid-section-bar.vue';
+import type {
+  FileBrowserListSectionVirtualRow,
+  FileBrowserListVirtualRow,
+} from './composables/use-file-browser-virtual-layout';
 import type { ItemTag } from '@/types/user-stats';
 import {
   getDirEntryKindKey,
@@ -53,9 +58,23 @@ interface FileBrowserListTagBadge {
 
 interface FileBrowserListSizeDisplay {
   display: string | null;
+  title?: string;
   isLoadingWithProgress: boolean;
   isSkeletonVisible: boolean;
 }
+
+interface FileBrowserListSectionDisplayRow {
+  kind: 'section';
+  key: string;
+  label: string;
+  count: number;
+  icon: FileBrowserListSectionVirtualRow['icon'];
+  entryStyle: Record<string, string>;
+}
+
+type FileBrowserListVisibleRow = FileBrowserListSectionDisplayRow | (FileBrowserListDisplayRow & {
+  kind: 'entry';
+});
 
 interface FileBrowserListDisplayRow extends FileBrowserListVirtualRow {
   entry: DirEntry;
@@ -66,13 +85,13 @@ interface FileBrowserListDisplayRow extends FileBrowserListVirtualRow {
   clipboardType: string | undefined;
   itemsDisplay: string;
   sizeDisplay: string | null;
+  sizeTitle: string | undefined;
   isDirLoadingWithProgress: boolean;
   isSizeSkeletonVisible: boolean;
   modifiedDate: FileBrowserListDateDisplay;
   createdDate: FileBrowserListDateDisplay;
   selectedTagIds: string[];
   tagBadges: FileBrowserListTagBadge[];
-  hiddenTagCount: number;
   tagSummary: string;
   isTagSelectorMounted: boolean;
   kindLabel: string;
@@ -158,6 +177,7 @@ const {
   createTagForEntries,
   renameTag,
   updateTagColor,
+  setTags,
 } = useFileBrowserTags();
 
 const clipboardPathsMap = computed(() => {
@@ -197,7 +217,18 @@ function getEntrySizeDisplay(entry: DirEntry): FileBrowserListSizeDisplay {
 
   if (!sizeInfo) {
     return {
-      display: '—',
+      display: UNKNOWN_DIR_SIZE,
+      isLoadingWithProgress: false,
+      isSkeletonVisible: false,
+    };
+  }
+
+  const settledSize = getSettledDirSizeDisplay(sizeInfo);
+
+  if (settledSize) {
+    return {
+      display: settledSize.text,
+      title: settledSize.hint ? t(DIR_SIZE_HINT_MESSAGE_KEYS[settledSize.hint]) : undefined,
       isLoadingWithProgress: false,
       isSkeletonVisible: false,
     };
@@ -332,7 +363,7 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
   const sizeDisplay = visible.size ? getEntrySizeDisplay(entry) : emptySizeDisplay;
   const selectedTagIds = visible.tags ? getEntryTagIds(entry) : [];
   const selectedTags = visible.tags ? getEntryTags(entry) : [];
-  const tagBadges = selectedTags.slice(0, 1).map(createTagBadge);
+  const tagBadges = selectedTags.map(createTagBadge);
   const entryDescription = ctx.entryDescription?.(entry);
   const clipboardPathType = clipboardPathsMap.value.get(entry.path) || undefined;
   const isSelected = ctx.isEntrySelected(entry);
@@ -346,7 +377,6 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
   const linksDisplay = visible.links ? getDirEntryLinksDisplay(entry) : '';
   const linkStatusLabel = visible.linkStatus ? getLinkStatusDisplay(entry) : '';
   const isTagSelectorMounted = visible.tags && activeTagSelectorPath.value === entry.path;
-  const hiddenTagCount = Math.max(0, selectedTagIds.length - tagBadges.length);
   const tagSummary = visible.tags ? getEntryTagSummary(selectedTags, selectedTagIds) : '';
   const memoParts = [
     visibleColumnMemoKey.value,
@@ -364,6 +394,7 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
     clipboardPathType ?? '',
     itemsDisplay,
     sizeDisplay.display ?? '',
+    sizeDisplay.title ?? '',
     sizeDisplay.isLoadingWithProgress ? 'loading-size' : '',
     sizeDisplay.isSkeletonVisible ? 'size-skeleton' : '',
     modifiedDate.primary,
@@ -390,13 +421,13 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
     clipboardType: clipboardPathType,
     itemsDisplay,
     sizeDisplay: sizeDisplay.display,
+    sizeTitle: sizeDisplay.title,
     isDirLoadingWithProgress: sizeDisplay.isLoadingWithProgress,
     isSizeSkeletonVisible: sizeDisplay.isSkeletonVisible,
     modifiedDate,
     createdDate,
     selectedTagIds,
     tagBadges,
-    hiddenTagCount,
     tagSummary,
     isTagSelectorMounted,
     kindLabel,
@@ -408,10 +439,34 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
   };
 }
 
-const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
-  return ctx.visibleVirtualRows.value
-    .filter((row): row is FileBrowserListVirtualRow => row.type === 'list-entry')
-    .map(createDisplayRow);
+const visibleRows = computed<FileBrowserListVisibleRow[]>(() => {
+  const rows: FileBrowserListVisibleRow[] = [];
+
+  for (const row of ctx.visibleVirtualRows.value) {
+    if (row.type === 'list-section') {
+      rows.push({
+        kind: 'section',
+        key: row.key,
+        label: row.labelKey ? t(row.labelKey) : '',
+        count: row.count,
+        icon: row.icon,
+        entryStyle: {
+          height: `${row.size}px`,
+          paddingTop: `${row.contentPaddingTop}px`,
+        },
+      });
+      continue;
+    }
+
+    if (row.type === 'list-entry') {
+      rows.push({
+        kind: 'entry',
+        ...createDisplayRow(row),
+      });
+    }
+  }
+
+  return rows;
 });
 </script>
 
@@ -443,77 +498,94 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
         <div
           v-for="row in visibleRows"
           :key="row.key"
-          v-memo="[row.memoKey]"
-          role="button"
-          tabindex="0"
-          class="file-browser-list-view__entry"
-          :class="{
-            'file-browser-list-view__entry--dir': row.entry.is_dir,
-            'file-browser-list-view__entry--file': row.entry.is_file,
-            'file-browser-list-view__entry--hidden': row.entry.is_hidden,
-          }"
-          :style="row.entryStyle"
-          :data-entry-path="row.entry.path"
-          :data-selected="row.isSelected || undefined"
-          :data-in-clipboard="row.isInClipboard || undefined"
-          :data-clipboard-type="row.clipboardType"
-          :data-link-status="row.entry.link_status || undefined"
-          :data-drop-target="row.entry.is_dir || undefined"
-          @mousedown="ctx.onEntryMouseDown(row.entry, $event)"
-          @mouseup="ctx.onEntryMouseUp(row.entry, $event)"
-          @focus="ctx.handleEntryFocus(row.entry, $event)"
-          @contextmenu="ctx.handleEntryContextMenu(row.entry)"
-          @keydown="handleEntryKeydown($event, row.entry)"
+          v-memo="row.kind === 'section' ? [row.key, row.label, row.count] : [row.memoKey]"
+          class="file-browser-list-view__virtual-row"
         >
-          <div class="file-browser-list-view__entry-name">
-            <FileBrowserEntryIcon
-              :entry="row.entry"
-              :size="18"
-              :defer-system-icon-ms="75"
-              class="file-browser-list-view__entry-icon"
-              :class="{ 'file-browser-list-view__entry-icon--folder': row.entry.is_dir }"
+          <div
+            v-if="row.kind === 'section'"
+            class="file-browser-list-view__section"
+            :style="row.entryStyle"
+          >
+            <FileBrowserGridSectionBar
+              :label="row.label"
+              :count="row.count"
+              :icon="row.icon"
             />
-            <div class="file-browser-list-view__entry-name-content">
-              <div class="file-browser-list-view__entry-name-row">
-                <span class="file-browser-list-view__entry-text">{{ row.entry.name }}</span>
-                <span
-                  v-if="columnVisibility.linkTarget && row.entry.link_target"
-                  class="file-browser-list-view__entry-link-target"
-                >
-                  <LinkIcon
-                    :size="11"
-                    class="file-browser-list-view__entry-link-target-icon"
-                  />
-                  <span
-                    v-if="row.entry.link_type"
-                    class="file-browser-list-view__entry-link-target-type"
-                  >
-                    {{ row.linkTargetKindLabel }}:
-                  </span>
-                  <span class="file-browser-list-view__entry-link-target-text">
-                    {{ row.entry.link_target }}
-                  </span>
-                </span>
-              </div>
-              <span
-                v-if="row.entryDescription"
-                class="file-browser-list-view__entry-description"
-              >{{ row.entryDescription }}</span>
-            </div>
           </div>
-          <FileBrowserListViewColumnCell
-            v-for="column in visibleOptionalListColumns"
-            :key="column.id"
-            :column-id="getOptionalColumnId(column)"
-            :row="row"
-            :available-tags="availableTags"
-            @toggle-tag="handleToggleEntryTag"
-            @create-tag="handleCreateEntryTag"
-            @rename-tag="renameTag"
-            @update-tag-color="updateTagColor"
-            @tags-open-change="handleEntryTagsOpenChange"
-            @open-tag-selector="openEntryTagSelector"
-          />
+          <div
+            v-else
+            role="button"
+            tabindex="0"
+            class="file-browser-list-view__entry"
+            :class="{
+              'file-browser-list-view__entry--dir': row.entry.is_dir,
+              'file-browser-list-view__entry--file': row.entry.is_file,
+              'file-browser-list-view__entry--hidden': row.entry.is_hidden,
+            }"
+            :style="row.entryStyle"
+            :data-entry-path="row.entry.path"
+            :data-selected="row.isSelected || undefined"
+            :data-in-clipboard="row.isInClipboard || undefined"
+            :data-clipboard-type="row.clipboardType"
+            :data-link-status="row.entry.link_status || undefined"
+            :data-drop-target="row.entry.is_dir || undefined"
+            @mousedown="ctx.onEntryMouseDown(row.entry, $event)"
+            @mouseup="ctx.onEntryMouseUp(row.entry, $event)"
+            @focus="ctx.handleEntryFocus(row.entry, $event)"
+            @contextmenu="ctx.handleEntryContextMenu(row.entry)"
+            @keydown="handleEntryKeydown($event, row.entry)"
+          >
+            <div class="file-browser-list-view__entry-name">
+              <FileBrowserEntryIcon
+                :entry="row.entry"
+                :size="18"
+                :defer-system-icon-ms="75"
+                class="file-browser-list-view__entry-icon"
+                :class="{ 'file-browser-list-view__entry-icon--folder': row.entry.is_dir }"
+              />
+              <div class="file-browser-list-view__entry-name-content">
+                <div class="file-browser-list-view__entry-name-row">
+                  <span class="file-browser-list-view__entry-text">{{ row.entry.name }}</span>
+                  <span
+                    v-if="columnVisibility.linkTarget && row.entry.link_target"
+                    class="file-browser-list-view__entry-link-target"
+                  >
+                    <LinkIcon
+                      :size="11"
+                      class="file-browser-list-view__entry-link-target-icon"
+                    />
+                    <span
+                      v-if="row.entry.link_type"
+                      class="file-browser-list-view__entry-link-target-type"
+                    >
+                      {{ row.linkTargetKindLabel }}:
+                    </span>
+                    <span class="file-browser-list-view__entry-link-target-text">
+                      {{ row.entry.link_target }}
+                    </span>
+                  </span>
+                </div>
+                <span
+                  v-if="row.entryDescription"
+                  class="file-browser-list-view__entry-description"
+                >{{ row.entryDescription }}</span>
+              </div>
+            </div>
+            <FileBrowserListViewColumnCell
+              v-for="column in visibleOptionalListColumns"
+              :key="column.id"
+              :column-id="getOptionalColumnId(column)"
+              :row="row"
+              :available-tags="availableTags"
+              @toggle-tag="handleToggleEntryTag"
+              @create-tag="handleCreateEntryTag"
+              @rename-tag="renameTag"
+              @update-tag-color="updateTagColor"
+              @reorder-tags="setTags"
+              @tags-open-change="handleEntryTagsOpenChange"
+              @open-tag-selector="openEntryTagSelector"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -546,16 +618,35 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
 .file-browser-list-view__list {
   position: relative;
   display: flex;
-  flex-shrink: 0;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .file-browser-list-view__virtual-window {
   position: absolute;
+  top: 0;
   display: flex;
   flex-direction: column;
   inset-inline: 0;
-  top: 0;
+}
+
+.file-browser-list-view__virtual-row {
+  display: contents;
+}
+
+.file-browser-list-view__section {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  align-items: center;
+  padding-bottom: 2px;
+  background-color: hsl(var(--background-3));
+}
+
+.file-browser-list-view__section :deep(.file-browser-grid-section-bar) {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .file-browser-list-view__list--animate {
@@ -719,34 +810,8 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
   align-items: center;
 }
 
-.file-browser-list-view__entry-tags :deep(.tag-selector__trigger) {
-  min-width: 0;
-  max-width: 100%;
+.file-browser-list-view__entry-tags :deep(.item-tags-field) {
   height: 100%;
-  border: none;
-}
-
-.file-browser-list-view__entry-tags :deep(.tag-selector__label) {
-  display: none;
-}
-
-.file-browser-list-view__entry-tags :deep(.file-browser-list-view__entry-tags-static) {
-  display: flex;
-  overflow: hidden;
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  align-items: center;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  gap: 4px;
-}
-
-.file-browser-list-view__entry-tags :deep(.file-browser-list-view__entry-tags-empty) {
-  color: hsl(var(--muted-foreground));
 }
 
 .file-browser-list-view__entry-size {
@@ -761,11 +826,6 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
   align-items: center;
 }
 
-.file-browser-list-view__entry-size .file-browser-list-view__column-value {
-  min-width: 50px;
-  flex: 1;
-}
-
 .file-browser-list-view__entry-links .file-browser-list-view__column-value,
 .file-browser-list-view__entry-link-status .file-browser-list-view__column-value {
   flex: 1;
@@ -774,22 +834,6 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
 .file-browser-list-view__size-skeleton {
   width: 50px;
   height: 12px;
-}
-
-.file-browser-list-view__spinner {
-  flex-shrink: 0;
-  animation: file-browser-list-view-spin 1s linear infinite;
-  color: hsl(var(--muted-foreground));
-}
-
-@keyframes file-browser-list-view-spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 :deep(.file-browser-list-view__date-hover) {
@@ -881,7 +925,7 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
 .file-browser-list-view__entry[data-selected][data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-created,
 .file-browser-list-view__entry[data-selected][data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-link-status,
 .file-browser-list-view__entry[data-selected][data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags,
-.file-browser-list-view__entry[data-selected][data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags-static,
+.file-browser-list-view__entry[data-selected][data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags :deep(.item-tags-field__static),
 .file-browser-list-view__entry[data-selected][data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags :deep(.tag-selector__trigger) {
   color: hsl(var(--dangerous));
 }
@@ -892,7 +936,7 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="copy"] .file-browser-list-view__entry-modified,
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="copy"] .file-browser-list-view__entry-created,
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="copy"] .file-browser-list-view__entry-tags,
-.file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="copy"] .file-browser-list-view__entry-tags-static,
+.file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="copy"] .file-browser-list-view__entry-tags :deep(.item-tags-field__static),
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="copy"] .file-browser-list-view__entry-tags :deep(.tag-selector__trigger) {
   color: hsl(var(--success));
 }
@@ -903,7 +947,7 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-modified,
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-created,
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags,
-.file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags-static,
+.file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags :deep(.item-tags-field__static),
 .file-browser-list-view__entry[data-in-clipboard][data-clipboard-type="move"] .file-browser-list-view__entry-tags :deep(.tag-selector__trigger) {
   color: hsl(var(--dangerous));
 }

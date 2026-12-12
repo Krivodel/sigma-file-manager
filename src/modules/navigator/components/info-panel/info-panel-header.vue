@@ -245,10 +245,10 @@ const rootProps = computed<Record<string, unknown>>(() => {
   padding: 3px 5px;
   border: 1px solid hsl(var(--primary));
   border-radius: var(--radius-xs);
-  outline: none;
   background: hsl(var(--background));
   color: inherit;
   font: inherit;
+  outline: none;
 }
 
 .info-panel-header__reset-btn {

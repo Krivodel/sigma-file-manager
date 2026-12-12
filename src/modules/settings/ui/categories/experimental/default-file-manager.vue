@@ -4,11 +4,12 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { FolderOpenIcon } from '@lucide/vue';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toaster';
 import { SettingsItem } from '@/modules/settings';
+import SettingsAvailabilityBadge from '@/modules/settings/ui/availability-badge.vue';
 import { useI18n } from 'vue-i18n';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import {
@@ -22,6 +23,18 @@ const platformStore = usePlatformStore();
 const isEnabled = ref(false);
 const isLoading = ref(true);
 const isApplying = ref(false);
+
+const unavailableReason = computed(() => {
+  if (platformStore.isMicrosoftStoreInstallation) {
+    return t('settings.experimental.defaultFileManager.unavailableInMicrosoftStore');
+  }
+
+  if (platformStore.isPortable) {
+    return t('settings.unavailableInPortableVersion');
+  }
+
+  return null;
+});
 
 async function refreshDefaultFileManagerState(showError = true) {
   isLoading.value = true;
@@ -60,7 +73,7 @@ async function onDefaultFileManagerChange(enabled: boolean) {
 }
 
 onMounted(async () => {
-  if (!platformStore.isWindows) {
+  if (!platformStore.supportsDefaultFileManager) {
     isLoading.value = false;
     return;
   }
@@ -76,9 +89,14 @@ onMounted(async () => {
     :description="t('settings.experimental.defaultFileManager.description')"
     :icon="FolderOpenIcon"
   >
+    <template #title-suffix>
+      <SettingsAvailabilityBadge v-if="unavailableReason">
+        {{ unavailableReason }}
+      </SettingsAvailabilityBadge>
+    </template>
     <Switch
       id="default-file-manager"
-      :disabled="isLoading || isApplying"
+      :disabled="!platformStore.supportsDefaultFileManager || isLoading || isApplying"
       :model-value="isEnabled"
       @update:model-value="onDefaultFileManagerChange"
     />

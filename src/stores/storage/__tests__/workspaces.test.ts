@@ -3,11 +3,12 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import {
-  beforeEach, describe, expect, it, vi,
+  afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import type { DirContents } from '@/types/dir-entry';
+import type { DirContents, DirEntry } from '@/types/dir-entry';
 import type { Tab, TabGroup, Workspace } from '@/types/workspaces';
+import * as pathComparisonCache from '@/utils/path-comparison-volume-cache';
 
 const {
   closeWindowMock,
@@ -17,6 +18,7 @@ const {
   routerPushMock,
   toastCustomMock,
   updateInfoPanelMock,
+  userSettingsMock,
 } = vi.hoisted(() => ({
   closeWindowMock: vi.fn(),
   invokeMock: vi.fn(),
@@ -25,6 +27,15 @@ const {
   routerPushMock: vi.fn(),
   toastCustomMock: vi.fn(),
   updateInfoPanelMock: vi.fn(),
+  userSettingsMock: {
+    navigator: {
+      lastTabCloseBehavior: 'createDefaultTab' as 'createDefaultTab' | 'closeWindow' | 'navigateToHomePage',
+      defaultDirectory: {
+        kind: 'userHome' as 'userHome' | 'locations' | 'custom',
+        customPath: '',
+      },
+    },
+  },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -89,11 +100,7 @@ vi.mock('@/stores/storage/user-paths', () => ({
 
 vi.mock('@/stores/storage/user-settings', () => ({
   useUserSettingsStore: () => ({
-    userSettings: {
-      navigator: {
-        lastTabCloseBehavior: 'createDefaultTab',
-      },
-    },
+    userSettings: userSettingsMock,
   }),
 }));
 
@@ -109,6 +116,11 @@ describe('workspaces storage duplicate tabs', () => {
     routerPushMock.mockReset();
     toastCustomMock.mockReset();
     updateInfoPanelMock.mockReset();
+    userSettingsMock.navigator.lastTabCloseBehavior = 'createDefaultTab';
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'userHome',
+      customPath: '',
+    };
   });
 
   it('closes duplicate single-tab groups for matching Windows paths and keeps the leftmost tab', async () => {
@@ -319,6 +331,59 @@ describe('workspaces storage duplicate tabs', () => {
     expect(workspacesStore.currentTab?.id).toBe('right-tab');
   });
 
+  it.each([
+    {
+      name: 'keeps the left pane open when it was active',
+      currentTabGroupIndex: 1,
+      currentTabIndex: 0,
+      expectedTabId: 'left-tab',
+    },
+    {
+      name: 'keeps the right pane open when it was active',
+      currentTabGroupIndex: 1,
+      currentTabIndex: 1,
+      expectedTabId: 'right-tab',
+    },
+    {
+      name: 'keeps a tab before the split tab open',
+      currentTabGroupIndex: 0,
+      currentTabIndex: 0,
+      expectedTabId: 'first-tab',
+    },
+    {
+      name: 'keeps a tab after the split tab open',
+      currentTabGroupIndex: 2,
+      currentTabIndex: 0,
+      expectedTabId: 'last-tab',
+    },
+  ])('separates a split tab into two tabs: $name', ({ currentTabGroupIndex, currentTabIndex, expectedTabId }) => {
+    const splitTabGroup = [createTab('left-tab', 'C:/Left'), createTab('right-tab', 'C:/Right')];
+    splitTabGroup.forEach((tab) => {
+      tab.paneWidth = 50;
+    });
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [{
+      ...createWorkspace([
+        [createTab('first-tab', 'C:/First')],
+        splitTabGroup,
+        [createTab('last-tab', 'C:/Last')],
+      ]),
+      currentTabGroupIndex,
+      currentTabIndex,
+    }];
+
+    workspacesStore.separateTabGroup(splitTabGroup);
+
+    expect(workspacesStore.currentWorkspace?.tabGroups.map(tabGroup => tabGroup.map(tab => tab.id))).toEqual([
+      ['first-tab'],
+      ['left-tab'],
+      ['right-tab'],
+      ['last-tab'],
+    ]);
+    expect(workspacesStore.currentTab?.id).toBe(expectedTabId);
+    expect(workspacesStore.tabs.every(tab => tab.paneWidth === 100)).toBe(true);
+  });
+
   it('restores the most recently closed tab group at its previous position', async () => {
     mockDirectoryReadResponses();
 
@@ -346,6 +411,52 @@ describe('workspaces storage duplicate tabs', () => {
     expect(workspacesStore.currentWorkspace?.currentTabGroupIndex).toBe(1);
     expect(workspacesStore.currentTabGroup?.[0]?.path).toBe('C:/Users/aleks/Second');
     expect(workspacesStore.currentTabGroup?.[0]?.id).not.toBe(secondTab.id);
+  });
+
+  it('switches to the next and previous opened tab groups and wraps around', async () => {
+    mockDirectoryReadResponses();
+
+    const firstTab = createTab('first-tab', 'C:/Users/aleks/First');
+    const secondTab = createTab('second-tab', 'C:/Users/aleks/Second');
+    const thirdTab = createTab('third-tab', 'C:/Users/aleks/Third');
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [firstTab],
+        [secondTab],
+        [thirdTab],
+      ]),
+    ];
+
+    await expect(workspacesStore.switchToAdjacentTabGroup('next')).resolves.toBe(true);
+    expect(workspacesStore.currentWorkspace?.currentTabGroupIndex).toBe(1);
+    expect(workspacesStore.currentTabGroup?.[0]?.id).toBe('second-tab');
+
+    await expect(workspacesStore.switchToAdjacentTabGroup('next')).resolves.toBe(true);
+    await expect(workspacesStore.switchToAdjacentTabGroup('next')).resolves.toBe(true);
+    expect(workspacesStore.currentWorkspace?.currentTabGroupIndex).toBe(0);
+    expect(workspacesStore.currentTabGroup?.[0]?.id).toBe('first-tab');
+
+    await expect(workspacesStore.switchToAdjacentTabGroup('previous')).resolves.toBe(true);
+    expect(workspacesStore.currentWorkspace?.currentTabGroupIndex).toBe(2);
+    expect(workspacesStore.currentTabGroup?.[0]?.id).toBe('third-tab');
+  });
+
+  it('keeps the current tab when only one tab group is open', async () => {
+    mockDirectoryReadResponses();
+
+    const onlyTab = createTab('only-tab', 'C:/Users/aleks/Only');
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [onlyTab],
+      ]),
+    ];
+
+    await expect(workspacesStore.switchToAdjacentTabGroup('next')).resolves.toBe(true);
+    await expect(workspacesStore.switchToAdjacentTabGroup('previous')).resolves.toBe(true);
+    expect(workspacesStore.currentWorkspace?.currentTabGroupIndex).toBe(0);
+    expect(workspacesStore.currentTabGroup?.[0]?.id).toBe('only-tab');
   });
 
   it('shows the restored path when restoring a closed tab group', async () => {
@@ -496,6 +607,7 @@ describe('workspaces storage duplicate tabs', () => {
       },
       schemaVersion: 1,
       error: null,
+      recovery: null,
     });
 
     expect(lazyStoreGetMock).not.toHaveBeenCalled();
@@ -553,6 +665,7 @@ describe('workspaces storage duplicate tabs', () => {
       },
       schemaVersion: 1,
       error: null,
+      recovery: null,
     });
 
     expect(invokeMock).toHaveBeenCalledWith('read_dir_with_timeout', {
@@ -598,6 +711,7 @@ describe('workspaces storage duplicate tabs', () => {
       },
       schemaVersion: 1,
       error: null,
+      recovery: null,
     });
 
     expect(consoleWarnSpy).toHaveBeenCalledWith(
@@ -649,6 +763,182 @@ describe('workspaces storage duplicate tabs', () => {
 
     expect(dirEntry).toBeNull();
   });
+
+  it('opens a pathless new tab at the configured default directory', async () => {
+    mockDirectoryReadResponses();
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'locations',
+      customPath: '',
+    };
+
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [createTab('existing-tab', 'C:/Users/aleks/Projects')],
+      ]),
+    ];
+
+    await workspacesStore.addNewTabGroup();
+
+    const newTab = workspacesStore.currentWorkspace?.tabGroups.at(-1)?.[0];
+    expect(newTab?.path).toBe('sfm://locations');
+  });
+
+  it('opens a pathless new tab at a custom default directory that exists', async () => {
+    mockDirectoryReadResponses({ existingPaths: ['D:/Work'] });
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'custom',
+      customPath: 'D:/Work',
+    };
+
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [createTab('existing-tab', 'C:/Users/aleks/Projects')],
+      ]),
+    ];
+
+    await workspacesStore.addNewTabGroup();
+
+    const newTab = workspacesStore.currentWorkspace?.tabGroups.at(-1)?.[0];
+    expect(newTab?.path).toBe('D:/Work');
+  });
+
+  it('falls back to user home when the custom default directory is missing', async () => {
+    mockDirectoryReadResponses({ existingPaths: [] });
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'custom',
+      customPath: 'D:/Missing',
+    };
+
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [createTab('existing-tab', 'C:/Users/aleks/Projects')],
+      ]),
+    ];
+
+    await workspacesStore.addNewTabGroup();
+
+    const newTab = workspacesStore.currentWorkspace?.tabGroups.at(-1)?.[0];
+    expect(newTab?.path).toBe('C:/Users/aleks');
+  });
+
+  it('redirects deleted tab paths to the configured default directory', async () => {
+    mockDirectoryReadResponses();
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'locations',
+      customPath: '',
+    };
+
+    const firstTab = createTab('first-tab', 'C:/Users/aleks/First');
+    const deletedTab = createTab('deleted-tab', 'C:/Users/aleks/Deleted/Child');
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [firstTab],
+        [deletedTab],
+      ]),
+    ];
+
+    await workspacesStore.closeTabGroup([deletedTab]);
+    workspacesStore.handlePathsDeleted(['C:/Users/aleks/Deleted']);
+
+    expect(workspacesStore.closedTabGroupHistory[0]?.tabGroup[0]?.path).toBe('sfm://locations');
+  });
+
+  it('creates the last-tab fallback at the configured default directory', async () => {
+    mockDirectoryReadResponses({ existingPaths: ['D:/Work'] });
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'custom',
+      customPath: 'D:/Work',
+    };
+
+    const onlyTab = createTab('only-tab', 'C:/Users/aleks/Projects');
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [onlyTab],
+      ]),
+    ];
+
+    await workspacesStore.closeAllTabGroups();
+
+    expect(workspacesStore.currentWorkspace?.tabGroups).toHaveLength(1);
+    expect(workspacesStore.currentTabGroup?.[0]?.path).toBe('D:/Work');
+  });
+});
+
+describe('workspaces moved paths', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('follows a moved folder and leaves the listing of the source folder alone', () => {
+    const movedTab = createTab('moved', '/source/folder');
+    movedTab.dirEntries = [createDirEntry('inside.txt', '/source/folder/inside.txt')];
+    const sourceTab = createTab('source', '/source');
+    sourceTab.dirEntries = [createDirEntry('folder', '/source/folder')];
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [createWorkspace([[movedTab], [sourceTab]])];
+
+    workspacesStore.handlePathsMoved([{
+      from: '/source/folder',
+      to: '/target/folder',
+    }]);
+
+    expect(movedTab.path).toBe('/target/folder');
+    expect(movedTab.dirEntries[0]?.path).toBe('/target/folder/inside.txt');
+    expect(sourceTab.path).toBe('/source');
+    expect(sourceTab.dirEntries[0]?.path).toBe('/source/folder');
+  });
+});
+
+describe('workspaces path rename', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.spyOn(pathComparisonCache, 'shouldFoldPathCaseForComparison').mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('updates listed and selected entries when a file is renamed only by case', () => {
+    const entry = createDirEntry('file.txt', 'C:/Notes/file.txt');
+    const tab = createTab('notes', 'C:/Notes');
+    tab.dirEntries = [entry];
+    tab.selectedDirEntries = [entry];
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [createWorkspace([[tab]])];
+
+    workspacesStore.handlePathRenamed('C:/Notes/file.txt', 'C:/Notes/File.txt');
+
+    expect(tab.dirEntries[0]).toMatchObject({
+      name: 'File.txt',
+      path: 'C:/Notes/File.txt',
+    });
+    expect(tab.selectedDirEntries[0]).toMatchObject({
+      name: 'File.txt',
+      path: 'C:/Notes/File.txt',
+    });
+  });
+
+  it('updates the tab path and child paths when a directory is renamed only by case', () => {
+    const child = createDirEntry('inside.txt', 'C:/Notes/inside.txt');
+    const tab = createTab('notes-tab', 'C:/Notes');
+    tab.name = 'Notes';
+    tab.dirEntries = [child];
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [createWorkspace([[tab]])];
+
+    workspacesStore.handlePathRenamed('C:/Notes', 'C:/notes');
+
+    expect(tab.path).toBe('C:/notes');
+    expect(tab.name).toBe('notes');
+    expect(tab.dirEntries[0]?.path).toBe('C:/notes/inside.txt');
+    expect(tab.dirEntries[0]?.name).toBe('inside.txt');
+  });
 });
 
 function createWorkspace(tabGroups: TabGroup[]): Workspace {
@@ -661,6 +951,24 @@ function createWorkspace(tabGroups: TabGroup[]): Workspace {
     tabGroups,
     currentTabGroupIndex: 0,
     currentTabIndex: 0,
+  };
+}
+
+function createDirEntry(name: string, path: string): DirEntry {
+  return {
+    name,
+    ext: null,
+    path,
+    size: 0,
+    item_count: null,
+    modified_time: 0,
+    accessed_time: 0,
+    created_time: 0,
+    mime: null,
+    is_file: true,
+    is_dir: false,
+    is_symlink: false,
+    is_hidden: false,
   };
 }
 
@@ -719,8 +1027,16 @@ function createDirContents(path: string, entryPath: string): DirContents {
   };
 }
 
-function mockDirectoryReadResponses() {
+function mockDirectoryReadResponses(options?: { existingPaths?: string[] }) {
   invokeMock.mockImplementation((command: string, payload?: { path?: string }) => {
+    if (command === 'path_exists') {
+      if (!options?.existingPaths) {
+        return Promise.resolve(true);
+      }
+
+      return Promise.resolve(options.existingPaths.includes(payload?.path ?? ''));
+    }
+
     if (command === 'read_dir_with_timeout') {
       return Promise.resolve({
         path: payload?.path ?? '',

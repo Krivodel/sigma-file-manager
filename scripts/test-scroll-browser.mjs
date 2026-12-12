@@ -91,10 +91,15 @@ async function main() {
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
       fixtureUrl,
-    ], { windowsHide: true, stdio: 'ignore' });
+    ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let browserError = '';
+    edge.stderr.on('data', (chunk) => {
+      browserError = (browserError + chunk).slice(-4000);
+    });
 
     const devToolsPortFile = path.join(profile, 'DevToolsActivePort');
     const devToolsPort = await waitUntil(async () => {
+      if (edge.exitCode !== null) throw new Error(`Edge exited (${edge.exitCode}): ${browserError}`);
       if (!existsSync(devToolsPortFile)) return null;
       const contents = await readFile(devToolsPortFile, 'utf8');
       return Number(contents.split(/\r?\n/)[0]);
