@@ -274,6 +274,31 @@ describe('workspaces storage duplicate tabs', () => {
     expect(workspacesStore.consumeCurrentTabPathNavigationRequest('current-tab', 'D:/')).toBe(false);
   });
 
+  it('waits for a newly opened tab to finish loading before returning to a launch reveal', async () => {
+    const directoryRead = createDeferred<DirContents>();
+    invokeMock.mockImplementation((command: string, payload?: { path?: string }) => {
+      if (command === 'read_dir_with_timeout') return directoryRead.promise;
+      if (command === 'get_dir_entry_with_timeout') return Promise.resolve({ path: payload?.path ?? '' });
+      return Promise.resolve(null);
+    });
+
+    const workspacesStore = useWorkspacesStore();
+    let didOpen = false;
+    const opening = workspacesStore.openOrFocusTabGroup('C:/Downloads').then(() => {
+      didOpen = true;
+    });
+
+    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalledWith('read_dir_with_timeout', expect.objectContaining({
+      path: 'C:/Downloads',
+    })));
+    expect(didOpen).toBe(false);
+
+    directoryRead.resolve(createDirContents('C:/Downloads', 'C:/Downloads/report.pdf'));
+    await opening;
+    expect(didOpen).toBe(true);
+    expect(workspacesStore.currentTab?.dirEntries.map(entry => entry.path)).toEqual(['C:/Downloads/report.pdf']);
+  });
+
   it('opens a path in the focused split pane tab', async () => {
     mockDirectoryReadResponses();
 

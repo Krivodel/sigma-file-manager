@@ -124,8 +124,11 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
 
 <style>
 .dir-entry-context-menu.sigma-ui-context-menu-content {
+  overflow: hidden auto;
   min-width: 250px;
   max-width: 300px;
+  max-height: var(--reka-context-menu-content-available-height, calc(100vh - 16px));
   padding: 8px;
+  scrollbar-width: thin;
 }
 </style>

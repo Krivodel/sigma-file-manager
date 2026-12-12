@@ -5,6 +5,8 @@
 #![cfg(windows)]
 #![windows_subsystem = "windows"]
 
+mod shell_reveal_bridge;
+
 use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
@@ -73,8 +75,8 @@ fn read_registry_string_value(command_key: &str, value_name: &str) -> Option<Str
 
 fn command_key_is_owned_by_launcher(command_key: &str, expected_command: &str) -> bool {
     let command = read_registry_string_value(command_key, "").unwrap_or_default();
-    let delegate_execute =
-        read_registry_string_value(command_key, "DelegateExecute").unwrap_or_default();
+    let delegate_execute = read_registry_string_value(command_key, "DelegateExecute")
+        .unwrap_or_default();
 
     normalize_command(&command) == normalize_command(expected_command)
         && delegate_execute.is_empty()
@@ -399,6 +401,33 @@ fn launch_application(launch_target: &Path, launch_arguments: &[String]) -> bool
     command.spawn().is_ok()
 }
 
+fn launch_with_shell_selection(launch_target: &Path, arguments: &[String]) -> bool {
+    if arguments.len() != 1 || !Path::new(&arguments[0]).is_dir() {
+        return launch_application(launch_target, arguments);
+    }
+
+    let folder = Path::new(&arguments[0]);
+    let mut launched = false;
+    let result = shell_reveal_bridge::receive_selection(folder, std::time::Duration::from_secs(2), |paths| {
+        let mut command = Command::new(launch_target);
+        if paths.is_empty() {
+            command.arg(folder);
+        } else {
+            for path in paths {
+                // Separate arguments: Command supplies Windows quoting, not us.
+                command.arg("/select,").arg(path);
+            }
+        }
+        command.spawn().map_err(|_| windows::core::Error::from_win32())?;
+        launched = true;
+        Ok(())
+    });
+    if let Err(error) = result {
+        eprintln!("Failed to receive Windows shell selection: {error}");
+    }
+    launched || launch_application(launch_target, arguments)
+}
+
 fn remove_file_if_exists(path: &Path) {
     match fs::remove_file(path) {
         Ok(()) => {}
@@ -439,6 +468,7 @@ fn self_heal_and_open_explorer(data_dir: &Path, folder_path: Option<&str>) {
 
 fn main() {
     let launch_arguments: Vec<String> = std::env::args().skip(1).collect();
+
     let folder_path = launch_arguments.first().map(String::as_str);
 
     let Some(data_dir) = local_data_dir() else {
@@ -451,7 +481,7 @@ fn main() {
         return;
     };
 
-    if !launch_target.is_file() || !launch_application(&launch_target, &launch_arguments) {
+    if !launch_target.is_file() || !launch_with_shell_selection(&launch_target, &launch_arguments) {
         self_heal_and_open_explorer(&data_dir, folder_path);
     }
 }

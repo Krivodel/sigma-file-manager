@@ -4,7 +4,8 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { LoaderCircleIcon, XIcon, RefreshCwIcon } from '@lucide/vue';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
@@ -22,6 +23,7 @@ import type { DirEntry } from '@/types/dir-entry';
 import type { RelativeTimeTranslations } from '@/modules/navigator/components/file-browser/utils';
 import { getPathDisplayValue } from '@/utils/normalize-path';
 import { formatRelativeDateDisplay } from '@/utils/relative-date-display';
+import { isImageFile, isVideoFile } from '@/modules/navigator/components/file-browser/utils';
 import {
   getDirEntryKindKey,
   getDirEntryLinksDisplay,
@@ -42,6 +44,90 @@ const { t, locale } = useI18n();
 const dirSizesStore = useDirSizesStore();
 const linkMetadataStore = useLinkMetadataStore();
 const userSettingsStore = useUserSettingsStore();
+const mediaDimensions = ref<{
+  width: number;
+  height: number;
+} | null>(null);
+const dimensionsCache = new Map<string, {
+  width: number;
+  height: number;
+}>();
+
+watch(
+  () => props.selectedEntry,
+  (entry, _previous, onCleanup) => {
+    mediaDimensions.value = null;
+
+    if (!entry?.is_file || (!isImageFile(entry) && !isVideoFile(entry))) return;
+
+    const cacheKey = `${entry.path}|${entry.modified_time}|${entry.size}`;
+    const cached = dimensionsCache.get(cacheKey);
+
+    if (cached) {
+      mediaDimensions.value = cached;
+      return;
+    }
+
+    const source = convertFileSrc(entry.path);
+    let cancelled = false;
+
+    function setDimensions(width: number, height: number) {
+      if (cancelled || width <= 0 || height <= 0) return;
+
+      const dimensions = {
+        width,
+        height,
+      };
+      dimensionsCache.set(cacheKey, dimensions);
+      mediaDimensions.value = dimensions;
+    }
+
+    if (isImageFile(entry)) {
+      let image: HTMLImageElement | null = null;
+
+      function loadBrowserImage() {
+        if (cancelled) return;
+
+        image = new Image();
+        image.onload = () => setDimensions(image?.naturalWidth ?? 0, image?.naturalHeight ?? 0);
+        image.src = source;
+      }
+
+      void invoke<[number, number] | null>('read_image_dimensions', { path: entry.path })
+        .then((dimensions) => {
+          if (dimensions && dimensions[0] > 0 && dimensions[1] > 0) {
+            setDimensions(dimensions[0], dimensions[1]);
+          }
+          else {
+            loadBrowserImage();
+          }
+        })
+        .catch(loadBrowserImage);
+
+      onCleanup(() => {
+        cancelled = true;
+
+        if (image) {
+          image.onload = null;
+          image.src = '';
+        }
+      });
+      return;
+    }
+
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => setDimensions(video.videoWidth, video.videoHeight);
+    video.src = source;
+    onCleanup(() => {
+      cancelled = true;
+      video.onloadedmetadata = null;
+      video.removeAttribute('src');
+      video.load();
+    });
+  },
+  { immediate: true },
+);
 
 const selectedEntryWithMetadata = computed(() => {
   return props.selectedEntry
@@ -153,6 +239,14 @@ const properties = computed<PropertyItem[]>(() => {
     title: t('type'),
     value: entry.is_dir ? t('directory') : entry.mime || t('file'),
   });
+
+  if (mediaDimensions.value) {
+    items.push({
+      title: t('resolution'),
+      value: `${mediaDimensions.value.width} × ${mediaDimensions.value.height}`,
+    });
+  }
+
   items.push({
     title: t('path'),
     value: getPathDisplayValue(entry.path),
@@ -242,6 +336,10 @@ const compactItems = computed<string[]>(() => {
 
   if (entry.is_file) {
     items.push(formatBytes(entry.size));
+
+    if (mediaDimensions.value) {
+      items.push(`${mediaDimensions.value.width} × ${mediaDimensions.value.height}`);
+    }
   }
   else if (entry.is_dir) {
     if (dirSizeDisplay.value) {

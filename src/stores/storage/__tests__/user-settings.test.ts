@@ -129,6 +129,23 @@ describe('user settings theme sync', () => {
     expect(emitMock).toHaveBeenCalledWith(USER_SETTINGS_THEME_CHANGED_EVENT, { theme: 'light' });
   });
 
+  it('persists the Print menu preference and restores it from storage on reload', async () => {
+    const store = useUserSettingsStore();
+    await store.init(createUserSettingsBootstrap('dark'));
+    expect(store.userSettings.navigator.showPrintInContextMenu).toBe(false);
+    await store.set('navigator.showPrintInContextMenu', true);
+    expect(store.userSettings.navigator.showPrintInContextMenu).toBe(true);
+    expect(lazyStoreSetMock).toHaveBeenCalledWith('navigator.showPrintInContextMenu', true);
+    expect(lazyStoreSaveMock).toHaveBeenCalled();
+
+    const bootstrap = createUserSettingsBootstrap('dark');
+    bootstrap.data!['navigator.showPrintInContextMenu'] = true;
+    setActivePinia(createPinia());
+    const reloaded = useUserSettingsStore();
+    await reloaded.init(bootstrap);
+    expect(reloaded.userSettings.navigator.showPrintInContextMenu).toBe(true);
+  });
+
   it('applies theme changes from other windows without writing them back', async () => {
     const userSettingsStore = useUserSettingsStore();
 

@@ -90,6 +90,7 @@ pub fn get_modern_context_menu_impl(file_paths: &[String]) -> GetShellContextMen
 pub fn invoke_modern_context_menu_item_impl(
     file_paths: &[String],
     command_id: u32,
+    command_path: Option<&[String]>,
 ) -> OpenWithResult {
     if file_paths.is_empty() {
         return OpenWithResult {
@@ -105,8 +106,14 @@ pub fn invoke_modern_context_menu_item_impl(
         let result = match create_shell_item_array(file_paths) {
             Ok(array) => {
                 let selection = selection_items(file_paths);
-                let (_, targets) = build_menu(&array, &selection, false);
-                match targets.get(&command_id) {
+                let (items, targets) = build_menu(&array, &selection, false);
+                let current_id = match command_path {
+                    Some(path) => {
+                        crate::open_with::types::resolve_shell_command_id(&items, path, None)
+                    }
+                    None => Some(command_id),
+                };
+                match current_id.and_then(|id| targets.get(&id)) {
                     Some(target) => invoke_target(&array, target),
                     None => OpenWithResult {
                         success: false,

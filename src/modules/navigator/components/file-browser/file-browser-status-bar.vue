@@ -362,6 +362,7 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
                       :selected-entries="selectedEntriesArray"
                       :menu-item-component="DropdownMenuItem"
                       :menu-separator-component="DropdownMenuSeparator"
+                      menu-kind="dropdown"
                       @action="handleAction"
                       @create-link="handleCreateLink"
                       @open-custom-dialog="handleOpenCustomDialog"
@@ -411,6 +412,7 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
                       :selected-entries="selectedEntriesArray"
                       :menu-item-component="DropdownMenuItem"
                       :menu-separator-component="DropdownMenuSeparator"
+                      menu-kind="dropdown"
                       @action="handleAction"
                       @create-link="handleCreateLink"
                       @open-custom-dialog="handleOpenCustomDialog"
@@ -616,7 +618,10 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
 }
 
 .file-browser-status-bar__dropdown {
+  overflow: hidden auto;
   min-width: 180px;
+  max-height: var(--reka-dropdown-menu-content-available-height, calc(100vh - 16px));
+  scrollbar-width: thin;
 }
 
 .file-browser-status-bar__popover {
@@ -706,9 +711,12 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
 }
 
 .file-browser-status-bar__menu {
+  overflow: hidden auto;
   min-width: 250px;
   max-width: 300px;
+  max-height: var(--reka-dropdown-menu-content-available-height, calc(100vh - 16px));
   padding: 8px;
+  scrollbar-width: thin;
 }
 </style>
 

@@ -12,11 +12,21 @@ pub const FOLDER_OPEN_COMMAND_KEY: &str = r"SOFTWARE\Classes\Folder\shell\open\c
 pub const FOLDER_EXPLORE_COMMAND_KEY: &str = r"SOFTWARE\Classes\Folder\shell\explore\command";
 pub const OPEN_NEW_WINDOW_COMMAND_KEY: &str =
     r"SOFTWARE\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+pub const SIGMA_DELEGATE_EXECUTE_CLSID: &str = "{37ea3a21-7493-4208-a011-7f9ea79ce9f5}";
+pub const LEGACY_SIGMA_SHELL_EXTENSION_CLSID: &str =
+    "{9f2c3a7b-0c2d-4b5a-9f1e-6d8c2b4a7e90}";
+pub const SIGMA_SHELL_EXTENSION_CLSID_KEY: &str =
+    r"SOFTWARE\Classes\CLSID\{37ea3a21-7493-4208-a011-7f9ea79ce9f5}";
+pub const SIGMA_SHELL_EXTENSION_INPROC_SERVER_KEY: &str =
+    r"SOFTWARE\Classes\CLSID\{37ea3a21-7493-4208-a011-7f9ea79ce9f5}\InprocServer32";
+pub const LINK_CONTEXT_MENU_HANDLER_KEY: &str =
+    r"SOFTWARE\Classes\lnkfile\shellex\ContextMenuHandlers\OpenContainingFolderMenu";
 
-pub const ROOT_REGISTRY_KEYS: [&str; 3] = [
+pub const ROOT_REGISTRY_KEYS: [&str; 4] = [
     r"SOFTWARE\Classes\Folder\shell\open",
     r"SOFTWARE\Classes\Folder\shell\explore",
     r"SOFTWARE\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}",
+    SIGMA_SHELL_EXTENSION_CLSID_KEY,
 ];
 
 pub const SNAPSHOT_VERSION: u32 = 1;

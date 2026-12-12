@@ -931,6 +931,7 @@ pub fn invoke_shell_command(
     file_path: &str,
     command_id: u32,
     command_verb: Option<&str>,
+    command_path: Option<&[String]>,
 ) -> OpenWithResult {
     let path = Path::new(file_path);
     if !path.exists() {
@@ -969,7 +970,33 @@ pub fn invoke_shell_command(
                     };
                 }
 
-                let invoke_result = if command_id == 0 {
+                let current_id = if let Some(path) = command_path {
+                    let items = extract_menu_items(menu, hmenu);
+                    match crate::open_with::types::resolve_shell_command_id(
+                        &items,
+                        path,
+                        command_verb,
+                    ) {
+                        Some(id) => id,
+                        None => {
+                            let _ = DestroyMenu(hmenu);
+                            drop(shell_context_menu);
+                            if needs_uninit {
+                                CoUninitialize();
+                            }
+                            return OpenWithResult {
+                                success: false,
+                                error: Some(
+                                    "Shell command changed or is no longer available".into(),
+                                ),
+                            };
+                        }
+                    }
+                } else {
+                    command_id
+                };
+
+                let invoke_result = if current_id == 0 {
                     if let Some(verb) = command_verb {
                         invoke_context_menu_command_by_verb(menu, verb)
                     } else {
@@ -979,7 +1006,7 @@ pub fn invoke_shell_command(
                         ))
                     }
                 } else {
-                    invoke_context_menu_command_by_id(menu, command_id)
+                    invoke_context_menu_command_by_id(menu, current_id)
                 };
                 let _ = DestroyMenu(hmenu);
 

@@ -469,6 +469,7 @@ const visibleRows = computed<FileBrowserListDisplayRow[]>(() => {
             <FileBrowserEntryIcon
               :entry="row.entry"
               :size="18"
+              :defer-system-icon-ms="75"
               class="file-browser-list-view__entry-icon"
               :class="{ 'file-browser-list-view__entry-icon--folder': row.entry.is_dir }"
             />

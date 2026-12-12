@@ -20,6 +20,8 @@
     "test:e2e:webdriver:install-edge-driver": "npm run install-edge-driver --prefix e2e-webdriver",
     "test:unit": "node ./scripts/vitest-run.mjs",
     "test:unit:run": "node ./scripts/vitest-run.mjs run",
+    "test:scroll:browser": "node ./scripts/test-scroll-browser.mjs",
+    "test:shell:windows": "cargo build --manifest-path src-tauri/Cargo.toml -p sigma-file-manager-launcher --examples && cargo test --manifest-path src-tauri/Cargo.toml -p sigma-file-manager-launcher -- --test-threads=1",
     "build-only": "vite build",
     "check": "run-p ts lint:check test:unit:run",
     "check:win": "run-p ts lint:check test:unit:run test:e2e:webdriver",

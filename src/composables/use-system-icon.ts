@@ -11,6 +11,7 @@ interface SystemIconParams {
   extension: Ref<string | null> | (() => string | null);
   size: Ref<number> | (() => number);
   enabled?: Ref<boolean> | (() => boolean);
+  deferMs?: number;
 }
 
 export function useSystemIcon(params: SystemIconParams) {
@@ -30,11 +31,13 @@ export function useSystemIcon(params: SystemIconParams) {
 
   const systemIconSrc = ref<string | null>(null);
 
-  watchEffect(async (onCleanup) => {
+  watchEffect((onCleanup) => {
     let isCurrentRequest = true;
+    let requestTimer: ReturnType<typeof setTimeout> | null = null;
 
     onCleanup(() => {
       isCurrentRequest = false;
+      if (requestTimer !== null) clearTimeout(requestTimer);
     });
 
     if (!useSystemIcons.value) {
@@ -46,19 +49,33 @@ export function useSystemIcon(params: SystemIconParams) {
     const requestIsDir = isDir.value;
     const requestExtension = extension.value;
     const requestSize = size.value;
-    const iconSrc = await fetchSystemIconCached({
-      path: requestPath,
-      isDir: requestIsDir,
-      extension: requestExtension,
-      size: requestSize,
-    });
+    systemIconSrc.value = null;
 
-    if (isCurrentRequest
-      && requestPath === path.value
-      && requestIsDir === isDir.value
-      && requestExtension === extension.value
-      && requestSize === size.value) {
-      systemIconSrc.value = iconSrc;
+    async function requestIcon() {
+      const iconSrc = await fetchSystemIconCached({
+        path: requestPath,
+        isDir: requestIsDir,
+        extension: requestExtension,
+        size: requestSize,
+      });
+
+      if (isCurrentRequest
+        && requestPath === path.value
+        && requestIsDir === isDir.value
+        && requestExtension === extension.value
+        && requestSize === size.value) {
+        systemIconSrc.value = iconSrc;
+      }
+    }
+
+    if (params.deferMs && params.deferMs > 0) {
+      requestTimer = setTimeout(() => {
+        requestTimer = null;
+        void requestIcon();
+      }, params.deferMs);
+    }
+    else {
+      void requestIcon();
     }
   });
 

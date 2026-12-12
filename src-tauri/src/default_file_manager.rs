@@ -16,11 +16,14 @@ use crate::windows_installation::{
 use registry::{
     current_unix_time_seconds, key_snapshot, read_snapshot, read_string_value,
     remove_legacy_snapshot, remove_snapshot, restore_registry_roots, snapshot_registry_roots,
-    snapshot_string_value, write_shell_command, write_snapshot,
+    remove_legacy_link_context_menu_handler, remove_legacy_shell_extension_local_server,
+    snapshot_string_value,
+    write_shell_extension_registration, write_shell_command, write_snapshot,
 };
 #[cfg(windows)]
 use sfm_default_file_manager_common::{
     DefaultFileManagerRegistrySnapshot, RegistryKeySnapshot, SNAPSHOT_VERSION,
+    SIGMA_SHELL_EXTENSION_INPROC_SERVER_KEY,
 };
 
 #[cfg(windows)]
@@ -67,25 +70,46 @@ fn expected_open_new_window_command(owner: LauncherRegistryOwner) -> Result<Stri
 }
 
 #[cfg(windows)]
+fn write_current_registry_commands() -> Result<(), String> {
+    let folder_command = expected_folder_command(LauncherRegistryOwner::Current)?;
+    let open_new_window_command = expected_open_new_window_command(LauncherRegistryOwner::Current)?;
+    let extension_path = windows_installation::deployed_shell_extension_path()
+        .ok_or_else(|| "Failed to resolve shell extension path".to_string())?;
+
+    remove_legacy_shell_extension_local_server()?;
+    remove_legacy_link_context_menu_handler()?;
+    write_shell_extension_registration(&extension_path.to_string_lossy())?;
+    write_shell_command(FOLDER_OPEN_COMMAND_KEY, &folder_command)?;
+    write_shell_command(FOLDER_EXPLORE_COMMAND_KEY, &folder_command)?;
+    write_shell_command(OPEN_NEW_WINDOW_COMMAND_KEY, &open_new_window_command)?;
+
+    Ok(())
+}
+
+#[cfg(windows)]
 fn command_key_is_owned_by_sfm(command_key: &str, expected_command: &str) -> Result<bool, String> {
     let command = read_string_value(command_key, "")?
         .map(|value| normalize_command(&value))
         .unwrap_or_default();
     let delegate_execute = read_string_value(command_key, "DelegateExecute")?.unwrap_or_default();
 
-    Ok(command == normalize_command(expected_command) && delegate_execute.is_empty())
+    Ok(command == normalize_command(expected_command)
+        && delegate_execute.is_empty())
 }
 
 #[cfg(windows)]
 fn registry_is_owned_by_launcher(owner: LauncherRegistryOwner) -> Result<bool, String> {
     let expected_folder = expected_folder_command(owner)?;
     let expected_open_new_window = expected_open_new_window_command(owner)?;
+    let expected_extension_path = windows_installation::deployed_shell_extension_path()
+        .ok_or_else(|| "Failed to resolve shell extension path".to_string())?;
 
-    Ok(
-        command_key_is_owned_by_sfm(FOLDER_OPEN_COMMAND_KEY, &expected_folder)?
-            && command_key_is_owned_by_sfm(FOLDER_EXPLORE_COMMAND_KEY, &expected_folder)?
-            && command_key_is_owned_by_sfm(OPEN_NEW_WINDOW_COMMAND_KEY, &expected_open_new_window)?,
-    )
+    Ok(command_key_is_owned_by_sfm(FOLDER_OPEN_COMMAND_KEY, &expected_folder)?
+        && command_key_is_owned_by_sfm(FOLDER_EXPLORE_COMMAND_KEY, &expected_folder)?
+        && command_key_is_owned_by_sfm(OPEN_NEW_WINDOW_COMMAND_KEY, &expected_open_new_window)?
+        && read_string_value(SIGMA_SHELL_EXTENSION_INPROC_SERVER_KEY, "")?.is_some_and(|value| {
+            normalize_command(&value) == normalize_command(&expected_extension_path.to_string_lossy())
+        }))
 }
 
 #[cfg(windows)]
@@ -153,11 +177,36 @@ fn expected_owned_registry_roots(
                         true,
                         vec![
                             snapshot_string_value("", &open_new_window_command),
-                            snapshot_string_value("DelegateExecute", ""),
+                            snapshot_string_value(
+                                "DelegateExecute",
+                                "",
+                            ),
                         ],
                         Vec::new(),
                     )],
                 )],
+            )],
+        ),
+        key_snapshot(
+            ROOT_REGISTRY_KEYS[3].to_string(),
+            true,
+            vec![snapshot_string_value(
+                "",
+                "Sigma File Manager shell extension",
+            ), snapshot_string_value("ImplementsVerbs", "opencontaining")],
+            vec![key_snapshot(
+                SIGMA_SHELL_EXTENSION_INPROC_SERVER_KEY.to_string(),
+                true,
+                vec![
+                    snapshot_string_value(
+                        "",
+                        &windows_installation::deployed_shell_extension_path()
+                            .ok_or_else(|| "Failed to resolve shell extension path".to_string())?
+                            .to_string_lossy(),
+                    ),
+                    snapshot_string_value("ThreadingModel", "Apartment"),
+                ],
+                Vec::new(),
             )],
         ),
     ])
@@ -222,9 +271,20 @@ fn create_absent_originals_snapshot(
 fn ensure_current_integration(app_handle: &tauri::AppHandle) -> Result<(), String> {
     let application_launch_target = launcher::application_launch_target()?;
     launcher::ensure_deployment(&application_launch_target)?;
+    let existing_snapshot = read_snapshot(app_handle);
+    let preexisting_registry_roots = snapshot_registry_roots()?;
+    write_current_registry_commands()?;
 
-    match read_snapshot(app_handle) {
-        Ok(Some(snapshot)) => {
+    match existing_snapshot {
+        Ok(Some(mut snapshot)) => {
+            if snapshot.original_keys.len() < ROOT_REGISTRY_KEYS.len() {
+                snapshot.original_keys.extend(
+                    preexisting_registry_roots
+                        .into_iter()
+                        .skip(snapshot.original_keys.len()),
+                );
+            }
+            snapshot.owned_keys = snapshot_registry_roots()?;
             write_snapshot(&snapshot)?;
             remove_legacy_snapshot(app_handle)?;
             Ok(())
@@ -345,14 +405,8 @@ fn enable_default_file_manager(app_handle: &tauri::AppHandle) -> Result<bool, St
     let application_launch_target = launcher::application_launch_target()?;
     launcher::ensure_deployment(&application_launch_target)?;
 
-    let folder_command = expected_folder_command(LauncherRegistryOwner::Current)?;
-    let open_new_window_command = expected_open_new_window_command(LauncherRegistryOwner::Current)?;
-
     let apply_result = (|| {
-        write_shell_command(FOLDER_OPEN_COMMAND_KEY, &folder_command)?;
-        write_shell_command(FOLDER_EXPLORE_COMMAND_KEY, &folder_command)?;
-        write_shell_command(OPEN_NEW_WINDOW_COMMAND_KEY, &open_new_window_command)?;
-        Ok::<(), String>(())
+        write_current_registry_commands()
     })();
 
     if let Err(error) = apply_result {
@@ -592,6 +646,12 @@ mod tests {
             ),
             key_snapshot(
                 ROOT_REGISTRY_KEYS[2].to_string(),
+                false,
+                Vec::new(),
+                Vec::new(),
+            ),
+            key_snapshot(
+                ROOT_REGISTRY_KEYS[3].to_string(),
                 false,
                 Vec::new(),
                 Vec::new(),

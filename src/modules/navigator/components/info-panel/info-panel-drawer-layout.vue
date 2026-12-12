@@ -23,6 +23,10 @@ const props = withDefaults(defineProps<{
   showResetButton: true,
 });
 
+const emit = defineEmits<{
+  rename: [entry: DirEntry, newName: string];
+}>();
+
 const {
   previewHeightDefault,
   savePreviewHeightAsStatic,
@@ -141,8 +145,10 @@ onBeforeUnmount(() => {
       </div>
       <InfoPanelHeader
         :selected-entry="props.selectedEntry"
+        :is-current-dir="props.isCurrentDir"
         :show-reset-button="props.showResetButton"
         @reset-layout="resetLayout"
+        @rename="(entry, name) => emit('rename', entry, name)"
       />
       <InfoPanelProperties
         :selected-entry="props.selectedEntry"

@@ -6,9 +6,9 @@ import {
   nextTick, ref, watch, type ComponentPublicInstance, type Ref,
 } from 'vue';
 import type { DirEntry } from '@/types/dir-entry';
-import normalizePath from '@/utils/normalize-path';
+import { arePathsEquivalent } from '@/utils/file-operation-paths';
 
-type PendingFocusRequest
+export type PendingFocusRequest
   = | {
     type: 'path';
     targetPath: string;
@@ -18,13 +18,22 @@ type PendingFocusRequest
     type: 'diff';
     targetPath: string;
     previousPaths: Set<string>;
+  }
+  | {
+    type: 'paths';
+    targetPath: string;
+    paths: string[];
   };
 
 export function useFileBrowserFocus(options: {
   entries: Ref<DirEntry[]>;
   pendingFocusRequest: Ref<PendingFocusRequest | null>;
   currentPath: Ref<string>;
+  isLoading?: Ref<boolean>;
+  isRefreshing?: Ref<boolean>;
+  scrollViewportRef?: Ref<HTMLElement | null>;
   selectEntryByPath: (path: string) => boolean;
+  selectEntriesByPaths: (paths: string[]) => boolean;
   clearPendingFocusRequest: () => void;
   scrollToPath?: (path: string, align?: ScrollLogicalPosition) => Promise<boolean>;
   getEntryElement?: (path: string) => HTMLElement | null;
@@ -81,14 +90,17 @@ export function useFileBrowserFocus(options: {
       return;
     }
 
-    if (normalizePath(options.currentPath.value) !== normalizePath(request.targetPath)) {
+    if (options.isLoading?.value || options.isRefreshing?.value) {
+      return;
+    }
+
+    if (!arePathsEquivalent(options.currentPath.value, request.targetPath)) {
       return;
     }
 
     if (request.type === 'path') {
-      const normalizedWanted = normalizePath(request.path);
       const targetEntry = options.entries.value.find(
-        entry => normalizePath(entry.path) === normalizedWanted,
+        entry => arePathsEquivalent(entry.path, request.path),
       );
 
       if (!targetEntry) {
@@ -105,6 +117,15 @@ export function useFileBrowserFocus(options: {
         options.clearPendingFocusRequest();
       }
 
+      return;
+    }
+
+    if (request.type === 'paths') {
+      if (!options.selectEntriesByPaths(request.paths)) return;
+
+      const didFocus = await focusEntryInView(request.paths[0]);
+
+      if (didFocus) options.clearPendingFocusRequest();
       return;
     }
 
@@ -125,7 +146,15 @@ export function useFileBrowserFocus(options: {
     }
   }
 
-  watch([options.entries, options.pendingFocusRequest, options.currentPath], () => {
+  watch([
+    options.entries,
+    options.pendingFocusRequest,
+    options.currentPath,
+    options.isLoading ?? ref(false),
+    options.isRefreshing ?? ref(false),
+    options.scrollViewportRef ?? ref(null),
+    entriesContainerRef,
+  ], () => {
     void attemptFocusPending();
   });
 

@@ -341,6 +341,7 @@ watch(imagePreviewPlaceholderSrc, () => {
         v-if="props.variant === 'dir'"
         :entry="props.entry"
         :size="24"
+        :defer-system-icon-ms="75"
         class="file-browser-grid-card__icon file-browser-grid-card__icon--folder"
       />
       <template v-else-if="props.variant === 'image'">
@@ -387,6 +388,7 @@ watch(imagePreviewPlaceholderSrc, () => {
         v-else
         :entry="props.entry"
         :size="48"
+        :defer-system-icon-ms="75"
         class="file-browser-grid-card__icon"
       />
     </div>

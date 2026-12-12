@@ -31,6 +31,33 @@ function createStorageAdapter(initialEntries: Record<string, unknown>): StorageA
 }
 
 describe('migrateUserSettingsStorage', () => {
+  it.each([undefined, null, 'true'])('hides Print by default when the old preference is %s', async (value) => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 24,
+      'navigator.showPrintInContextMenu': value,
+      'navigator.enableBoxSelection': true,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.showPrintInContextMenu')).toBe(false);
+    expect(storage.values.get('navigator.enableBoxSelection')).toBe(true);
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+  });
+
+  it.each([true, false])('preserves an explicit Print preference of %s during migration and subsequent reloads', async (value) => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 24,
+      'navigator.showPrintInContextMenu': value,
+    });
+
+    await migrateUserSettingsStorage(storage);
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.showPrintInContextMenu')).toBe(value);
+    expect(storage.save).toHaveBeenCalledOnce();
+  });
+
   it('defaults relative dates to enabled for older settings files', async () => {
     const storage = createStorageAdapter({
       [USER_SETTINGS_SCHEMA_VERSION_KEY]: 7,

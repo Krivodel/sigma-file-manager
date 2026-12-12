@@ -354,7 +354,7 @@ describe('clipboard store', () => {
     });
   });
 
-  it('clears local and system clipboard state after a successful image paste', async () => {
+  it('clears local state without erasing the system clipboard after a successful image paste', async () => {
     invokeMock.mockImplementation(async (commandName: string) => {
       if (commandName === 'paste_saved_clipboard_image') {
         return {
@@ -387,10 +387,10 @@ describe('clipboard store', () => {
       sourcePath: 'C:/Temp/clipboard-image.png',
       destinationPath: 'C:/Target',
     });
-    expect(invokeMock).toHaveBeenCalledWith('clear_system_clipboard_files');
+    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
   });
 
-  it('clears local and system clipboard state after a successful file paste', async () => {
+  it('clears local state without erasing the system clipboard after a successful file paste', async () => {
     invokeMock.mockResolvedValue(undefined);
     copyMoveStartJobMock.mockResolvedValue({
       success: true,
@@ -420,7 +420,7 @@ describe('clipboard store', () => {
       }),
     );
     expect(store.hasItems).toBe(false);
-    expect(invokeMock).toHaveBeenCalledWith('clear_system_clipboard_files');
+    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
   });
 
   it('restores file clipboard state when paste fails', async () => {
@@ -495,6 +495,7 @@ describe('clipboard store', () => {
 
     expect(consumed).toBe(true);
     expect(store.hasItems).toBe(false);
+    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
     expect(handleDirectoryContentsChangedMock).toHaveBeenCalledWith(['C:/Source']);
     expect(invalidateDirSizesMock).toHaveBeenCalledWith(['C:/Source/file.txt']);
   });
@@ -530,6 +531,31 @@ describe('clipboard store', () => {
 
     expect(consumed).toBe(true);
     expect(store.hasItems).toBe(false);
+    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
+  });
+
+  it('preserves text copied by another app while Sigma is monitoring the clipboard', async () => {
+    invokeMock.mockImplementation(async (commandName: string) => {
+      if (commandName === 'read_system_clipboard_files') {
+        return {
+          paths: [],
+          operation: 'copy',
+        };
+      }
+
+      if (commandName === 'read_system_clipboard_image_info') {
+        return null;
+      }
+
+      return undefined;
+    });
+    const store = useClipboardStore();
+    store.setClipboard('copy', [createEntry()], { syncToSystemClipboard: false });
+
+    await store.syncFromSystemClipboard();
+
+    expect(store.hasItems).toBe(false);
+    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
   });
 
   it('keeps copy clipboard when external apps leave the source paths and file list intact', async () => {

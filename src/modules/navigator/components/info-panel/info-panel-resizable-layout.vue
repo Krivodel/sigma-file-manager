@@ -20,6 +20,10 @@ withDefaults(defineProps<{
   showResetButton: true,
 });
 
+const emit = defineEmits<{
+  rename: [entry: DirEntry, newName: string];
+}>();
+
 const {
   layoutSizingKey: infoPanelLayoutSizingKey,
   previewHeightDefault,
@@ -53,8 +57,10 @@ const {
       <div class="info-panel-resizable-layout__details">
         <InfoPanelHeader
           :selected-entry="selectedEntry"
+          :is-current-dir="isCurrentDir"
           :show-reset-button="showResetButton"
           @reset-layout="resetLayout"
+          @rename="(entry, name) => emit('rename', entry, name)"
         />
         <InfoPanelProperties
           :selected-entry="selectedEntry"

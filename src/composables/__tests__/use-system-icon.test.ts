@@ -5,7 +5,7 @@
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { effectScope, ref } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 
 const {
   invokeMock,
@@ -31,7 +31,79 @@ describe('useSystemIcon', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it('does not request icons for thousands of rows scrolled past before they settle', async () => {
+    vi.useFakeTimers();
+    invokeMock.mockResolvedValue('folder-icon');
+    const { useSystemIcon } = await import('@/composables/use-system-icon');
+    const transientScopes = Array.from({ length: 2000 }, (_unused, index) => {
+      const scope = effectScope();
+      scope.run(() => useSystemIcon({
+        path: ref(`C:/Large/Folder-${index}`),
+        isDir: ref(true),
+        extension: ref(null),
+        size: ref(18),
+        deferMs: 75,
+      }));
+      return scope;
+    });
+
+    for (const scope of transientScopes) scope.stop();
+    vi.advanceTimersByTime(100);
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const visibleScopes = Array.from({ length: 24 }, (_unused, index) => {
+      const scope = effectScope();
+      scope.run(() => useSystemIcon({
+        path: ref(`C:/Large/Visible-${index}`),
+        isDir: ref(true),
+        extension: ref(null),
+        size: ref(18),
+        deferMs: 75,
+      }));
+      return scope;
+    });
+
+    vi.advanceTimersByTime(74);
+    expect(invokeMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(invokeMock).toHaveBeenCalledTimes(24);
+    for (const scope of visibleScopes) scope.stop();
+  });
+
+  it('fetches only the current row icon if a virtualized row changes path', async () => {
+    vi.useFakeTimers();
+    invokeMock.mockResolvedValue('current-icon');
+    const { useSystemIcon } = await import('@/composables/use-system-icon');
+    const path = ref('C:/Large/old');
+    const scope = effectScope();
+    const result = scope.run(() => useSystemIcon({
+      path,
+      isDir: ref(true),
+      extension: ref(null),
+      size: ref(18),
+      deferMs: 75,
+    }));
+
+    vi.advanceTimersByTime(40);
+    path.value = 'C:/Large/current';
+    await nextTick();
+    vi.advanceTimersByTime(74);
+    expect(invokeMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    await Promise.resolve();
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith('get_system_icon', {
+      path: 'C:/Large/current',
+      isDir: true,
+      extension: null,
+      size: 18,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result?.systemIconSrc.value).toBe('current-icon');
+    scope.stop();
   });
 
   it('does not reuse a cached file icon for a different file path with the same extension', async () => {

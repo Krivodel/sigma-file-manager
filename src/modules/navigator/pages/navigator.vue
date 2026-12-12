@@ -62,6 +62,7 @@ import {
 } from '@/modules/navigator/utils/linked-split-sync';
 import { getPathDisplayName } from '@/utils/normalize-path';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { findLaunchRevealPane } from '@/modules/navigator/utils/launch-reveal-pane';
 
 type FileBrowserInstance = InstanceType<typeof FileBrowser> & {
   rootElement?: HTMLElement | null;
@@ -75,8 +76,11 @@ type FileBrowserInstance = InstanceType<typeof FileBrowser> & {
   navigateToPath?: (path: string) => Promise<void>;
   openFile?: (path: string) => Promise<void>;
   refresh?: () => void | Promise<void>;
+  silentRefresh?: () => void | Promise<void>;
   requestFocusEntryAfterRefresh?: (parentDirectoryPath: string, entryPath: string) => void;
+  requestSelectEntriesAfterRefresh?: (parentDirectoryPath: string, entryPaths: string[]) => void;
   startRename?: (entry: DirEntry) => void;
+  renameEntry?: (entry: DirEntry, newName: string) => Promise<boolean>;
   selectFirstEntry?: () => Promise<void>;
   navigateUp?: () => void;
   navigateDown?: () => void;
@@ -543,7 +547,11 @@ function applyPendingLaunchReveal() {
     return;
   }
 
-  const pane = getNavigatorPaneRef();
+  const pane = findLaunchRevealPane(
+    workspacesStore.currentTabGroup,
+    paneRefsMap.value,
+    pendingLaunchReveal.parentPath,
+  );
 
   if (!pane?.requestFocusEntryAfterRefresh) {
     return;
@@ -566,6 +574,10 @@ function getActivePaneRef(): FileBrowserInstance | undefined {
   }
 
   return getNavigatorPaneRef();
+}
+
+function handleRenameFromInfoPanel(entry: DirEntry, newName: string) {
+  void getActivePaneRef()?.renameEntry?.(entry, newName);
 }
 
 function readPaneSelectedEntries(pane: FileBrowserInstance): DirEntry[] {
@@ -1083,9 +1095,21 @@ function registerShortcutHandlers() {
   shortcutsStore.registerHandler('delete', handleDeleteShortcut);
   shortcutsStore.registerHandler('deletePermanently', handleDeletePermanentlyShortcut);
   shortcutsStore.registerHandler('undoDelete', async () => {
-    const restored = await deleteJobsStore.undoLastTrash();
-    if (restored) getActivePaneRef()?.refresh();
-    return restored;
+    const restoredPaths = await deleteJobsStore.undoLastTrashWithPaths();
+    if (restoredPaths.length === 0) return false;
+
+    const pane = getActivePaneRef();
+    const currentPath = pane?.currentPath;
+    const visibleRestoredPaths = currentPath
+      ? restoredPaths.filter(path => arePathsEquivalent(getParentPath(path), currentPath))
+      : [];
+
+    if (currentPath && visibleRestoredPaths.length > 0) {
+      pane?.requestSelectEntriesAfterRefresh?.(currentPath, visibleRestoredPaths);
+    }
+
+    await pane?.silentRefresh?.();
+    return true;
   });
   shortcutsStore.registerHandler('rename', () => {
     const pane = getActivePaneRef();
@@ -1176,6 +1200,7 @@ onUnmounted(() => {
           v-if="showInfoPanel"
           :selected-entry="infoPanelEntry"
           :is-current-dir="selectedEntries.length === 0 && !!currentDirEntry"
+          @rename="handleRenameFromInfoPanel"
         />
       </div>
       <ResizablePanelGroup
@@ -1325,6 +1350,7 @@ onUnmounted(() => {
             <InfoPanel
               :selected-entry="infoPanelEntry"
               :is-current-dir="selectedEntries.length === 0 && !!currentDirEntry"
+              @rename="handleRenameFromInfoPanel"
             />
           </div>
         </ResizablePanel>

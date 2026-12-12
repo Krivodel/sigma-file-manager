@@ -1,0 +1,28 @@
+[package]
+name = "sigma-file-manager-shell-extension"
+description = "In-process Windows shell extension for Sigma File Manager"
+version = "2.2.0"
+license = "GPL-3.0-or-later"
+authors = ["Aleksey Hoffman"]
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sfm-default-file-manager-common = { path = "../default-file-manager-common" }
+windows = { version = "0.58", features = [
+    "implement",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.58"

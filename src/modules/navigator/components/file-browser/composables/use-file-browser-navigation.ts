@@ -19,7 +19,6 @@ import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
-import { useNavigatorIconsStore } from '@/stores/runtime/navigator-icons';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
 import { useStatusCenterStore } from '@/stores/runtime/status-center';
@@ -107,7 +106,6 @@ export function useFileBrowserNavigation(
   const userStatsStore = useUserStatsStore();
   const userSettingsStore = useUserSettingsStore();
   const dirSizesStore = useDirSizesStore();
-  const navigatorIconsStore = useNavigatorIconsStore();
   const linkMetadataStore = useLinkMetadataStore();
   const itemCountsStore = useItemCountsStore();
   const statusCenterStore = useStatusCenterStore();
@@ -180,7 +178,6 @@ export function useFileBrowserNavigation(
   let dirChangeUnlisten: UnlistenFn | null = null;
   let watcherRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let watcherValidationTimer: ReturnType<typeof setTimeout> | null = null;
-  let iconPrefetchTimer: ReturnType<typeof setTimeout> | null = null;
   let watcherOperation = Promise.resolve();
   let readGeneration = 0;
   let silentRefreshGeneration = 0;
@@ -395,11 +392,6 @@ export function useFileBrowserNavigation(
     cancelPendingDirectoryRecord();
     stopWatching();
 
-    if (iconPrefetchTimer) {
-      clearTimeout(iconPrefetchTimer);
-      iconPrefetchTimer = null;
-    }
-
     if (dirChangeUnlisten) {
       dirChangeUnlisten();
       dirChangeUnlisten = null;
@@ -489,20 +481,6 @@ export function useFileBrowserNavigation(
     }
   }
 
-  function scheduleDirectoryIconPrefetch(entries: DirEntry[]): void {
-    if (iconPrefetchTimer) {
-      clearTimeout(iconPrefetchTimer);
-    }
-
-    iconPrefetchTimer = setTimeout(() => {
-      iconPrefetchTimer = null;
-
-      if (!isDisposed) {
-        navigatorIconsStore.prefetchForDirectoryEntries(entries);
-      }
-    }, 0);
-  }
-
   async function silentRefresh(): Promise<void> {
     const requestGeneration = ++silentRefreshGeneration;
     const startingReadGeneration = readGeneration;
@@ -543,8 +521,6 @@ export function useFileBrowserNavigation(
       if (currentTab) {
         currentTab.dirEntries = result.entries;
       }
-
-      scheduleDirectoryIconPrefetch(result.entries);
 
       const dirPaths = result.entries
         .filter(entry => entry.is_dir)
@@ -704,7 +680,6 @@ export function useFileBrowserNavigation(
 
       isLoading.value = false;
       isRefreshing.value = false;
-      scheduleDirectoryIconPrefetch(result.entries);
 
       if (!isVirtualDirectoryPath(result.path)) {
         logDirWatcherDiag('readDir starting watcher after load', {

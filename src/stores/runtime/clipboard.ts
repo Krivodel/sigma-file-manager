@@ -197,20 +197,8 @@ export const useClipboardStore = defineStore('clipboard', () => {
     }
   }
 
-  async function clearSystemClipboardFiles(): Promise<void> {
-    await trackSystemClipboardMutation((async () => {
-      try {
-        await invoke('clear_system_clipboard_files');
-      }
-      catch (error) {
-        console.error('Failed to clear system clipboard files:', error);
-      }
-    })());
-  }
-
   function discardClipboard() {
     clearClipboard();
-    void clearSystemClipboardFiles();
   }
 
   function snapshotClipboard(): {
@@ -434,7 +422,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
     const sourcePaths = clipboardItems.value.map(item => item.path);
 
     if (isMoveOperation.value && await areClipboardSourcePathsMissing(sourcePaths)) {
-      discardClipboard();
+      clearClipboard();
       await refreshAfterExternalClipboardConsumption(sourcePaths);
       return true;
     }
@@ -453,7 +441,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
         return true;
       }
 
-      discardClipboard();
+      clearClipboard();
       return true;
     }
 
@@ -789,6 +777,5 @@ export const useClipboardStore = defineStore('clipboard', () => {
     syncToSystemClipboard,
     syncFromSystemClipboard,
     checkExternalClipboardConsumption,
-    clearSystemClipboardFiles,
   };
 });

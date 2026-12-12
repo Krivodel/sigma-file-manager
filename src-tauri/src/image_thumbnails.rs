@@ -317,6 +317,19 @@ fn image_dimensions(source_path: &Path) -> Result<(u32, u32), String> {
         .map_err(|error| format!("Failed to read image thumbnail dimensions: {error}"))
 }
 
+#[tauri::command]
+pub async fn read_image_dimensions(path: String) -> Result<Option<[u32; 2]>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ImageReader::open(Path::new(&path))
+            .ok()
+            .and_then(|reader| reader.with_guessed_format().ok())
+            .and_then(|reader| reader.into_dimensions().ok())
+            .map(|(width, height)| [width, height])
+    })
+    .await
+    .map_err(|error| format!("Failed to read image dimensions: {error}"))
+}
+
 fn decode_gif_first_frame(source_path: &Path) -> Result<image::DynamicImage, String> {
     let file = File::open(source_path)
         .map_err(|error| format!("Failed to open GIF thumbnail source: {error}"))?;

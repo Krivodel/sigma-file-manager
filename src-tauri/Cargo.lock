@@ -5391,8 +5391,20 @@ version = "2.2.0"
 dependencies = [
  "serde_json",
  "sfm-default-file-manager-common",
+ "tempfile",
+ "windows 0.58.0",
+ "windows-core 0.58.0",
  "windows-sys 0.59.0",
  "winreg 0.56.0",
+]
+
+[[package]]
+name = "sigma-file-manager-shell-extension"
+version = "2.2.0"
+dependencies = [
+ "sfm-default-file-manager-common",
+ "windows 0.58.0",
+ "windows-core 0.58.0",
 ]
 
 [[package]]

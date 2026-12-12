@@ -26,6 +26,7 @@ interface NavigatorItemIconParams {
   extension: Ref<string | null> | (() => string | null);
   size: Ref<number> | (() => number);
   enabled?: Ref<boolean> | (() => boolean);
+  deferSystemIconMs?: number;
   driveMetadata?: Ref<DriveEntryMetadata | null | undefined> | (() => DriveEntryMetadata | null | undefined);
 }
 
@@ -117,6 +118,7 @@ export function useNavigatorItemIcon(params: NavigatorItemIconParams) {
     extension,
     size,
     enabled: computed(() => useSystemIcons.value || extensionThemeFailed.value),
+    deferMs: params.deferSystemIconMs,
   });
 
   const extensionThemeIconSrc = computed(() => {

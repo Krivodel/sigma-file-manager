@@ -20,6 +20,13 @@ const enableBoxSelection = computed(
 const increaseFileViewGaps = computed(
   () => userSettingsStore.userSettings.navigator.increaseFileViewGaps,
 );
+const showPrintInContextMenu = computed(
+  () => userSettingsStore.userSettings.navigator.showPrintInContextMenu,
+);
+
+async function onShowPrintInContextMenuChange(enabled: boolean) {
+  await userSettingsStore.set('navigator.showPrintInContextMenu', enabled);
+}
 
 async function onEnableBoxSelectionChange(enabled: boolean) {
   await userSettingsStore.set('navigator.enableBoxSelection', enabled);
@@ -37,6 +44,21 @@ async function onIncreaseFileViewGapsChange(enabled: boolean) {
   >
     <template #nested>
       <div class="file-view-settings">
+        <div class="file-view-settings__row">
+          <div class="file-view-settings__copy">
+            <span class="file-view-settings__label">
+              {{ t('settings.general.fileView.showPrintInContextMenu') }}
+            </span>
+            <p class="file-view-settings__description">
+              {{ t('settings.general.fileView.showPrintInContextMenuDescription') }}
+            </p>
+          </div>
+          <Switch
+            :model-value="showPrintInContextMenu"
+            @update:model-value="onShowPrintInContextMenuChange"
+          />
+        </div>
+
         <div class="file-view-settings__row">
           <div class="file-view-settings__copy">
             <span class="file-view-settings__label">

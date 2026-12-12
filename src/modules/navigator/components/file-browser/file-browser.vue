@@ -194,6 +194,7 @@ defineExpose({
   clearSelection: fb.clearSelection,
   selectAll: fb.selectAll,
   requestFocusEntryAfterRefresh: fb.requestFocusEntryAfterRefresh,
+  requestSelectEntriesAfterRefresh: fb.requestSelectEntriesAfterRefresh,
   armFocusRevealStaleRestoreGuard: fb.armFocusRevealStaleRestoreGuard,
   selectFirstEntry: fb.selectFirstEntry,
   navigateUp: fb.navigateUp,
@@ -210,11 +211,13 @@ defineExpose({
   pasteItems: fb.pasteItems,
   deleteItems: fb.deleteItems,
   startRename: fb.startRename,
+  renameEntry: fb.renameEntry,
   quickView: fb.quickView,
   printEntry: fb.printEntry,
   openProperties: fb.openProperties,
   performSelectionAction: fb.performSelectionAction,
   refresh: fb.refresh,
+  silentRefresh: fb.silentRefresh,
 });
 </script>
 

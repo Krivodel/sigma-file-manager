@@ -20,6 +20,7 @@ import {
   getFileBrowserGridGap,
   getFileBrowserListSideGutter,
 } from './utils/file-browser-layout-gaps';
+import { useFileBrowserSmoothWheel } from './composables/use-file-browser-smooth-wheel';
 
 const props = withDefaults(defineProps<{
   layout?: 'list' | 'grid';
@@ -48,6 +49,7 @@ const contentStyle = computed(() => {
   };
 });
 const listHeaderRef = ref<InstanceType<typeof FileBrowserListHeader> | null>(null);
+const { handleWheel, handleScroll: handleSmoothWheelScroll } = useFileBrowserSmoothWheel();
 
 function handleScrollViewportRef(element: Element | ComponentPublicInstance | null) {
   ctx.setScrollViewportRef(element);
@@ -55,6 +57,7 @@ function handleScrollViewportRef(element: Element | ComponentPublicInstance | nu
 }
 
 function handleViewportScroll(event: Event) {
+  handleSmoothWheelScroll(event);
   ctx.handleVirtualScroll(event);
 
   const viewport = event.target;
@@ -92,6 +95,7 @@ function handleViewportScroll(event: Event) {
         :ref="handleScrollViewportRef"
         class="file-browser__scroll-area-viewport"
         @pointerdown="ctx.handleEntriesContainerPointerDown"
+        @wheel="handleWheel"
         @scroll.passive="handleViewportScroll"
       >
         <div

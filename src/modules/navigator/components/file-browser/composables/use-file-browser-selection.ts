@@ -22,10 +22,12 @@ import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-confl
 import normalizePath, { joinPath } from '@/utils/normalize-path';
 import { isVirtualLocationPath } from '@/utils/virtual-locations';
 import {
+  arePathsEquivalent,
   getSharedSourceDirectory,
   isDestinationInsideAnySourceDirectory,
 } from '@/utils/file-operation-paths';
 import { useFileBrowserClickSelection } from '@/modules/navigator/components/file-browser/composables/use-file-browser-click-selection';
+import type { PendingFocusRequest } from '@/modules/navigator/components/file-browser/composables/use-file-browser-focus';
 import { blurFocusedDirEntry } from '@/modules/navigator/utils/blur-focused-dir-entry';
 import { createIndexedFileName, safeFileNameFromUrl } from '@/utils/remote-file';
 import { basenameFromPath } from '@/utils/source-display-name';
@@ -83,18 +85,6 @@ export function useFileBrowserSelection(
     entry: null as DirEntry | null,
   });
 
-  type PendingFocusRequest
-    = {
-      type: 'path';
-      targetPath: string;
-      path: string;
-    }
-    | {
-      type: 'diff';
-      targetPath: string;
-      previousPaths: Set<string>;
-    };
-
   const pendingFocusRequest = ref<PendingFocusRequest | null>(null);
   const focusRevealStaleRestoreGuardUntil = ref(0);
 
@@ -113,10 +103,22 @@ export function useFileBrowserSelection(
   }
 
   function requestFocusEntryAfterRefresh(parentDirectoryPath: string, entryPath: string) {
+    armFocusRevealStaleRestoreGuard();
     pendingFocusRequest.value = {
       type: 'path',
       targetPath: normalizePath(parentDirectoryPath),
       path: normalizePath(entryPath),
+    };
+  }
+
+  function requestSelectEntriesAfterRefresh(parentDirectoryPath: string, entryPaths: string[]) {
+    if (entryPaths.length === 0) return;
+
+    armFocusRevealStaleRestoreGuard();
+    pendingFocusRequest.value = {
+      type: 'paths',
+      targetPath: normalizePath(parentDirectoryPath),
+      paths: entryPaths.map(normalizePath),
     };
   }
 
@@ -229,9 +231,8 @@ export function useFileBrowserSelection(
   }
 
   function selectEntryByPath(path: string): boolean {
-    const normalizedPath = normalizePath(path);
     const targetEntry = entriesRef.value.find(
-      entry => normalizePath(entry.path) === normalizedPath,
+      entry => arePathsEquivalent(entry.path, path),
     );
 
     if (!targetEntry) {
@@ -239,6 +240,15 @@ export function useFileBrowserSelection(
     }
 
     replaceSelection(targetEntry);
+    return true;
+  }
+
+  function selectEntriesByPaths(paths: string[]): boolean {
+    const entries = entriesRef.value.filter(entry => paths.some(path => arePathsEquivalent(entry.path, path)));
+
+    if (!paths.every(path => entries.some(entry => arePathsEquivalent(entry.path, path)))) return false;
+
+    setSelection(entries);
     return true;
   }
 
@@ -763,13 +773,14 @@ export function useFileBrowserSelection(
     };
   }
 
-  async function confirmRename(newName: string): Promise<boolean> {
-    if (!renameState.value.entry || !newName.trim()) {
+  async function confirmRename(newName: string, entryOverride?: DirEntry): Promise<boolean> {
+    const entry = entryOverride ?? renameState.value.entry;
+
+    if (!entry || !newName.trim() || !canPerformAction('rename', [entry])) {
       cancelRename();
       return false;
     }
 
-    const entry = renameState.value.entry;
     const trimmedName = newName.trim();
 
     if (trimmedName === entry.name) {
@@ -795,7 +806,7 @@ export function useFileBrowserSelection(
 
         const oldPath = entry.path;
         const parentDir = oldPath.substring(0, oldPath.lastIndexOf('/'));
-        const newPath = `${parentDir}/${trimmedName}`;
+        const newPath = buildJoinedPath(parentDir, trimmedName);
 
         workspacesStore.handlePathRenamed(oldPath, newPath);
         userStatsStore.handlePathRenamed(oldPath, newPath);
@@ -804,6 +815,7 @@ export function useFileBrowserSelection(
 
         cancelRename();
         clearSelection();
+        requestFocusEntryAfterRefresh(parentDir, newPath);
         onRefresh();
         return true;
       }
@@ -877,11 +889,7 @@ export function useFileBrowserSelection(
           dirSizesStore.invalidate([directoryPath]);
 
           if (directoryPath === currentPathRef.value) {
-            pendingFocusRequest.value = {
-              type: 'path',
-              targetPath: currentPathRef.value,
-              path: `${currentPathRef.value}/${trimmedName}`,
-            };
+            requestFocusEntryAfterRefresh(currentPathRef.value, buildJoinedPath(currentPathRef.value, trimmedName));
           }
         }
         else {
@@ -1143,6 +1151,7 @@ export function useFileBrowserSelection(
     resetMouseState,
     selectAll,
     selectEntryByPath,
+    selectEntriesByPaths,
     removeFromSelection,
     copyItems,
     cutItems,
@@ -1159,6 +1168,7 @@ export function useFileBrowserSelection(
     pendingFocusRequest,
     clearPendingFocusRequest,
     requestFocusEntryAfterRefresh,
+    requestSelectEntriesAfterRefresh,
     armFocusRevealStaleRestoreGuard,
     conflictDialogState,
     handleConflictResolution,

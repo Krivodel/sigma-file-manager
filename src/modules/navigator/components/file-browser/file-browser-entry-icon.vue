@@ -12,6 +12,7 @@ import { useNavigatorItemIcon } from '@/composables/use-navigator-item-icon';
 const props = defineProps<{
   entry: DirEntry;
   size: number;
+  deferSystemIconMs?: number;
 }>();
 
 const { iconSrc, fallbackIconComponent } = useNavigatorItemIcon({
@@ -20,6 +21,7 @@ const { iconSrc, fallbackIconComponent } = useNavigatorItemIcon({
   isDir: () => props.entry.is_dir,
   extension: () => props.entry.ext,
   size: () => props.size,
+  deferSystemIconMs: props.deferSystemIconMs,
   driveMetadata: () => props.entry.drive_metadata,
 });
 

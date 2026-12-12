@@ -347,6 +347,7 @@ export type UserSettingsNavigator = {
   increaseFileViewGaps: boolean;
   listRowHeight?: number;
   showTextFilePreviews?: boolean;
+  showPrintInContextMenu: boolean;
   folderSettings?: NavigatorFolderSettingsMap;
 };
 

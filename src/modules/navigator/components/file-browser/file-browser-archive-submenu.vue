@@ -22,9 +22,10 @@ import { useArchiveJobsStore } from '@/stores/runtime/archive-jobs';
 import { translateArchiveErrorMessage } from '@/utils/translate-archive-error-message';
 import normalizePath, { getParentPath } from '@/utils/normalize-path';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   selectedEntries: DirEntry[];
-}>();
+  showCompression?: boolean;
+}>(), { showCompression: true });
 
 const { t } = useI18n();
 
@@ -98,7 +99,7 @@ const zipArchiveEntry = computed(() => {
 const showExtractSubmenu = computed(() => zipArchiveEntry.value !== null);
 
 const showCompressSubmenu = computed(() => {
-  if (props.selectedEntries.length === 0) {
+  if (!props.showCompression || props.selectedEntries.length === 0) {
     return false;
   }
 

@@ -105,6 +105,29 @@ describe('launch-directories', () => {
     ]);
   });
 
+  it('extracts the selected path from the Windows Explorer /select switch', () => {
+    expect(getLaunchDirectoryCandidates(createLaunchContext({
+      args: [
+        'C:/Apps/Sigma File Manager.exe',
+        '/select,"C:/Users/aleks/Documents/report.pdf"',
+      ],
+    }))).toEqual([
+      'C:/Users/aleks/Documents/report.pdf',
+    ]);
+  });
+
+  it('extracts a path passed after a separate Windows Explorer /select switch', () => {
+    expect(getLaunchDirectoryCandidates(createLaunchContext({
+      args: [
+        'C:/Apps/Sigma File Manager.exe',
+        '/select,',
+        'C:/Users/aleks/Documents/report.pdf',
+      ],
+    }))).toEqual([
+      'C:/Users/aleks/Documents/report.pdf',
+    ]);
+  });
+
   it('preserves apostrophes in path names', () => {
     expect(getLaunchDirectoryCandidates(createLaunchContext({
       args: [
@@ -203,6 +226,21 @@ describe('launch-directories', () => {
         directoryPath: 'D:/Resolved/Documents',
         focusPath: null,
       });
+  });
+
+  it('opens the parent and selects a directory passed with Explorer /select', async () => {
+    const getDirEntry = vi.fn(async () => createDirEntry('D:/Projects/Example'));
+
+    await expect(resolveLaunchTargetsFromArgs(createLaunchContext({
+      args: [
+        'C:/Apps/Sigma File Manager.exe',
+        '/select,',
+        'D:/Projects/Example',
+      ],
+    }), getDirEntry)).resolves.toEqual([{
+      directoryPath: 'D:/Projects',
+      focusPath: 'D:/Projects/Example',
+    }]);
   });
 
   it('returns null when dir entry lookup fails', async () => {

@@ -249,7 +249,9 @@
         "enableBoxSelection": "הפעל בחירה עם תיבת סימון",
         "enableBoxSelectionDescription": "גרור על שטח ריק כדי לבחור מספר פריטים עם תיבת בחירה. החזק Ctrl או Shift כדי להוסיף לבחירה; Alt כדי להפוך.",
         "increaseFileViewGaps": "הגדל רווחים בתצוגת קבצים",
-        "increaseFileViewGapsDescription": "מוסיף ריווח צדדי בתצוגת רשימה ומגדיל רווחים בתצוגת רשת להקלה על הבחירה."
+        "increaseFileViewGapsDescription": "מוסיף ריווח צדדי בתצוגת רשימה ומגדיל רווחים בתצוגת רשת להקלה על הבחירה.",
+        "showPrintInContextMenu": "Show Print in the context menu",
+        "showPrintInContextMenuDescription": "Adds Print to the selected file's menu. The print shortcut works independently of this setting."
       }
     },
     "actions": {
@@ -1239,5 +1241,6 @@
     "replaceShareDialogTitle": "להחליף את השיתוף הנוכחי?",
     "replaceShareDialogDescription": "קבצים כבר משותפים ברשת. השיתוף הנוכחי ייעצר ויוחלף בחדש.",
     "replaceShareDialogConfirm": "החלף"
-  }
+  },
+  "resolution": "Resolution"
 }

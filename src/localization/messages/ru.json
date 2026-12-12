@@ -246,6 +246,8 @@
       },
       "fileView": {
         "title": "Вид файлов",
+        "showPrintInContextMenu": "Показывать «Печать» в контекстном меню",
+        "showPrintInContextMenuDescription": "Добавляет пункт «Печать» в меню выбранного файла. Горячая клавиша печати работает независимо от этой настройки.",
         "enableBoxSelection": "Включить рамочное выделение",
         "enableBoxSelectionDescription": "Перетаскивайте по пустому месту, чтобы выделить несколько элементов рамкой. Удерживайте Ctrl или Shift, чтобы добавить к выделению; Alt — чтобы инвертировать.",
         "increaseFileViewGaps": "Увеличить промежутки в виде файлов",
@@ -511,7 +513,7 @@
     "extensions": "extensions, plugins, addons, configuration, settings",
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
-    "fileView": "вид файлов, рамка, выделение, перетаскивание, список, сетка, промежутки, отступы"
+    "fileView": "вид файлов, рамка, выделение, перетаскивание, список, сетка, промежутки, отступы, контекстное меню, печать"
   },
   "drag": {
     "holdShiftToChangeMode": "Удерживайте [Shift], чтобы изменить режим",
@@ -760,6 +762,7 @@
   "item": "0 элементов | 1 элемент | {n} элементов | {n} элементов",
   "items": "Элементы",
   "size": "Размер",
+  "resolution": "Разрешение",
   "fileSize": "Размер файла",
   "getSize": "Получить размер",
   "recalculate": "Пересчитать",

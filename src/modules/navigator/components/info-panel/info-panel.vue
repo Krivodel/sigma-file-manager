@@ -21,6 +21,10 @@ const props = defineProps<{
   isCurrentDir?: boolean;
 }>();
 
+const emit = defineEmits<{
+  rename: [entry: DirEntry, newName: string];
+}>();
+
 const isCompact = useIsSmallScreen();
 const isDrawerOpen = ref(false);
 </script>
@@ -31,6 +35,7 @@ const isDrawerOpen = ref(false);
       v-if="!isCompact"
       :selected-entry="props.selectedEntry"
       :is-current-dir="props.isCurrentDir"
+      @rename="(entry, name) => emit('rename', entry, name)"
     />
     <template v-else>
       <InfoPanelPreview
@@ -39,7 +44,9 @@ const isDrawerOpen = ref(false);
       />
       <InfoPanelHeader
         :selected-entry="props.selectedEntry"
+        :is-current-dir="props.isCurrentDir"
         :show-reset-button="false"
+        @rename="(entry, name) => emit('rename', entry, name)"
       />
       <InfoPanelProperties
         :selected-entry="props.selectedEntry"
@@ -68,6 +75,7 @@ const isDrawerOpen = ref(false);
         <InfoPanelDrawerLayout
           :selected-entry="props.selectedEntry"
           :is-current-dir="props.isCurrentDir"
+          @rename="(entry, name) => emit('rename', entry, name)"
         />
       </div>
     </DrawerContent>

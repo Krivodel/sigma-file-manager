@@ -24,6 +24,13 @@ use sfm_default_file_manager_common::{
     RegistryKeySnapshot, RegistryValueSnapshot,
 };
 
+#[cfg(windows)]
+const LEGACY_ROOT_REGISTRY_KEYS: [&str; 3] = [
+    r"SOFTWARE\Classes\Folder\shell\open",
+    r"SOFTWARE\Classes\Folder\shell\explore",
+    r"SOFTWARE\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}",
+];
+
 const LEGACY_SNAPSHOT_FILE_NAME: &str = "default-file-manager-registry-backup.json";
 
 fn snapshot_file_path() -> Result<PathBuf, String> {
@@ -86,7 +93,18 @@ pub fn read_snapshot(
         Ok(Some(snapshot)) => return Ok(Some(snapshot)),
         Ok(None) => {}
         Err(current_error) => {
-            if let Some(snapshot) = read_snapshot_at_path(&legacy_snapshot_file_path(app_handle)?)?
+            if let Ok(Some(snapshot)) = read_snapshot_at_path_with_roots(
+                &current_path,
+                &LEGACY_ROOT_REGISTRY_KEYS,
+            ) {
+                return Ok(Some(snapshot));
+            }
+            let legacy_path = legacy_snapshot_file_path(app_handle)?;
+            if let Ok(Some(snapshot)) = read_snapshot_at_path(&legacy_path) {
+                return Ok(Some(snapshot));
+            }
+            if let Ok(Some(snapshot)) =
+                read_snapshot_at_path_with_roots(&legacy_path, &LEGACY_ROOT_REGISTRY_KEYS)
             {
                 return Ok(Some(snapshot));
             }
@@ -95,7 +113,41 @@ pub fn read_snapshot(
         }
     }
 
-    read_snapshot_at_path(&legacy_snapshot_file_path(app_handle)?)
+    let legacy_path = legacy_snapshot_file_path(app_handle)?;
+    match read_snapshot_at_path(&legacy_path) {
+        Ok(result) => Ok(result),
+        Err(_) => read_snapshot_at_path_with_roots(&legacy_path, &LEGACY_ROOT_REGISTRY_KEYS),
+    }
+}
+
+fn read_snapshot_at_path_with_roots(
+    path: &Path,
+    roots: &[&str],
+) -> Result<Option<DefaultFileManagerRegistrySnapshot>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+
+    let data = fs::read_to_string(path).map_err(|error| {
+        format!(
+            "Failed to read registry snapshot \"{}\": {error}",
+            path.display()
+        )
+    })?;
+    let snapshot = serde_json::from_str::<DefaultFileManagerRegistrySnapshot>(&data).map_err(
+        |error| {
+            format!(
+                "Failed to parse registry snapshot \"{}\": {error}",
+                path.display()
+            )
+        },
+    )?;
+
+    if !snapshot_is_valid(&snapshot, roots) {
+        return Ok(None);
+    }
+
+    Ok(Some(snapshot))
 }
 
 pub fn write_snapshot(snapshot: &DefaultFileManagerRegistrySnapshot) -> Result<(), String> {
@@ -341,6 +393,58 @@ pub fn write_shell_command(command_key: &str, command_value: &str) -> Result<(),
     key.set_value("DelegateExecute", &"").map_err(|error| {
         format!("Failed to write DelegateExecute for registry key \"{command_key}\": {error}")
     })?;
+
+    Ok(())
+}
+
+pub fn write_shell_extension_registration(extension_path: &str) -> Result<(), String> {
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = current_user
+        .create_subkey(sfm_default_file_manager_common::SIGMA_SHELL_EXTENSION_INPROC_SERVER_KEY)
+        .map_err(|error| {
+            format!("Failed to create shell extension registry key: {error}")
+        })?;
+    key.set_value("", &extension_path)
+        .map_err(|error| {
+            format!("Failed to write shell extension path: {error}")
+        })?;
+    key.set_value("ThreadingModel", &"Apartment")
+        .map_err(|error| format!("Failed to write shell extension threading model: {error}"))?;
+
+    let (class_key, _) = current_user
+        .create_subkey(sfm_default_file_manager_common::SIGMA_SHELL_EXTENSION_CLSID_KEY)
+        .map_err(|error| format!("Failed to create shell extension class key: {error}"))?;
+    class_key
+        .set_value("", &"Sigma File Manager shell extension")
+        .map_err(|error| format!("Failed to write shell extension class name: {error}"))?;
+    class_key
+        .set_value("ImplementsVerbs", &"opencontaining")
+        .map_err(|error| format!("Failed to write shell extension verbs: {error}"))?;
+
+    Ok(())
+}
+
+pub fn remove_legacy_shell_extension_local_server() -> Result<(), String> {
+    delete_registry_key_tree(
+        r"SOFTWARE\Classes\CLSID\{9f2c3a7b-0c2d-4b5a-9f1e-6d8c2b4a7e90}\LocalServer32",
+    )?;
+    delete_registry_key_tree(
+        r"SOFTWARE\Classes\CLSID\{9f2c3a7b-0c2d-4b5a-9f1e-6d8c2b4a7e90}",
+    )
+}
+
+pub fn remove_legacy_link_context_menu_handler() -> Result<(), String> {
+    let Some(value) = read_string_value(
+        sfm_default_file_manager_common::LINK_CONTEXT_MENU_HANDLER_KEY,
+        "",
+    )? else {
+        return Ok(());
+    };
+
+    if value.eq_ignore_ascii_case(sfm_default_file_manager_common::LEGACY_SIGMA_SHELL_EXTENSION_CLSID)
+    {
+        delete_registry_key_tree(sfm_default_file_manager_common::LINK_CONTEXT_MENU_HANDLER_KEY)?;
+    }
 
     Ok(())
 }

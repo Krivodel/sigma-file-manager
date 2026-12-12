@@ -10,6 +10,8 @@ use crate::windows_installation;
 
 const LAUNCHER_EXECUTABLE_BYTES: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/sigma-file-manager-launcher.exe"));
+const SHELL_EXTENSION_BYTES: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/sigma-file-manager-shell-extension.dll"));
 
 pub fn application_launch_target() -> Result<String, String> {
     if windows_installation::is_windows_store_installation() {
@@ -39,14 +41,19 @@ pub fn deploy(application_launch_target: &str) -> Result<(), String> {
 
     let launch_target_path =
         data_dir.join(windows_installation::DEFAULT_FILE_MANAGER_LAUNCH_TARGET_FILE_NAME);
-    windows_installation::write_file_atomically(
+    write_file_if_changed(
         &launch_target_path,
         application_launch_target.as_bytes(),
     )?;
 
     let launcher_path =
         data_dir.join(windows_installation::DEFAULT_FILE_MANAGER_LAUNCHER_FILE_NAME);
-    windows_installation::write_file_atomically(&launcher_path, LAUNCHER_EXECUTABLE_BYTES)?;
+    write_file_if_changed(&launcher_path, LAUNCHER_EXECUTABLE_BYTES)?;
+
+    let shell_extension_path = data_dir.join(
+        windows_installation::DEFAULT_FILE_MANAGER_SHELL_EXTENSION_FILE_NAME,
+    );
+    write_file_if_changed(&shell_extension_path, SHELL_EXTENSION_BYTES)?;
 
     Ok(())
 }
@@ -59,6 +66,15 @@ fn read_file_if_exists(path: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+fn write_file_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    // Explorer can keep an unchanged extension DLL mapped. Do not attempt to
+    // replace it merely because the independent launcher has been updated.
+    if read_file_if_exists(path)?.as_deref() == Some(bytes) {
+        return Ok(());
+    }
+    windows_installation::write_file_atomically(path, bytes)
+}
+
 fn deployment_is_current_in(
     data_dir: &Path,
     application_launch_target: &str,
@@ -67,10 +83,14 @@ fn deployment_is_current_in(
         data_dir.join(windows_installation::DEFAULT_FILE_MANAGER_LAUNCH_TARGET_FILE_NAME);
     let launcher_path =
         data_dir.join(windows_installation::DEFAULT_FILE_MANAGER_LAUNCHER_FILE_NAME);
+    let shell_extension_path = data_dir.join(
+        windows_installation::DEFAULT_FILE_MANAGER_SHELL_EXTENSION_FILE_NAME,
+    );
 
     Ok(read_file_if_exists(&launch_target_path)?.as_deref()
         == Some(application_launch_target.as_bytes())
-        && read_file_if_exists(&launcher_path)?.as_deref() == Some(LAUNCHER_EXECUTABLE_BYTES))
+        && read_file_if_exists(&launcher_path)?.as_deref() == Some(LAUNCHER_EXECUTABLE_BYTES)
+        && read_file_if_exists(&shell_extension_path)?.as_deref() == Some(SHELL_EXTENSION_BYTES))
 }
 
 pub fn deployment_is_current(application_launch_target: &str) -> Result<bool, String> {
@@ -101,6 +121,9 @@ fn remove_owned_deployment_files(data_dir: &Path) -> Result<(), String> {
     remove_file_if_exists(
         &data_dir.join(windows_installation::DEFAULT_FILE_MANAGER_LAUNCHER_FILE_NAME),
     )?;
+    remove_file_if_exists(&data_dir.join(
+        windows_installation::DEFAULT_FILE_MANAGER_SHELL_EXTENSION_FILE_NAME,
+    ))?;
     remove_file_if_exists(
         &data_dir.join(windows_installation::DEFAULT_FILE_MANAGER_LAUNCH_TARGET_FILE_NAME),
     )?;
@@ -142,6 +165,17 @@ pub fn remove_legacy_deployment() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deployment_does_not_replace_an_unchanged_dll_locked_by_another_process() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let dll = directory.path().join("extension.dll");
+        fs::write(&dll, b"unchanged extension").unwrap();
+        let _lock = fs::OpenOptions::new().read(true).share_mode(1).open(&dll).unwrap();
+        write_file_if_changed(&dll, b"unchanged extension").unwrap();
+        assert_eq!(fs::read(&dll).unwrap(), b"unchanged extension");
+    }
 
     #[test]
     fn deployment_cleanup_preserves_unowned_install_files() {
@@ -218,6 +252,11 @@ mod tests {
             LAUNCHER_EXECUTABLE_BYTES,
         )
         .expect("launcher");
+
+        fs::write(
+            launcher_directory.join(windows_installation::DEFAULT_FILE_MANAGER_SHELL_EXTENSION_FILE_NAME),
+            SHELL_EXTENSION_BYTES,
+        ).expect("shell extension");
 
         assert!(deployment_is_current_in(&launcher_directory, launch_target).unwrap());
 

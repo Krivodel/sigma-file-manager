@@ -4,10 +4,10 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Component } from 'vue';
-import { Minimize2Icon } from '@lucide/vue';
+import { Minimize2Icon, PencilIcon } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNavigatorItemIcon } from '@/composables/use-navigator-item-icon';
@@ -19,16 +19,59 @@ import { useInfoPanelLayout } from './composables/use-info-panel-layout';
 const props = withDefaults(defineProps<{
   selectedEntry: DirEntry | null;
   showResetButton?: boolean;
+  isCurrentDir?: boolean;
 }>(), {
   showResetButton: true,
+  isCurrentDir: false,
 });
 
 const emit = defineEmits<{
   'reset-layout': [];
+  'rename': [entry: DirEntry, newName: string];
 }>();
 
 const { t } = useI18n();
 const { hasCustomPanelSizes } = useInfoPanelLayout();
+const editing = ref(false);
+const editedName = ref('');
+const nameInput = ref<HTMLInputElement | null>(null);
+
+watch(() => props.selectedEntry?.path, () => {
+  editing.value = false;
+});
+
+async function startEditing() {
+  if (!props.selectedEntry || props.isCurrentDir) return;
+
+  editedName.value = props.selectedEntry.name;
+  editing.value = true;
+  await nextTick();
+  const input = nameInput.value;
+  input?.focus();
+
+  if (input) {
+    const dot = props.selectedEntry.is_file ? editedName.value.lastIndexOf('.') : -1;
+    input.setSelectionRange(0, dot > 0 ? dot : editedName.value.length);
+  }
+}
+
+function cancelEditing() {
+  editing.value = false;
+}
+
+function finishEditing() {
+  if (!editing.value) return;
+
+  editing.value = false;
+  const entry = props.selectedEntry;
+  const name = editedName.value.trim();
+
+  if (!entry || !name || name === entry.name || /[<>:"/\\|?*\x00-\x1f]/.test(name) || name === '.' || name === '..') {
+    return;
+  }
+
+  emit('rename', entry, name);
+}
 
 const { iconSrc, fallbackIconComponent } = useNavigatorItemIcon({
   path: () => props.selectedEntry?.path ?? '',
@@ -75,7 +118,33 @@ const rootProps = computed<Record<string, unknown>>(() => {
       class="info-panel-header__icon"
       :class="{ 'info-panel-header__icon--folder': selectedEntry?.is_dir }"
     />
-    <span class="info-panel-header__name">
+    <input
+      v-if="editing"
+      ref="nameInput"
+      v-model="editedName"
+      class="info-panel-header__name-input"
+      :aria-label="t('dialogs.renameDirItemDialog.newName')"
+      @keydown.enter.prevent="finishEditing"
+      @keydown.esc.stop.prevent="cancelEditing"
+      @blur="finishEditing"
+    >
+    <button
+      v-else-if="selectedEntry && !isCurrentDir"
+      type="button"
+      class="info-panel-header__name info-panel-header__name-button"
+      :aria-label="t('dialogs.renameDirItemDialog.renameItem')"
+      @click="startEditing"
+    >
+      <span class="info-panel-header__name-text">{{ selectedEntry.name }}</span>
+      <PencilIcon
+        :size="13"
+        class="info-panel-header__rename-icon"
+      />
+    </button>
+    <span
+      v-else
+      class="info-panel-header__name"
+    >
       {{ selectedEntry?.name || t('noData') }}
     </span>
     <div
@@ -139,6 +208,47 @@ const rootProps = computed<Record<string, unknown>>(() => {
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.info-panel-header__name-button {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: text;
+  gap: 6px;
+  text-align: left;
+}
+
+.info-panel-header__name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-panel-header__rename-icon {
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.info-panel-header__name-button:hover .info-panel-header__rename-icon,
+.info-panel-header__name-button:focus-visible .info-panel-header__rename-icon {
+  opacity: 1;
+}
+
+.info-panel-header__name-input {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  padding: 3px 5px;
+  border: 1px solid hsl(var(--primary));
+  border-radius: var(--radius-xs);
+  outline: none;
+  background: hsl(var(--background));
+  color: inherit;
+  font: inherit;
 }
 
 .info-panel-header__reset-btn {

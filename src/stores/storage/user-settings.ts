@@ -146,6 +146,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       increaseFileViewGaps: false,
       listRowHeight: 42,
       showTextFilePreviews: false,
+      showPrintInContextMenu: false,
       folderSettings: {},
     },
     globalSearch: {

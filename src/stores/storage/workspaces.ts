@@ -477,7 +477,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     const newTabGroup = await addNewTabGroup(path);
 
     if (options?.activate !== false) {
-      openTabGroup(newTabGroup);
+      await openTabGroup(newTabGroup);
     }
   }
 

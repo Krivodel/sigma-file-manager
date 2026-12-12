@@ -33,6 +33,10 @@ pub const LEGACY_DEFAULT_FILE_MANAGER_DATA_DIR_NAME: &str = "Sigma File Manager"
 pub const DEFAULT_FILE_MANAGER_LAUNCHER_FILE_NAME: &str = "sigma-file-manager-launcher.exe";
 
 #[cfg(windows)]
+pub const DEFAULT_FILE_MANAGER_SHELL_EXTENSION_FILE_NAME: &str =
+    env!("SFM_SHELL_EXTENSION_DLL_NAME");
+
+#[cfg(windows)]
 pub const APP_EXECUTION_ALIAS_FILE_NAME: &str = "sigma-file-manager.exe";
 
 #[cfg(windows)]
@@ -134,6 +138,13 @@ pub fn legacy_default_file_manager_data_dir() -> Option<PathBuf> {
 pub fn deployed_launcher_path() -> Option<PathBuf> {
     default_file_manager_data_dir()
         .map(|data_dir| data_dir.join(DEFAULT_FILE_MANAGER_LAUNCHER_FILE_NAME))
+}
+
+#[cfg(windows)]
+pub fn deployed_shell_extension_path() -> Option<PathBuf> {
+    default_file_manager_data_dir().map(|data_dir| {
+        data_dir.join(DEFAULT_FILE_MANAGER_SHELL_EXTENSION_FILE_NAME)
+    })
 }
 
 #[cfg(windows)]

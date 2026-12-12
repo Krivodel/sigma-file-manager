@@ -16,7 +16,6 @@ import {
   ClipboardPasteIcon,
   Trash2Icon,
   ShredderIcon,
-  EyeIcon,
   PrinterIcon,
   Share2Icon,
   SquarePlusIcon,
@@ -28,6 +27,7 @@ import { useClipboardStore } from '@/stores/runtime/clipboard';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
+import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { DirEntry } from '@/types/dir-entry';
 import type { ContextMenuAction } from './types';
 import { useContextMenuItems } from './composables/use-context-menu-items';
@@ -41,9 +41,8 @@ import {
 } from 'vue';
 import FileBrowserNewSubmenu from './file-browser-new-submenu.vue';
 import FileBrowserOpenWithSubmenu from './file-browser-open-with-submenu.vue';
-import FileBrowserMoreOptionsSubmenu from './file-browser-more-options-submenu.vue';
+import FileBrowserShellMenu from './file-browser-shell-menu.vue';
 import FileBrowserArchiveSubmenu from './file-browser-archive-submenu.vue';
-import FileBrowserTerminalSubmenu from './file-browser-terminal-submenu.vue';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,9 +63,11 @@ const props = withDefaults(defineProps<{
   menuSeparatorComponent: object;
   disableDestructiveActions?: boolean;
   isCurrentDirectoryContext?: boolean;
+  menuKind?: 'context' | 'dropdown';
 }>(), {
   disableDestructiveActions: false,
   isCurrentDirectoryContext: false,
+  menuKind: 'context',
 });
 
 const emit = defineEmits<{
@@ -97,6 +98,7 @@ const clipboardStore = useClipboardStore();
 const platformStore = usePlatformStore();
 const userStatsStore = useUserStatsStore();
 const shortcutsStore = useShortcutsStore();
+const userSettingsStore = useUserSettingsStore();
 const selectedEntriesRef = toRef(props, 'selectedEntries');
 const { inlineEndSide } = useTextDirection();
 
@@ -156,6 +158,7 @@ const canPasteToSelectedDirectory = computed(() => {
 });
 
 const isShiftHeld = ref(false);
+const hasNativePrint = ref(false);
 
 const trashTooltipKey = computed(() => props.isCurrentDirectoryContext
   ? 'shortcuts.moveCurrentDirectoryToTrash'
@@ -351,34 +354,21 @@ function handleCreateLink(linkKind: LinkCreationKind) {
     :selected-entries="selectedEntries"
     @open-custom-dialog="handleOpenCustomDialog"
   />
-  <FileBrowserMoreOptionsSubmenu
-    v-if="!hasVirtualLocationSelection"
+  <FileBrowserShellMenu
+    v-if="!hasVirtualLocationSelection && platformStore.isWindows"
     :selected-entries="selectedEntries"
-  />
-  <FileBrowserTerminalSubmenu
-    v-if="!hasVirtualLocationSelection"
-    :selected-entries="selectedEntries"
-    :is-shift-held="isShiftHeld"
+    :menu-kind="menuKind"
+    :show-print="userSettingsStore.userSettings.navigator.showPrintInContextMenu"
+    @native-print-available="hasNativePrint = $event"
   />
   <FileBrowserArchiveSubmenu
     v-if="!hasVirtualLocationSelection"
     :selected-entries="selectedEntries"
+    :show-compression="false"
   />
   <component
     :is="menuItemComponent"
-    v-if="isActionVisible('quick-view')"
-    class="file-browser-actions-menu__item-with-shortcut"
-    @select="emitAction('quick-view')"
-  >
-    <EyeIcon :size="16" />
-    <span>{{ t('fileBrowser.actions.quickView') }}</span>
-    <ContextMenuShortcut v-if="shortcutsStore.getShortcutLabel('quickView')">
-      {{ shortcutsStore.getShortcutLabel('quickView') }}
-    </ContextMenuShortcut>
-  </component>
-  <component
-    :is="menuItemComponent"
-    v-if="isActionVisible('print')"
+    v-if="userSettingsStore.userSettings.navigator.showPrintInContextMenu && !hasNativePrint && isActionVisible('print')"
     class="file-browser-actions-menu__item-with-shortcut"
     @select="emitAction('print')"
   >

@@ -60,12 +60,36 @@ function normalizeLaunchPathCandidate(path: string): string {
   return normalizedPath;
 }
 
+function getExplorerSelectionPath(arg: string): string | null {
+  const match = arg.trim().match(/^\/select(?:,|:)(.*)$/i);
+
+  return match ? match[1].trim() : null;
+}
+
+function isExplorerSwitch(arg: string): boolean {
+  return /^\/(?:e|n|separate|idlist|factory|embedding)$/i.test(arg.trim());
+}
+
 export function getLaunchDirectoryCandidates(context: LaunchContext): string[] {
   const candidates: string[] = [];
   const seenPaths = new Set<string>();
 
-  for (const arg of context.args.slice(1)) {
-    const candidatePath = normalizeLaunchPathCandidate(arg);
+  const launchArgs = context.args.slice(1);
+
+  for (let index = 0; index < launchArgs.length; index += 1) {
+    const arg = launchArgs[index];
+    let rawCandidatePath = getExplorerSelectionPath(arg);
+
+    if (rawCandidatePath !== null && !rawCandidatePath) {
+      rawCandidatePath = launchArgs[index + 1]?.trim() ?? '';
+      index += 1;
+    }
+
+    if (rawCandidatePath === null && isExplorerSwitch(arg)) {
+      continue;
+    }
+
+    const candidatePath = normalizeLaunchPathCandidate(rawCandidatePath ?? arg);
 
     if (!candidatePath || candidatePath.startsWith('-')) {
       continue;
@@ -91,6 +115,7 @@ export function getLaunchDirectoryCandidates(context: LaunchContext): string[] {
 export async function resolvePathLaunchTarget(
   rawPath: string,
   getDirEntry: (path: string) => Promise<DirEntry | null>,
+  selectDirectory = false,
 ): Promise<LaunchTarget | null> {
   const dirEntry = await getDirEntry(rawPath);
 
@@ -102,8 +127,8 @@ export async function resolvePathLaunchTarget(
 
   if (dirEntry.is_dir) {
     return {
-      directoryPath: resolvedPath,
-      focusPath: null,
+      directoryPath: selectDirectory ? getParentDirectory(resolvedPath) : resolvedPath,
+      focusPath: selectDirectory ? resolvedPath : null,
     };
   }
 
@@ -123,9 +148,24 @@ export async function resolveLaunchTargetsFromArgs(
 ): Promise<LaunchTarget[]> {
   const launchTargets: LaunchTarget[] = [];
   const candidatePaths = getLaunchDirectoryCandidates(context);
+  const selectedPaths = new Set<string>();
+  const launchArgs = context.args.slice(1);
+
+  for (let index = 0; index < launchArgs.length; index += 1) {
+    const selectedPath = getExplorerSelectionPath(launchArgs[index]);
+
+    if (selectedPath === null) continue;
+
+    const path = selectedPath || launchArgs[++index] || '';
+    selectedPaths.add(getPathDedupeKey(normalizeLaunchPathCandidate(path)));
+  }
 
   for (const candidatePath of candidatePaths) {
-    const launchTarget = await resolvePathLaunchTarget(candidatePath, getDirEntry);
+    const launchTarget = await resolvePathLaunchTarget(
+      candidatePath,
+      getDirEntry,
+      selectedPaths.has(getPathDedupeKey(candidatePath)),
+    );
 
     if (launchTarget) {
       launchTargets.push(launchTarget);
