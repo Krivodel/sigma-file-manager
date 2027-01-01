@@ -4,10 +4,10 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { GlobeIcon, LoaderCircleIcon, PlusIcon, Trash2Icon } from '@lucide/vue';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { useExternalDrag } from '@/composables/use-external-drag';
 import {
   Drawer,
   DrawerContent,
@@ -131,47 +131,23 @@ function getFlatIndex(item: MediaItem): number {
   return customItems.value.length + item.index;
 }
 
-let unlistenDrop: (() => void) | null = null;
+const mediaExts = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv']);
 
-onMounted(() => {
-  const imageExts = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp']);
-  const videoExts = new Set(['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv']);
+useExternalDrag((event) => {
+  if (!props.open) return;
 
-  getCurrentWebview()
-    .onDragDropEvent(async (event) => {
-      if (!props.open) {
-        return;
-      }
+  isDraggingOver.value = event.type === 'enter' || event.type === 'over';
+  if (event.type !== 'drop') return;
 
-      if (event.payload.type === 'enter' || event.payload.type === 'over') {
-        isDraggingOver.value = true;
-      }
-      else if (event.payload.type === 'leave') {
-        isDraggingOver.value = false;
-      }
-      else if (event.payload.type === 'drop') {
-        isDraggingOver.value = false;
+  const filtered = event.paths.filter(path => mediaExts.has(path.split('.').pop()?.toLowerCase() ?? ''));
+  if (!filtered.length) return;
 
-        const paths = (event.payload.paths as string[]) ?? [];
-        const filtered = paths.filter((path) => {
-          const ext = path.split('.').pop()?.toLowerCase() ?? '';
-          return imageExts.has(ext) || videoExts.has(ext);
-        });
-
-        if (filtered.length > 0) {
-          await addFilesFromPaths(filtered);
-        }
-      }
-    })
-    .then((unlisten) => {
-      unlistenDrop = unlisten;
-    });
-});
-
-onUnmounted(() => {
-  if (unlistenDrop) {
-    unlistenDrop();
-  }
+  return {
+    transfer: async () => {
+      await addFilesFromPaths(filtered);
+      return true;
+    },
+  };
 });
 </script>
 

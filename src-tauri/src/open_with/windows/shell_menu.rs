@@ -12,23 +12,24 @@ use crate::open_with::windows::icon_utils::hbitmap_to_base64_png;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use windows::core::PCWSTR;
 use windows::core::PSTR;
-use windows::Win32::Foundation::{HWND, TRUE};
+use windows::core::{Interface, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, TRUE, WPARAM};
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, CreateBindCtx, IBindCtx,
     COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_SFObject, BHID_SFUIObject, FOLDERID_Profile, IContextMenu, ILCreateFromPathW,
-    IShellFolder, IShellItem, SHBindToParent, SHCreateItemFromParsingName, SHGetIDListFromObject,
-    SHGetKnownFolderIDList, SHGetKnownFolderItem, SHParseDisplayName, ShellExecuteExW, CMF_EXPLORE,
-    CMF_NORMAL, CMINVOKECOMMANDINFOEX, KF_FLAG_DEFAULT, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
+    BHID_SFObject, BHID_SFUIObject, FOLDERID_Profile, IContextMenu, IContextMenu2, IContextMenu3,
+    ILCreateFromPathW, IShellFolder, IShellItem, SHBindToParent, SHCreateItemFromParsingName,
+    SHGetIDListFromObject, SHGetKnownFolderIDList, SHGetKnownFolderItem, SHParseDisplayName,
+    ShellExecuteExW, CMF_EXPLORE, CMF_NORMAL, CMINVOKECOMMANDINFOEX, KF_FLAG_DEFAULT,
+    SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MIIM_BITMAP,
-    MIIM_ID, MIIM_STRING, MIIM_SUBMENU, SW_SHOWNORMAL,
+    MIIM_ID, MIIM_STRING, MIIM_SUBMENU, SW_SHOWNORMAL, WM_INITMENUPOPUP,
 };
 
 const EXCLUDED_VERBS: &[&str] = &[
@@ -454,6 +455,15 @@ unsafe fn extract_menu_items(
         }
 
         if !mii.hSubMenu.is_invalid() {
+            // Shell handlers populate lazy submenus (notably Open With) only
+            // when their owner forwards the popup initialization message.
+            let wparam = WPARAM(mii.hSubMenu.0 as usize);
+            let lparam = LPARAM(menu_index as isize);
+            if let Ok(menu3) = context_menu.cast::<IContextMenu3>() {
+                let _ = menu3.HandleMenuMsg2(WM_INITMENUPOPUP, wparam, lparam, None);
+            } else if let Ok(menu2) = context_menu.cast::<IContextMenu2>() {
+                let _ = menu2.HandleMenuMsg(WM_INITMENUPOPUP, wparam, lparam);
+            }
             let children = extract_menu_items(context_menu, mii.hSubMenu);
             if !children.is_empty() {
                 let icon = if !mii.hbmpItem.is_invalid() {
@@ -474,6 +484,10 @@ unsafe fn extract_menu_items(
         }
 
         let menu_id = mii.wID;
+
+        if menu_id == 0 || menu_id > 0x7FFF {
+            continue;
+        }
 
         let mut verb_buffer: [u8; 256] = [0; 256];
         let verb = if context_menu
@@ -530,12 +544,12 @@ unsafe fn extract_menu_items(
     items
 }
 
-pub fn get_shell_context_menu_impl(file_path: &str) -> GetShellContextMenuResult {
+pub fn get_shell_context_menu_impl(file_paths: &[String]) -> GetShellContextMenuResult {
     unsafe {
         let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let needs_uninit = coinit_result.is_ok();
 
-        let result = get_context_menu_items(file_path);
+        let result = get_context_menu_items(file_paths);
 
         if needs_uninit {
             CoUninitialize();
@@ -545,17 +559,198 @@ pub fn get_shell_context_menu_impl(file_path: &str) -> GetShellContextMenuResult
     }
 }
 
-unsafe fn get_context_menu_items(file_path: &str) -> GetShellContextMenuResult {
-    let path = Path::new(file_path);
-    if !path.exists() {
-        return GetShellContextMenuResult {
-            success: false,
-            items: vec![],
-            error: Some(format!("Path not found: {}", file_path)),
-        };
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    #[test]
+    fn empty_or_missing_selection_cannot_invoke_a_shell_command() {
+        assert!(!get_shell_context_menu_impl(&[]).success);
+        assert!(!invoke_shell_command(&[], 1, None, None).success);
+        let temp = tempfile::tempdir().unwrap();
+        let paths = vec![
+            temp.path()
+                .join("missing.txt")
+                .to_string_lossy()
+                .into_owned(),
+            temp.path()
+                .join("also-missing.txt")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        assert!(!get_shell_context_menu_impl(&paths).success);
+        assert!(!invoke_shell_command(&paths, 1, Some("CompressToZip"), None).success);
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     }
 
-    let shell_context_menu = match create_shell_context_menu(file_path) {
+    #[test]
+    #[ignore = "requires the registered 7-Zip Shell extension and runs its archive command on temporary files"]
+    fn seven_zip_receives_the_complete_selection_and_creates_one_archive() {
+        assert_seven_zip_selection(false, None);
+    }
+
+    #[test]
+    #[ignore = "requires the registered 7-Zip Shell extension and runs its archive command on temporary files"]
+    fn seven_zip_archives_a_selection_from_different_folders() {
+        assert_seven_zip_selection(true, None);
+    }
+
+    #[test]
+    #[ignore = "requires 7-Zip and SFM_TEST_OTHER_VOLUME on a different drive"]
+    fn seven_zip_archives_a_selection_from_different_drives() {
+        let other = std::env::var_os("SFM_TEST_OTHER_VOLUME").expect("Set SFM_TEST_OTHER_VOLUME");
+        assert_seven_zip_selection(true, Some(Path::new(&other)));
+    }
+
+    fn assert_seven_zip_selection(multiple_parents: bool, other_root: Option<&Path>) {
+        fn zip_command(
+            items: &[ShellContextMenuItem],
+            prefix: &[String],
+        ) -> Option<(ShellContextMenuItem, Vec<String>)> {
+            for item in items {
+                let mut path = prefix.to_vec();
+                path.push(item.name.clone());
+                if item
+                    .verb
+                    .as_ref()
+                    .is_some_and(|verb| verb.to_ascii_lowercase().ends_with("compresstozip"))
+                {
+                    return Some((item.clone(), path));
+                }
+                if let Some(children) = &item.children {
+                    if let Some(found) = zip_command(children, &path) {
+                        return Some(found);
+                    }
+                }
+            }
+            None
+        }
+
+        let temp = tempfile::Builder::new()
+            .prefix("Sigma archive selection ")
+            .tempdir()
+            .unwrap();
+        let other = other_root.map(|root| tempfile::tempdir_in(root).unwrap());
+        let first = temp.path().join("первый файл.txt");
+        let second_parent = if let Some(other) = &other {
+            assert_ne!(
+                other.path().components().next(),
+                temp.path().components().next()
+            );
+            other.path().to_path_buf()
+        } else if multiple_parents {
+            temp.path().join("Другая папка")
+        } else {
+            temp.path().to_path_buf()
+        };
+        std::fs::create_dir_all(&second_parent).unwrap();
+        let second = second_parent.join("второй.md");
+        let folder = temp.path().join("Папка");
+        std::fs::write(&first, b"first payload").unwrap();
+        std::fs::write(&second, b"second payload").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("внутри.txt"), b"nested payload").unwrap();
+        let paths: Vec<String> = [&first, &second, &folder]
+            .iter()
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        let menu = get_shell_context_menu_impl(&paths);
+        assert!(menu.success, "{:?}", menu.error);
+        let (command, command_path) = zip_command(&menu.items, &[])
+            .unwrap_or_else(|| panic!("7-Zip ZIP command is missing: {:?}", menu.items));
+        let result = invoke_shell_command(
+            &paths,
+            command.id,
+            command.verb.as_deref(),
+            Some(&command_path),
+        );
+        assert!(result.success, "{:?}", result.error);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let archives: Vec<_> = std::fs::read_dir(temp.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "zip"))
+                .collect();
+            assert!(
+                archives.len() <= 1,
+                "A separate archive was created for each item"
+            );
+            if let Some(archive) = archives.first() {
+                if let Ok(file) = std::fs::File::open(archive) {
+                    if let Ok(mut zip) = zip::ZipArchive::new(file) {
+                        let mut contents = std::collections::BTreeSet::new();
+                        for index in 0..zip.len() {
+                            use std::io::Read;
+                            let mut entry = zip.by_index(index).unwrap();
+                            if entry.is_dir() {
+                                continue;
+                            }
+                            let mut text = String::new();
+                            entry.read_to_string(&mut text).unwrap();
+                            contents.insert(text);
+                        }
+                        assert_eq!(
+                            contents,
+                            std::collections::BTreeSet::from([
+                                "first payload".to_string(),
+                                "second payload".to_string(),
+                                "nested payload".to_string(),
+                            ])
+                        );
+                        assert!(first.exists() && second.exists() && folder.exists());
+                        eprintln!(
+                            "One ZIP archive contains both selected files and the selected folder"
+                        );
+                        return;
+                    }
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "7-Zip did not create a readable archive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "reads the programs registered on the current Windows installation"]
+    async fn registered_open_with_menu_contains_apps() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("open-with-probe.txt");
+        std::fs::write(&file, b"probe").unwrap();
+        let path = file.to_string_lossy();
+        let programs = crate::open_with::commands::get_associated_programs(path.to_string()).await.unwrap();
+        let total = programs.recommended_programs.len()
+            + programs.other_programs.len()
+            + usize::from(programs.default_program.is_some());
+        assert!(
+            programs.success && total > 0,
+            "No registered text applications: {:?}",
+            programs.error
+        );
+        let menu = crate::open_with::commands::get_shell_context_menu(vec![path.into_owned()]).await.unwrap();
+        assert!(menu.success, "{:?}", menu.error);
+        let open_with = menu.items.iter().find(|item| {
+            let name = item.name.to_lowercase();
+            name.contains("open with") || name.contains("открыть с помощью")
+        });
+        let child_count = open_with
+            .and_then(|item| item.children.as_ref())
+            .map(Vec::len)
+            .unwrap_or(0);
+        eprintln!("Registered applications: {total}; native Open With children: {child_count}");
+        assert!(
+            child_count > 0,
+            "Native Open With submenu did not initialize"
+        );
+    }
+}
+
+unsafe fn get_context_menu_items(file_paths: &[String]) -> GetShellContextMenuResult {
+    let shell_context_menu = match create_shell_context_menu_for_selection(file_paths) {
         Ok(shell_context_menu) => shell_context_menu,
         Err(error) => {
             return GetShellContextMenuResult {
@@ -644,6 +839,31 @@ unsafe fn create_shell_context_menu_from_prepared_path(
 unsafe fn create_shell_context_menu(file_path: &str) -> Result<ShellContextMenu, String> {
     let absolute_pidl = create_absolute_pidl(file_path)?;
     create_shell_context_menu_from_pidl(absolute_pidl)
+}
+
+// Both enumeration and invocation must bind the same complete selection.
+// Calling a single-item handler in a loop changes the extension's semantics.
+unsafe fn create_shell_context_menu_for_selection(
+    file_paths: &[String],
+) -> Result<ShellContextMenu, String> {
+    match file_paths {
+        [] => Err("No paths provided".to_string()),
+        [path] => {
+            if !Path::new(&path_for_selection(path)).exists() {
+                return Err(format!("Path not found: {}", path));
+            }
+            create_shell_context_menu(path)
+        }
+        _ if common_parent_directory_for_selections(file_paths).is_ok() => {
+            create_shell_context_menu_for_paths(file_paths)
+        }
+        _ => super::selection_context_menu::create_context_menu(file_paths).map(|menu| {
+            ShellContextMenu {
+                menu,
+                owned_pidls: Vec::new(),
+            }
+        }),
+    }
 }
 
 unsafe fn create_shell_folder_for_directory(
@@ -928,24 +1148,17 @@ unsafe fn invoke_context_menu_command_by_verb(
 }
 
 pub fn invoke_shell_command(
-    file_path: &str,
+    file_paths: &[String],
     command_id: u32,
     command_verb: Option<&str>,
     command_path: Option<&[String]>,
 ) -> OpenWithResult {
-    let path = Path::new(file_path);
-    if !path.exists() {
-        return OpenWithResult {
-            success: false,
-            error: Some(format!("Path not found: {}", file_path)),
-        };
-    }
-
     unsafe {
         let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let needs_uninit = coinit_result.is_ok();
 
-        let result = match create_shell_context_menu(file_path) {
+        // Keep early error returns inside the closure so COM is always balanced.
+        let result = (|| match create_shell_context_menu_for_selection(file_paths) {
             Ok(shell_context_menu) => {
                 use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu};
 
@@ -981,9 +1194,6 @@ pub fn invoke_shell_command(
                         None => {
                             let _ = DestroyMenu(hmenu);
                             drop(shell_context_menu);
-                            if needs_uninit {
-                                CoUninitialize();
-                            }
                             return OpenWithResult {
                                 success: false,
                                 error: Some(
@@ -1017,8 +1227,8 @@ pub fn invoke_shell_command(
                     },
                     Err(invoke_err) => {
                         if let Some(verb) = command_verb {
-                            if command_id == 0 && verb == PROPERTIES_VERB {
-                                return open_single_item_properties(file_path);
+                            if command_id == 0 && verb == PROPERTIES_VERB && file_paths.len() == 1 {
+                                return open_single_item_properties(&file_paths[0]);
                             }
 
                             match invoke_context_menu_command_by_verb(menu, verb) {
@@ -1027,7 +1237,16 @@ pub fn invoke_shell_command(
                                     error: None,
                                 },
                                 Err(verb_invoke_err) => {
-                                    let fallback_result = invoke_shell_verb(file_path, verb);
+                                    // ShellExecute is a single-item fallback. Never split a
+                                    // failed group command into independent invocations.
+                                    let fallback_result = if let [file_path] = file_paths {
+                                        invoke_shell_verb(file_path, verb)
+                                    } else {
+                                        OpenWithResult {
+                                            success: false,
+                                            error: Some("Single-item fallback is unavailable for a selection".into()),
+                                        }
+                                    };
                                     if fallback_result.success {
                                         fallback_result
                                     } else {
@@ -1058,7 +1277,7 @@ pub fn invoke_shell_command(
                 success: false,
                 error: Some(error),
             },
-        };
+        })();
 
         if needs_uninit {
             CoUninitialize();

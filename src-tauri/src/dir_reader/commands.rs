@@ -61,8 +61,8 @@ pub async fn get_dir_item_counts_batch(
 }
 
 #[tauri::command]
-pub fn resolve_windows_directory_shortcut(path: String) -> Result<Option<String>, String> {
-    read::resolve_windows_directory_shortcut(path)
+pub async fn resolve_windows_directory_shortcut(path: String) -> Result<Option<String>, String> {
+    crate::blocking_command::run(move || read::resolve_windows_directory_shortcut(path)).await?
 }
 
 #[tauri::command]
@@ -73,32 +73,35 @@ pub async fn get_system_drives() -> Result<Vec<DriveInfo>, String> {
 }
 
 #[tauri::command]
-pub fn get_mountable_devices() -> Result<Vec<MountableDevice>, String> {
-    mountable::get_mountable_devices()
+pub async fn get_mountable_devices() -> Result<Vec<MountableDevice>, String> {
+    crate::blocking_command::run(mountable::get_mountable_devices).await?
 }
 
 #[tauri::command]
-pub fn mount_drive(device_path: String) -> Result<String, String> {
-    mount::mount_drive(device_path)
+pub async fn mount_drive(device_path: String) -> Result<String, String> {
+    crate::blocking_command::run(move || mount::mount_drive(device_path)).await?
 }
 
 #[tauri::command]
-pub fn unmount_drive(device_path: String, mount_point: String) -> Result<(), String> {
-    mount::unmount_drive(device_path, mount_point)
+pub async fn unmount_drive(device_path: String, mount_point: String) -> Result<(), String> {
+    crate::blocking_command::run(move || mount::unmount_drive(device_path, mount_point)).await?
 }
 
 #[tauri::command]
-pub fn disconnect_drive(
+pub async fn disconnect_drive(
     device_path: String,
     mount_point: String,
     drive_type: String,
 ) -> Result<(), String> {
-    mount::disconnect_drive(device_path, mount_point, drive_type)
+    crate::blocking_command::run(move || {
+        mount::disconnect_drive(device_path, mount_point, drive_type)
+    })
+    .await?
 }
 
 #[tauri::command]
-pub fn mount_network_share(params: NetworkShareParams) -> Result<String, String> {
-    network_shares::mount_network_share(params)
+pub async fn mount_network_share(params: NetworkShareParams) -> Result<String, String> {
+    crate::blocking_command::run(move || network_shares::mount_network_share(params)).await?
 }
 
 #[tauri::command]
@@ -107,13 +110,13 @@ pub fn get_parent_dir(path: String) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn path_exists(path: String) -> bool {
-    path_helpers::path_exists(path)
+pub async fn path_exists(path: String) -> Result<bool, String> {
+    crate::blocking_command::run(move || path_helpers::path_exists(path)).await
 }
 
 #[tauri::command]
-pub fn path_is_regular_file(path: String) -> bool {
-    path_helpers::path_is_regular_file(path)
+pub async fn path_is_regular_file(path: String) -> Result<bool, String> {
+    crate::blocking_command::run(move || path_helpers::path_is_regular_file(path)).await
 }
 
 #[tauri::command]
@@ -122,24 +125,30 @@ pub async fn path_exists_with_timeout(path: String, timeout_ms: Option<u64>) -> 
 }
 
 #[tauri::command]
-pub fn paths_are_directories(paths: Vec<String>) -> Vec<bool> {
-    paths
-        .into_iter()
-        .map(|path| {
-            std::path::Path::new(&path)
-                .symlink_metadata()
-                .map(|meta| meta.is_dir())
-                .unwrap_or(false)
-        })
-        .collect()
+pub async fn paths_are_directories(paths: Vec<String>) -> Result<Vec<bool>, String> {
+    crate::blocking_command::run(move || {
+        paths
+            .into_iter()
+            .map(|path| {
+                std::path::Path::new(&path)
+                    .symlink_metadata()
+                    .map(|meta| meta.is_dir())
+                    .unwrap_or(false)
+            })
+            .collect()
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn path_volume_is_case_sensitive(path: String) -> Result<bool, String> {
-    super::path_volume::resolve_path_volume_case_sensitive(&path)
+pub async fn path_volume_is_case_sensitive(path: String) -> Result<bool, String> {
+    crate::blocking_command::run(move || {
+        super::path_volume::resolve_path_volume_case_sensitive(&path)
+    })
+    .await?
 }
 
 #[tauri::command]
-pub fn path_comparison_volume_roots() -> Result<Vec<String>, String> {
-    super::path_volume::resolve_path_comparison_volume_roots()
+pub async fn path_comparison_volume_roots() -> Result<Vec<String>, String> {
+    crate::blocking_command::run(super::path_volume::resolve_path_comparison_volume_roots).await?
 }

@@ -89,10 +89,18 @@ export function useCopyMoveWithConflicts() {
 
     let conflictResolution: ConflictResolution | null = null;
     let perPathResolutions: PathResolutionEntry[] | undefined;
-    const topLevelConflicts = await getTopLevelNameConflicts(remainingSourcePaths, destinationPath);
+    const topLevelConflicts = await getTopLevelNameConflicts(remainingSourcePaths, destinationPath).catch(() => null);
+
+    if (!topLevelConflicts) {
+      toast.error(t('notifications.conflictCheckFailed'));
+      return null;
+    }
 
     if (topLevelConflicts.length > 0) {
-      const topLevelConflictDecision = await showTopLevelNameConflictDialog(topLevelConflicts);
+      const folders = new Set(sourcePaths.filter((_, index) => sourcePathIsDir[index]));
+      const topLevelConflictDecision = topLevelConflicts.some(item => folders.has(item.sourcePath))
+        ? await showTopLevelNameConflictDialog(topLevelConflicts)
+        : 'merge';
 
       if (topLevelConflictDecision === null) {
         return {
@@ -153,7 +161,7 @@ export function useCopyMoveWithConflicts() {
             {
               label: isCopy ? t('notifications.copyingItems') : t('notifications.movingItems'),
               displayPath,
-              getUndo: perPathResolutions ? undefined : createMoveUndo,
+              getUndo: createMoveUndo,
             },
           )
         : null;
@@ -183,10 +191,13 @@ export function useCopyMoveWithConflicts() {
         copiedCount,
         cancelled: Boolean(result.cancelled),
         sourcePathIsDir,
+        destinationPaths: [...(samePathCopyResult?.destination_paths ?? []), ...(normalResult?.destination_paths ?? [])],
       };
     }
     catch (error: unknown) {
       toast.custom(markRaw(ToastStatic), {
+        category: isCopy ? 'copy' : 'move',
+        isError: true,
         componentProps: {
           data: {
             title: isCopy ? t('fileBrowser.copyFailed') : t('fileBrowser.moveFailed'),

@@ -45,6 +45,7 @@ pub struct CopyMoveJobFinishedPayload {
     pub failed_count: Option<u32>,
     pub skipped_count: Option<u32>,
     pub moved_paths: Vec<MovedPathPair>,
+    pub destination_paths: Vec<String>,
 }
 
 static COPY_MOVE_JOBS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
@@ -127,6 +128,7 @@ pub async fn start_copy_move_job(
                         failed_count: None,
                         skipped_count: None,
                         moved_paths: Vec::new(),
+                        destination_paths: Vec::new(),
                     },
                     false,
                 ),
@@ -146,6 +148,7 @@ pub async fn start_copy_move_job(
                 failed_count: result.failed_count,
                 skipped_count: result.skipped_count,
                 moved_paths: result.moved_paths,
+                destination_paths: result.destination_paths,
             },
             Err(join_error) => CopyMoveJobFinishedPayload {
                 job_id: job_id_done.clone(),
@@ -156,6 +159,7 @@ pub async fn start_copy_move_job(
                 failed_count: None,
                 skipped_count: None,
                 moved_paths: Vec::new(),
+                destination_paths: Vec::new(),
             },
         };
 

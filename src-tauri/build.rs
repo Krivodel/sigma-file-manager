@@ -102,8 +102,10 @@ fn build_default_file_manager_launcher() {
 
 #[cfg(target_os = "windows")]
 fn launcher_target_directory(manifest_dir: &Path) -> PathBuf {
-    manifest_dir
-        .join("target")
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .filter(|target| target.is_absolute())
+        .unwrap_or_else(|| manifest_dir.join("target"))
         .join("default-file-manager-launcher")
 }
 

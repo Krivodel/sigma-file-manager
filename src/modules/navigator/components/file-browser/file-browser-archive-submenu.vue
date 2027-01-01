@@ -179,6 +179,8 @@ async function startArchiveJob(
     const message = error instanceof Error ? error.message : String(error);
     const description = translateArchiveErrorMessage(message);
     toast.custom(markRaw(ToastStatic), {
+      category: 'archive',
+      isError: true,
       componentProps: {
         data: {
           title: t('fileBrowser.archive.operationErrorTitle'),
@@ -223,6 +225,8 @@ async function resolveArchiveOptions(archivePath: string): Promise<{
   catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
     toast.custom(markRaw(ToastStatic), {
+      category: 'archive',
+      isError: true,
       componentProps: {
         data: {
           title: t('fileBrowser.archive.operationErrorTitle'),

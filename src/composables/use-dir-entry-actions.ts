@@ -20,7 +20,7 @@ import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
 import { toast, ToastStatic } from '@/components/ui/toaster';
 import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
-import { createTrashUndo, showRenamedToast } from '@/composables/file-operation-undo';
+import { createTrashUndo, rememberRenameUndo } from '@/composables/file-operation-undo';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
 import { getParentDirectory, joinPath } from '@/utils/normalize-path';
@@ -238,6 +238,8 @@ export function useDirEntryActions() {
       catch (error) {
         allSucceeded = false;
         toast.custom(markRaw(ToastStatic), {
+          category: 'delete',
+          isError: true,
           componentProps: {
             data: {
               title: job.useTrash ? t('notifications.errorTrashItems') : t('notifications.errorDeleteItems'),
@@ -278,6 +280,8 @@ export function useDirEntryActions() {
 
     if (conflictError) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'errors',
+        isError: true,
         componentProps: {
           data: {
             title: t('notifications.failedToRenameItem'),
@@ -297,7 +301,7 @@ export function useDirEntryActions() {
       if (result.success) {
         const newPath = joinPath(parentDir, trimmedName);
 
-        showRenamedToast(entry.path, newPath);
+        rememberRenameUndo(entry.path, newPath);
         await recordRenamedPath(entry.path, newPath);
 
         return true;
@@ -305,6 +309,8 @@ export function useDirEntryActions() {
       else {
         await recordStrandedRename(result);
         toast.custom(markRaw(ToastStatic), {
+          category: 'errors',
+          isError: true,
           componentProps: {
             data: {
               title: t('notifications.failedToRenameItem'),
@@ -317,6 +323,8 @@ export function useDirEntryActions() {
     }
     catch (error) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'errors',
+        isError: true,
         componentProps: {
           data: {
             title: t('notifications.failedToRenameItem'),
@@ -375,6 +383,7 @@ export function useDirEntryActions() {
 
     if (successCount > 0) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'create',
         componentProps: {
           data: {
             title: itemType === 'directory'
@@ -389,6 +398,8 @@ export function useDirEntryActions() {
     }
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'create',
+      isError: true,
       componentProps: {
         data: {
           title: itemType === 'directory'
@@ -418,6 +429,7 @@ export function useDirEntryActions() {
       : t('notifications.addedToFavorites', entries.length);
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'favorites',
       componentProps: {
         data: {
           title: message,
@@ -449,6 +461,7 @@ export function useDirEntryActions() {
     const pathText = entries.map(entry => entry.path).join('\n');
     navigator.clipboard.writeText(pathText).then(() => {
       toast.custom(markRaw(ToastStatic), {
+        category: 'clipboard',
         componentProps: {
           data: {
             title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
@@ -471,6 +484,8 @@ export function useDirEntryActions() {
 
     if (!result.success) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'errors',
+        isError: true,
         componentProps: {
           data: {
             title: t('fileBrowser.actions.propertiesFailed'),

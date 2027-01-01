@@ -11,6 +11,7 @@ export type CopyMoveJobOutcome = {
   copiedCount: number;
   cancelled: boolean;
   sourcePathIsDir: boolean[];
+  destinationPaths?: string[];
 };
 
 export async function resolveSourcePathIsDir(sourcePaths: string[]): Promise<boolean[]> {

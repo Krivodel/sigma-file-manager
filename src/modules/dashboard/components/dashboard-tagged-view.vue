@@ -43,7 +43,6 @@ import type { TaggedItem } from '@/types/user-stats';
 import DashboardActionBar from '@/modules/dashboard/components/dashboard-action-bar.vue';
 import DashboardConfirmDialog from '@/modules/dashboard/components/dashboard-confirm-dialog.vue';
 import DashboardEmptyState from '@/modules/dashboard/components/dashboard-empty-state.vue';
-import DashboardOpenFolderButton from '@/modules/dashboard/components/dashboard-open-folder-button.vue';
 import DashboardTagSidebar from '@/modules/dashboard/components/dashboard-tag-sidebar.vue';
 import DashboardTaggedItemMeta from '@/modules/dashboard/components/dashboard-tagged-item-meta.vue';
 import DashboardTypeFilter from '@/modules/dashboard/components/dashboard-type-filter.vue';
@@ -323,11 +322,9 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
               :is-file="item.isFile"
               :size-label="getSizeLabel(item.path)"
               :layout="itemLayout"
+              compact
               @click="openItem(item.path, item.isFile)"
             >
-              <template #actions>
-                <DashboardOpenFolderButton :path="item.path" />
-              </template>
               <template #meta>
                 <DashboardTaggedItemMeta :item="item" />
               </template>
@@ -432,19 +429,15 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
   align-items: flex-start;
 }
 
-.dashboard-tagged-view__items .entry-card--list .entry-card__actions {
-  margin-top: -3px;
-}
-
 .dashboard-tagged-view__items .entry-card__icon {
-  width: 64px;
-  height: 64px;
+  width: 40px;
+  height: 40px;
 }
 
 .dashboard-tagged-view__items .entry-card__system-icon,
 .dashboard-tagged-view__items .entry-card__icon svg {
-  width: 40px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
 }
 
 .dashboard-tagged-view__items .entry-card--grid .entry-card__icon {

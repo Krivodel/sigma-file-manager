@@ -9,6 +9,7 @@ import { TooltipProvider, type TooltipProviderProps, useForwardProps } from 'rek
 const props = withDefaults(defineProps<TooltipProviderProps>(), {
   delayDuration: 0,
   ignoreNonKeyboardFocus: true,
+  disableHoverableContent: true,
 });
 
 const forwarded = useForwardProps(props);

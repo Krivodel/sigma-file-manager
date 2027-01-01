@@ -851,10 +851,13 @@ async function saveTextFile() {
     });
     textSavedBaseline.value = textEditorValue.value;
     removePendingEditForPath(path);
-    toast.success(t('quickView.textSaved'), { duration: 2500 });
+    toast.success(t('quickView.textSaved'), {
+      category: 'preview',
+      duration: 2500,
+    });
   }
   catch {
-    toast.error(t('quickView.textSaveFailed'));
+    toast.error(t('quickView.textSaveFailed'), { category: 'preview' });
   }
   finally {
     textSaveInProgress.value = false;

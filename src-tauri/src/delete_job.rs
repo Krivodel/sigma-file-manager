@@ -132,8 +132,8 @@ fn run_delete_blocking(
 }
 
 #[tauri::command]
-pub fn recycle_bin_unavailable_paths(paths: Vec<String>) -> Vec<String> {
-    crate::utils::recycle_bin_unavailable_paths(paths)
+pub async fn recycle_bin_unavailable_paths(paths: Vec<String>) -> Result<Vec<String>, String> {
+    crate::blocking_command::run(move || crate::utils::recycle_bin_unavailable_paths(paths)).await
 }
 
 #[cfg(not(target_os = "macos"))]

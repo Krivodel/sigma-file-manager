@@ -61,7 +61,7 @@ watch(name, () => {
 
 watch(isOpen, (open) => {
   if (open) {
-    name.value = '';
+    name.value = props.type === 'directory' ? t('navigator.newDirectory') : '';
     isSubmitting.value = false;
 
     nextTick(() => {
@@ -79,6 +79,7 @@ watch(isOpen, (open) => {
 
       if (inputElement) {
         inputElement.focus();
+        inputElement.select();
       }
     });
   }

@@ -7,6 +7,7 @@ use crate::utils::{
     remove_dir_or_file, source_and_destination_same_directory, unique_path_with_index,
 };
 use serde::{Deserialize, Serialize};
+pub mod commands;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -31,6 +32,8 @@ pub struct FileOperationResult {
     pub skipped_count: Option<u32>,
     #[serde(default)]
     pub moved_paths: Vec<MovedPathPair>,
+    #[serde(default)]
+    pub destination_paths: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1302,6 +1305,25 @@ fn move_merge(
     }
 }
 
+// Resolve the top-level destination once so selection and undo reflect the
+// actual name. Directory pairs still merge recursively with per-child choices.
+fn merge_destination(
+    source: &Path,
+    destination: &Path,
+    name: &str,
+    resolutions: &HashMap<String, ConflictResolution>,
+) -> Option<PathBuf> {
+    let dest = destination.join(name);
+    match (entry_kind(source), entry_kind(&dest)) {
+        (EntryKind::Missing, _) | (_, EntryKind::Missing) | (EntryKind::Dir, EntryKind::Dir) => Some(dest),
+        _ => match get_path_resolution(resolutions, &dest) {
+            ConflictResolution::Skip => None,
+            ConflictResolution::Replace => Some(dest),
+            ConflictResolution::AutoRename => Some(get_unique_destination_path(destination, name)),
+        },
+    }
+}
+
 pub(crate) fn copy_items_impl(
     source_paths: Vec<String>,
     destination_path: String,
@@ -1330,6 +1352,7 @@ pub(crate) fn copy_items_impl(
                 failed_count: None,
                 skipped_count: None,
                 moved_paths: Vec::new(),
+                destination_paths: Vec::new(),
             },
             false,
         );
@@ -1347,6 +1370,7 @@ pub(crate) fn copy_items_impl(
                 failed_count: None,
                 skipped_count: None,
                 moved_paths: Vec::new(),
+                destination_paths: Vec::new(),
             },
             false,
         );
@@ -1354,6 +1378,7 @@ pub(crate) fn copy_items_impl(
 
     let _cancel_scope = CancelScope::enter(cancel);
     let mut copied_count: u32 = 0;
+    let mut destination_paths = Vec::new();
     let mut failed_count: u32 = 0;
     let mut skipped_count: u32 = 0;
     let mut last_error: Option<String> = None;
@@ -1397,11 +1422,16 @@ pub(crate) fn copy_items_impl(
         };
 
         if let Some(ref map) = merge_map {
-            let dest_path = destination.join(&file_name);
+            let Some(dest_path) = merge_destination(source, destination, &file_name, map) else {
+                skipped_count += 1;
+                report_progress_for_item(progress, index, total, &detail, false);
+                continue;
+            };
             let mut merge_skipped: u32 = 0;
             match copy_merge(source, &dest_path, map, &mut merge_skipped) {
                 Ok(()) => {
                     copied_count += 1;
+                    destination_paths.push(normalize_path(&dest_path.to_string_lossy()));
                     skipped_count += merge_skipped;
                 }
                 Err(error) if error == CANCELLED_MESSAGE => {
@@ -1580,6 +1610,7 @@ pub(crate) fn copy_items_impl(
         match copy_result {
             Ok(()) => {
                 copied_count += 1;
+                destination_paths.push(normalize_path(&dest_path.to_string_lossy()));
                 failed_count += inner_failed;
                 if inner_last_error.is_some() {
                     last_error = inner_last_error;
@@ -1613,12 +1644,12 @@ pub(crate) fn copy_items_impl(
             failed_count: Some(failed_count),
             skipped_count: Some(skipped_count),
             moved_paths: Vec::new(),
+            destination_paths,
         },
         cancelled,
     )
 }
 
-#[tauri::command]
 pub fn copy_items(
     source_paths: Vec<String>,
     destination_path: String,
@@ -1645,6 +1676,18 @@ pub(crate) fn move_items_impl(
     cancel: Option<&Arc<AtomicBool>>,
     progress: &mut Option<&mut dyn FnMut(u32, String, Option<u64>, Option<u64>)>,
 ) -> (FileOperationResult, bool) {
+    move_items_impl_named(source_paths, destination_path, conflict_resolution, per_path_resolutions, cancel, progress, None)
+}
+
+fn move_items_impl_named(
+    source_paths: Vec<String>,
+    destination_path: String,
+    conflict_resolution: Option<String>,
+    per_path_resolutions: Option<Vec<PathResolution>>,
+    cancel: Option<&Arc<AtomicBool>>,
+    progress: &mut Option<&mut dyn FnMut(u32, String, Option<u64>, Option<u64>)>,
+    destination_name: Option<&str>,
+) -> (FileOperationResult, bool) {
     let destination = Path::new(&destination_path);
     let legacy_resolution = conflict_resolution
         .as_ref()
@@ -1665,6 +1708,7 @@ pub(crate) fn move_items_impl(
                 failed_count: None,
                 skipped_count: None,
                 moved_paths: Vec::new(),
+                destination_paths: Vec::new(),
             },
             false,
         );
@@ -1682,6 +1726,7 @@ pub(crate) fn move_items_impl(
                 failed_count: None,
                 skipped_count: None,
                 moved_paths: Vec::new(),
+                destination_paths: Vec::new(),
             },
             false,
         );
@@ -1722,12 +1767,12 @@ pub(crate) fn move_items_impl(
 
         let is_same_directory = source_and_destination_same_directory(source, destination);
 
-        if is_same_directory {
+        if is_same_directory && destination_name.is_none() {
             report_progress_for_item(progress, index, total, &detail, false);
             continue;
         }
 
-        let file_name = match source.file_name() {
+        let file_name = match destination_name.map(OsStr::new).or_else(|| source.file_name()) {
             Some(name) => name.to_string_lossy().to_string(),
             None => {
                 failed_count += 1;
@@ -1738,7 +1783,11 @@ pub(crate) fn move_items_impl(
         };
 
         if let Some(ref map) = merge_map {
-            let dest_path = destination.join(&file_name);
+            let Some(dest_path) = merge_destination(source, destination, &file_name, map) else {
+                skipped_count += 1;
+                report_progress_for_item(progress, index, total, &detail, false);
+                continue;
+            };
             let mut merge_skipped: u32 = 0;
             let mut renamed_paths = Vec::new();
             let merge_result = move_merge(
@@ -1994,13 +2043,62 @@ pub(crate) fn move_items_impl(
             copied_count: Some(moved_count),
             failed_count: Some(failed_count),
             skipped_count: Some(skipped_count),
+            destination_paths: moved_paths.iter().filter_map(|pair| {
+                let path = Path::new(&pair.to);
+                let relative = path.strip_prefix(destination).ok()?;
+                let first = relative.components().next()?;
+                Some(normalize_path(&destination.join(first.as_os_str()).to_string_lossy()))
+            }).collect::<std::collections::BTreeSet<_>>().into_iter().collect(),
             moved_paths,
         },
         cancelled,
     )
 }
 
+fn restore_moved_items_impl(pairs: Vec<MovedPathPair>) -> FileOperationResult {
+    let mut result = FileOperationResult {
+        success: true, error: None, copied_count: Some(0), failed_count: Some(0),
+        skipped_count: Some(0), moved_paths: Vec::new(), destination_paths: Vec::new(),
+    };
+    for pair in pairs {
+        let original = Path::new(&pair.from);
+        let Some(parent) = original.parent() else { continue };
+        let Some(name) = original.file_name().and_then(|name| name.to_str()) else { continue };
+        // Never replace a file that has appeared at the original location.
+        if path_entry_exists(original) {
+            result.success = false;
+            result.error = Some(format!("Original path is already occupied: {}", pair.from));
+            *result.skipped_count.as_mut().unwrap() += 1;
+            continue;
+        }
+        if let Err(error) = fs::create_dir_all(parent) {
+            result.success = false;
+            result.error = Some(error.to_string());
+            *result.failed_count.as_mut().unwrap() += 1;
+            continue;
+        }
+        let mut progress = None;
+        let (mut restored, _) = move_items_impl_named(
+            vec![pair.to], parent.to_string_lossy().into_owned(), Some("skip".into()),
+            None, None, &mut progress, Some(name),
+        );
+        result.success &= restored.success && restored.skipped_count.unwrap_or(0) == 0;
+        if restored.error.is_some() { result.error = restored.error; }
+        *result.copied_count.as_mut().unwrap() += restored.copied_count.unwrap_or(0);
+        *result.failed_count.as_mut().unwrap() += restored.failed_count.unwrap_or(0);
+        *result.skipped_count.as_mut().unwrap() += restored.skipped_count.unwrap_or(0);
+        result.moved_paths.append(&mut restored.moved_paths);
+        result.destination_paths.append(&mut restored.destination_paths);
+    }
+    result
+}
+
 #[tauri::command]
+pub async fn restore_moved_items(moved_paths: Vec<MovedPathPair>) -> Result<FileOperationResult, String> {
+    tokio::task::spawn_blocking(move || restore_moved_items_impl(moved_paths))
+        .await.map_err(|error| error.to_string())
+}
+
 pub fn move_items(
     source_paths: Vec<String>,
     destination_path: String,
@@ -2041,7 +2139,7 @@ fn names_equal_case_insensitive(left: &OsStr, right: &OsStr) -> bool {
 }
 
 fn volume_is_case_insensitive(path: &Path) -> bool {
-    match crate::dir_reader::path_volume_is_case_sensitive(path.to_string_lossy().into_owned()) {
+    match crate::dir_reader::resolve_path_volume_case_sensitive(&path.to_string_lossy()) {
         Ok(is_case_sensitive) => !is_case_sensitive,
         Err(_) => cfg!(windows) || cfg!(target_os = "macos"),
     }
@@ -2184,6 +2282,7 @@ fn rename_rejected(error: String) -> FileOperationResult {
         failed_count: None,
         skipped_count: None,
         moved_paths: Vec::new(),
+        destination_paths: Vec::new(),
     }
 }
 
@@ -2195,6 +2294,7 @@ fn rename_failed(error: String) -> FileOperationResult {
         failed_count: Some(1),
         skipped_count: None,
         moved_paths: Vec::new(),
+        destination_paths: Vec::new(),
     }
 }
 
@@ -2206,6 +2306,7 @@ fn rename_succeeded() -> FileOperationResult {
         failed_count: Some(0),
         skipped_count: Some(0),
         moved_paths: Vec::new(),
+        destination_paths: Vec::new(),
     }
 }
 
@@ -2702,7 +2803,6 @@ fn validate_item_name(name: &str) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
 pub fn rename_item(source_path: String, new_name: String) -> FileOperationResult {
     let source = Path::new(&source_path);
 
@@ -2751,7 +2851,6 @@ pub fn rename_item(source_path: String, new_name: String) -> FileOperationResult
     }
 }
 
-#[tauri::command]
 pub fn delete_items(paths: Vec<String>, use_trash: bool) -> FileOperationResult {
     let paths = minimize_delete_paths(paths);
     if paths.is_empty() {
@@ -2762,6 +2861,7 @@ pub fn delete_items(paths: Vec<String>, use_trash: bool) -> FileOperationResult 
             failed_count: None,
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         };
     }
 
@@ -2809,10 +2909,10 @@ pub fn delete_items(paths: Vec<String>, use_trash: bool) -> FileOperationResult 
         failed_count: Some(failed_count),
         skipped_count: Some(0),
         moved_paths: Vec::new(),
+        destination_paths: Vec::new(),
     }
 }
 
-#[tauri::command]
 pub fn ensure_directory(directory_path: String) -> FileOperationResult {
     let directory = Path::new(&directory_path);
 
@@ -2824,6 +2924,7 @@ pub fn ensure_directory(directory_path: String) -> FileOperationResult {
             failed_count: Some(0),
             skipped_count: Some(0),
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         },
         Err(error) => FileOperationResult {
             success: false,
@@ -2832,11 +2933,11 @@ pub fn ensure_directory(directory_path: String) -> FileOperationResult {
             failed_count: Some(1),
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         },
     }
 }
 
-#[tauri::command]
 pub fn create_item(
     directory_path: String,
     name: String,
@@ -2852,6 +2953,7 @@ pub fn create_item(
             failed_count: None,
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         };
     }
 
@@ -2865,6 +2967,7 @@ pub fn create_item(
             failed_count: None,
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         };
     }
 
@@ -2876,6 +2979,7 @@ pub fn create_item(
             failed_count: None,
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         };
     }
 
@@ -2889,6 +2993,7 @@ pub fn create_item(
             failed_count: None,
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         };
     }
 
@@ -2911,6 +3016,7 @@ pub fn create_item(
             failed_count: Some(0),
             skipped_count: Some(0),
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         },
         Err(error) => FileOperationResult {
             success: false,
@@ -2919,6 +3025,7 @@ pub fn create_item(
             failed_count: Some(1),
             skipped_count: None,
             moved_paths: Vec::new(),
+            destination_paths: Vec::new(),
         },
     }
 }
@@ -2929,6 +3036,121 @@ mod tests {
     use std::fs::File;
     use std::io::Write;
     use tempfile::tempdir;
+
+    #[test]
+    fn individual_drop_choices_skip_replace_and_keep_both() {
+        for moving in [false, true] {
+            let root = tempdir().unwrap();
+            let from = root.path().join("7zTmp");
+            let to = root.path().join("out");
+            let mut sources = Vec::new();
+            let mut choices = Vec::new();
+            for name in ["skip", "replace", "auto-rename", "fresh"] {
+                let source = from.join(name);
+                write_file(&source, b"new");
+                sources.push(source.to_string_lossy().into_owned());
+                if name != "fresh" {
+                    let dest = to.join(name);
+                    write_file(&dest, b"old");
+                    choices.push(PathResolution {
+                        destination_path: dest.to_string_lossy().into_owned(),
+                        resolution: name.into(),
+                    });
+                }
+            }
+            let transfer = if moving { move_items } else { copy_items };
+            let result = transfer(sources, to.to_string_lossy().into_owned(), None, Some(choices));
+            assert!(result.success, "{:?}", result.error);
+            assert_eq!(result.skipped_count, Some(1));
+            assert_eq!(result.copied_count, Some(3));
+            assert_eq!(result.destination_paths.len(), 3);
+            for path in &result.destination_paths {
+                assert_eq!(read_file(Path::new(path)), b"new");
+            }
+            assert_eq!(read_file(&from.join("skip")), b"new");
+            assert_eq!(read_file(&to.join("skip")), b"old");
+            assert_eq!(read_file(&to.join("auto-rename")), b"old");
+            assert_eq!(read_file(&to.join("replace")), b"new");
+            assert_eq!(read_file(&to.join("fresh")), b"new");
+        }
+    }
+
+    #[test]
+    fn copy_reports_real_names_after_auto_rename_and_omits_skipped_items() {
+        let temp = tempdir().unwrap();
+        let source = temp.path().join("source/a.txt");
+        let destination = temp.path().join("destination");
+        write_file(&source, b"new");
+        write_file(&destination.join("a.txt"), b"existing");
+        let result = copy_items(vec![source.to_string_lossy().into()], destination.to_string_lossy().into(), Some("auto-rename".into()), None);
+        assert!(result.success);
+        assert_eq!(result.destination_paths.len(), 1);
+        let copied = Path::new(&result.destination_paths[0]);
+        assert_ne!(copied.file_name(), source.file_name());
+        assert_eq!(read_file(copied), b"new");
+        let skipped = copy_items(vec![source.to_string_lossy().into()], destination.to_string_lossy().into(), Some("skip".into()), None);
+        assert!(skipped.destination_paths.is_empty());
+    }
+
+    #[test]
+    fn undo_move_restores_the_original_filename_after_keep_both() {
+        let temp = tempdir().unwrap();
+        let original = temp.path().join("source/a.txt");
+        let current = temp.path().join("destination/a (1).txt");
+        write_file(&current, b"data");
+        let result = restore_moved_items_impl(vec![moved_path_pair(&original, &current)]);
+        assert!(result.success, "{:?}", result.error);
+        assert_eq!(read_file(&original), b"data");
+        assert!(!current.exists());
+        assert_eq!(result.moved_paths[0].to, normalize_path(&original.to_string_lossy()));
+    }
+
+    #[test]
+    fn undo_move_never_replaces_new_data_at_the_original_location() {
+        let temp = tempdir().unwrap();
+        let original = temp.path().join("source/a.txt");
+        let current = temp.path().join("destination/a.txt");
+        write_file(&original, b"new occupant");
+        write_file(&current, b"moved data");
+        let result = restore_moved_items_impl(vec![moved_path_pair(&original, &current)]);
+        assert!(!result.success);
+        assert_eq!(read_file(&original), b"new occupant");
+        assert_eq!(read_file(&current), b"moved data");
+        assert!(result.moved_paths.is_empty());
+    }
+
+    #[test]
+    fn undo_move_restores_a_directory_with_its_contents() {
+        let temp = tempdir().unwrap();
+        let original = temp.path().join("source/folder");
+        let current = temp.path().join("destination/folder");
+        write_file(&current.join("nested/file.txt"), b"content");
+        let result = restore_moved_items_impl(vec![moved_path_pair(&original, &current)]);
+        assert!(result.success, "{:?}", result.error);
+        assert_eq!(read_file(&original.join("nested/file.txt")), b"content");
+        assert!(!current.exists());
+    }
+
+    #[test]
+    #[ignore = "requires SFM_TEST_OTHER_VOLUME on a different filesystem"]
+    fn undo_move_across_volumes_restores_an_auto_renamed_file() {
+        let source_root = tempdir().unwrap();
+        let other_volume = std::env::var("SFM_TEST_OTHER_VOLUME").unwrap();
+        let destination_root = tempfile::tempdir_in(other_volume).unwrap();
+        #[cfg(windows)]
+        assert_ne!(source_root.path().components().next(), destination_root.path().components().next(), "Test directories must be on different volumes");
+        let source = source_root.path().join("a.txt");
+        write_file(&source, b"move and restore");
+        write_file(&destination_root.path().join("a.txt"), b"existing target");
+        let moved = move_items(vec![source.to_string_lossy().into()], destination_root.path().to_string_lossy().into(), Some("auto-rename".into()), None);
+        assert!(moved.success, "{:?}", moved.error);
+        assert!(!source.exists());
+        assert_eq!(moved.moved_paths.len(), 1);
+        let restored = restore_moved_items_impl(moved.moved_paths);
+        assert!(restored.success, "{:?}", restored.error);
+        assert_eq!(read_file(&source), b"move and restore");
+        assert_eq!(read_file(&destination_root.path().join("a.txt")), b"existing target");
+    }
 
     fn write_file(path: &Path, contents: &[u8]) {
         if let Some(parent) = path.parent() {

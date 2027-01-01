@@ -14,7 +14,8 @@ const props = defineProps<ToasterProps>();
   <Toaster
     v-bind="props"
     :expand="true"
-    :gap="8"
+    :gap="6"
+    :style="{ '--width': '300px' }"
     :toast-options="{
       ...props.toastOptions,
       unstyled: true,

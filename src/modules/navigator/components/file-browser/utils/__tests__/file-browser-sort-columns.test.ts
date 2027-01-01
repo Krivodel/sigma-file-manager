@@ -177,7 +177,7 @@ describe('file browser sort columns', () => {
     });
   });
 
-  it('resets direction to asc when the sort column changes', () => {
+  it('starts a new sort column in descending order', () => {
     const navigator = createNavigatorSettings({
       listSortColumn: 'size',
       listSortDirection: 'desc',
@@ -190,7 +190,7 @@ describe('file browser sort columns', () => {
       },
       {
         key: 'navigator.listSortDirection',
-        value: 'asc',
+        value: 'desc',
       },
     ]);
   });
@@ -207,6 +207,23 @@ describe('file browser sort columns', () => {
         value: 'size',
       },
     ]);
+  });
+
+  it.each(['list', 'grid'] as const)('starts type sorting ascending and other columns descending in %s', (layout) => {
+    const navigator = createNavigatorSettings({
+      listSortColumn: 'kind',
+      gridSortColumn: 'kind',
+    });
+
+    for (const column of ['name', 'size', 'modified', 'created', 'items', 'links', 'linkStatus', 'tags'] as const) {
+      expect(getNavigatorSortColumnChangeUpdates(navigator, layout, column).at(-1)?.value).toBe('desc');
+    }
+
+    const typeSource = createNavigatorSettings({
+      listSortColumn: 'name',
+      gridSortColumn: 'name',
+    });
+    expect(getNavigatorSortColumnChangeUpdates(typeSource, layout, 'kind').at(-1)?.value).toBe('asc');
   });
 
   it('toggles sort direction', () => {

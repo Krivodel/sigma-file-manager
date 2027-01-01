@@ -9,10 +9,12 @@ import router from './router';
 import { i18n } from '@/localization';
 import VWave from 'v-wave';
 import { installModuleLoadRecovery } from '@/utils/module-load-recovery';
+import { installTextFieldReselection } from '@/utils/text-field-reselection';
 
 import './styles/index.css';
 
 installModuleLoadRecovery({ router });
+installTextFieldReselection(document);
 
 const app = createApp(App);
 

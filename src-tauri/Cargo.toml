@@ -33,6 +33,7 @@ cef = ["dep:tauri-runtime-cef", "dep:gtk", "tauri-plugin-dialog/xdg-portal"]
 tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
+tempfile = "3"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
@@ -94,7 +95,6 @@ drag = { path = "./patches/drag" }
 tauri-runtime-cef = { path = "./patches/tauri-runtime-cef-stub" }
 
 [dev-dependencies]
-tempfile = "3"
 tokio = { version = "1", features = ["macros", "test-util"] }
 
 [target.'cfg(unix)'.dependencies]

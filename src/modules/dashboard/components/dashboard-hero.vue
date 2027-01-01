@@ -6,11 +6,6 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 <script setup lang="ts">
 import dashboardHeroBackground from '@/assets/media/dashboard/dashboard-top-bg.jpg';
 
-defineProps<{
-  title: string;
-  subtitle?: string;
-}>();
-
 const heroStyle = {
   '--dashboard-hero-image': `url("${dashboardHeroBackground}")`,
 };
@@ -25,17 +20,6 @@ const heroStyle = {
       class="dashboard-hero__backdrop"
       aria-hidden="true"
     />
-    <header class="page-layout__header dashboard-hero__header">
-      <h1 class="page-layout__title">
-        {{ title }}
-      </h1>
-      <p
-        v-if="subtitle"
-        class="page-layout__subtitle"
-      >
-        {{ subtitle }}
-      </p>
-    </header>
     <div
       v-if="$slots.default"
       class="dashboard-hero__footer"
@@ -81,11 +65,6 @@ const heroStyle = {
   pointer-events: none;
 }
 
-.dashboard-hero__header {
-  position: relative;
-  max-width: 60%;
-}
-
 .dashboard-hero__footer {
   position: relative;
 }
@@ -103,8 +82,5 @@ const heroStyle = {
     mask-image: linear-gradient(90deg, transparent 20%, rgb(0 0 0 / 60%));
   }
 
-  .dashboard-hero__header {
-    max-width: 100%;
-  }
 }
 </style>

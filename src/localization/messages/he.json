@@ -311,6 +311,28 @@
         "title": "דף הפעלה",
         "description": "בחרו איזה דף להציג בעת הפעלת היישום.",
         "last": "העמוד האחרון"
+      },
+      "notifications": {
+        "title": "Notifications",
+        "description": "Show popup notifications. Ctrl+Z and the status center work independently of these settings.",
+        "searchTags": "notifications alerts copying moving deleting creating errors",
+        "copy": "Copy files and folders",
+        "move": "Move files and folders",
+        "delete": "Delete and move to trash",
+        "create": "Create files and folders",
+        "rename": "Rename",
+        "links": "Create links and shortcuts",
+        "clipboard": "Copy text and paths",
+        "favorites": "Favorites",
+        "archive": "Archives",
+        "sharing": "Network sharing",
+        "updates": "App updates",
+        "extensions": "Extensions and their notifications",
+        "preview": "Quick view and saving files",
+        "tabs": "Open and restore tabs",
+        "zoom": "Interface zoom",
+        "errors": "Operation errors",
+        "other": "Other notifications"
       }
     },
     "actions": {

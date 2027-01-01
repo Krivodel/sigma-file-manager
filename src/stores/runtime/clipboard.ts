@@ -61,6 +61,7 @@ export interface FileOperationResult {
   failed_count?: number;
   skipped_count?: number;
   moved_paths?: MovedPathPair[];
+  destination_paths?: string[];
   fromStatusCenterJob?: boolean;
 }
 
@@ -95,6 +96,7 @@ export interface ConflictItem {
   destination_modified_ms: number | null;
   relative_path: string;
   replace_removes_source: boolean;
+  disableReplace?: boolean;
 }
 
 export const useClipboardStore = defineStore('clipboard', () => {

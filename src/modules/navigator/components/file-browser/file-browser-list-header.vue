@@ -20,7 +20,7 @@ import {
   TriangleAlertIcon,
 } from '@lucide/vue';
 import type { ListSortColumn } from '@/types/user-settings';
-import { getNextNavigatorSortDirection } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { getDefaultNavigatorSortDirection, getNextNavigatorSortDirection } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
 import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -71,7 +71,7 @@ async function handleColumnHeaderClick(column: ListSortColumn) {
 
   await persistNavigatorOptions({ folder: ctx.currentPath.value }, {
     listSortColumn: column,
-    listSortDirection: 'asc',
+    listSortDirection: getDefaultNavigatorSortDirection(column),
   });
 }
 

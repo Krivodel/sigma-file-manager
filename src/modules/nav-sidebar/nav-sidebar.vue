@@ -7,6 +7,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 import { computed, provide, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BlocksIcon } from '@lucide/vue';
+import { HoverCardRoot, HoverCardTrigger, HoverCardPortal, HoverCardContent } from 'reka-ui';
 import { useAppStore } from '@/stores/runtime/app';
 import { useAppWindowStore } from '@/stores/runtime/app-window';
 import { useExtensionsStore } from '@/stores/runtime/extensions';
@@ -148,12 +149,14 @@ function handleDriveMouseDown(event: MouseEvent, path: string) {
         v-for="(item, index) in appStore.pages"
         :key="index"
       >
-        <Tooltip
+        <HoverCardRoot
           v-if="isDashboardPage(item) && quickAccessOnHover"
           :open="quickAccessTooltipOpen"
+          :open-delay="0"
+          :close-delay="100"
           @update:open="handleQuickAccessTooltipOpenChange"
         >
-          <TooltipTrigger as-child>
+          <HoverCardTrigger as-child>
             <Button
               class="nav-sidebar-item"
               size="icon"
@@ -167,28 +170,30 @@ function handleDriveMouseDown(event: MouseEvent, path: string) {
                 class="nav-sidebar-item-icon"
               />
             </Button>
-          </TooltipTrigger>
-          <TooltipContent
-            :side="inlineEndSide"
-            align="start"
-            :side-offset="12"
-            :collision-padding="6"
-            class="nav-sidebar__quick-access-tooltip"
-          >
-            <div class="nav-sidebar__quick-access-title">
-              <div class="nav-sidebar__tooltip-row">
-                <span>{{ item.title }}</span>
-                <ContextMenuShortcut v-if="getPageShortcutLabel(item.name)">
-                  {{ getPageShortcutLabel(item.name) }}
-                </ContextMenuShortcut>
+          </HoverCardTrigger>
+          <HoverCardPortal>
+            <HoverCardContent
+              :side="inlineEndSide"
+              align="start"
+              :side-offset="12"
+              :collision-padding="6"
+              class="nav-sidebar__quick-access-tooltip"
+            >
+              <div class="nav-sidebar__quick-access-title">
+                <div class="nav-sidebar__tooltip-row">
+                  <span>{{ item.title }}</span>
+                  <ContextMenuShortcut v-if="getPageShortcutLabel(item.name)">
+                    {{ getPageShortcutLabel(item.name) }}
+                  </ContextMenuShortcut>
+                </div>
               </div>
-            </div>
-            <QuickAccessPanel
-              @drag-start="handleQuickAccessReorderStart"
-              @drag-end="handleQuickAccessReorderEnd"
-            />
-          </TooltipContent>
-        </Tooltip>
+              <QuickAccessPanel
+                @drag-start="handleQuickAccessReorderStart"
+                @drag-end="handleQuickAccessReorderEnd"
+              />
+            </HoverCardContent>
+          </HoverCardPortal>
+        </HoverCardRoot>
         <Tooltip
           v-else
         >
@@ -256,11 +261,13 @@ function handleDriveMouseDown(event: MouseEvent, path: string) {
     <div class="nav-sidebar-spacer" />
 
     <div class="nav-sidebar-drives">
-      <Tooltip
+      <HoverCardRoot
         v-for="drive in drives"
         :key="drive.path"
+        :open-delay="0"
+        :close-delay="100"
       >
-        <TooltipTrigger as-child>
+        <HoverCardTrigger as-child>
           <Button
             class="nav-sidebar-drive"
             size="icon"
@@ -269,16 +276,18 @@ function handleDriveMouseDown(event: MouseEvent, path: string) {
           >
             <span class="nav-sidebar-drive-letter">{{ getDriveLetter(drive.mount_point || drive.path, drive.name) }}</span>
           </Button>
-        </TooltipTrigger>
-        <TooltipContent
-          :side="inlineEndSide"
-          :side-offset="12"
-          :collision-padding="6"
-          class="nav-sidebar-drive-tooltip"
-        >
-          <DriveCard :drive="drive" />
-        </TooltipContent>
-      </Tooltip>
+        </HoverCardTrigger>
+        <HoverCardPortal>
+          <HoverCardContent
+            :side="inlineEndSide"
+            :side-offset="12"
+            :collision-padding="6"
+            class="nav-sidebar-drive-tooltip"
+          >
+            <DriveCard :drive="drive" />
+          </HoverCardContent>
+        </HoverCardPortal>
+      </HoverCardRoot>
     </div>
   </div>
 </template>
@@ -384,11 +393,15 @@ function handleDriveMouseDown(event: MouseEvent, path: string) {
 </style>
 
 <style>
-.sigma-ui-tooltip-content.nav-sidebar__quick-access-tooltip {
+.nav-sidebar__quick-access-tooltip {
+  z-index: 50;
   overflow: visible;
   padding: 0;
   border: 1px solid hsl(var(--border) / 50%);
+  border-radius: var(--radius-md);
   margin-top: 0;
+  background-color: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
 }
 
 .nav-sidebar__quick-access-title {
@@ -397,6 +410,7 @@ function handleDriveMouseDown(event: MouseEvent, path: string) {
 }
 
 .nav-sidebar-drive-tooltip {
+  z-index: 50;
   padding: 0;
   border: none;
   background: transparent;

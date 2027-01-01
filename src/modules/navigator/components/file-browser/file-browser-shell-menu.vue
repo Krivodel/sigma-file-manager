@@ -102,19 +102,14 @@ async function invokeMenuItem(item: ShellContextMenuItem) {
       return;
     }
 
-    for (const path of paths) {
-      const result = await invoke<InvocationResult>('invoke_shell_context_menu_item', {
-        filePath: path,
-        commandId: item.id,
-        commandVerb: item.verb,
-        commandPath: item.commandPath,
-      });
+    const result = await invoke<InvocationResult>('invoke_shell_context_menu_item', {
+      filePaths: paths,
+      commandId: item.id,
+      commandVerb: item.verb,
+      commandPath: item.commandPath,
+    });
 
-      if (!result.success) {
-        console.error('Failed to invoke shell command:', result.error);
-        return;
-      }
-    }
+    if (!result.success) console.error('Failed to invoke shell command:', result.error);
   }
   catch (error) {
     console.error('Failed to invoke shell command:', error);

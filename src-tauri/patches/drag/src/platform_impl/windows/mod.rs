@@ -27,6 +27,7 @@ use windows::{
         System::Ole::{DoDragDrop, OleInitialize},
         System::Ole::{
             IDropSource, IDropSource_Impl, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE,
+            DROPEFFECT_LINK,
         },
         System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS},
         Storage::FileSystem::GetDriveTypeW,
@@ -257,10 +258,12 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
                     }
 
                     let mut out_dropeffect = DROPEFFECT::default();
+                    // Let the Explorer drop target negotiate Alt/Ctrl+Shift links
+                    // throughout the native drag, including after it has started.
                     let effect = match options.mode {
                         DragMode::Copy => DROPEFFECT_COPY,
                         DragMode::Move => DROPEFFECT_MOVE,
-                    };
+                    } | DROPEFFECT_LINK;
 
                     let drop_result =
                         DoDragDrop(&data_object, &drop_source, effect, &mut out_dropeffect);

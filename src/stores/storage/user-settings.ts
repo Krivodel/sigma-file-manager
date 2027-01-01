@@ -61,6 +61,7 @@ import {
   type StoredNavigatorFolderSettingsMap,
 } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import { createDefaultTerminalSettings } from '@/utils/default-terminal';
+import { createDefaultNotificationSettings, notificationSettings } from '@/utils/notification-preferences';
 
 export const USER_SETTINGS_THEME_CHANGED_EVENT = 'user-settings:theme-changed';
 export const USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT = 'user-settings:info-panel-show-changed';
@@ -85,6 +86,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
   const infoPanelShowChangeEventUnlisten = ref<UnlistenFn | null>(null);
   const allowedUserSettingsStorageKeys = ref<Set<string>>(new Set());
   const userSettings = ref<UserSettings>({
+    notifications: createDefaultNotificationSettings(),
     language: {
       name: 'English',
       locale: 'en',
@@ -260,6 +262,14 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       lastSeenVersion: '',
     },
     terminal: createDefaultTerminalSettings(),
+  });
+
+  watch(() => userSettings.value.notifications, (settings) => {
+    notificationSettings.value = settings;
+  }, {
+    immediate: true,
+    deep: true,
+    flush: 'sync',
   });
 
   function createDefaultInfusionBackground() {

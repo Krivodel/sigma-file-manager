@@ -334,6 +334,7 @@ async function handleRefresh(extensionId: string) {
     const reusedBinaryCount = refreshedExtension?.binaries.length ?? 0;
     const toastId = `ext-refresh-${extensionId}`;
     toast.custom(markRaw(ToastStatic), {
+      category: 'extensions',
       id: toastId,
       duration: 3000,
       componentProps: {

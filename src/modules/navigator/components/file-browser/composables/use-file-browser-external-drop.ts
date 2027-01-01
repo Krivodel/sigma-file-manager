@@ -2,11 +2,9 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { ref, onMounted, onUnmounted, type Ref } from 'vue';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { ref, onUnmounted, type Ref } from 'vue';
+import { useExternalDrag } from '@/composables/use-external-drag';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { storeToRefs } from 'pinia';
 import type { DragOperationType } from './use-file-browser-drag';
 import { useDismissalLayerStore } from '@/stores/runtime/dismissal-layer';
@@ -22,9 +20,9 @@ export function useFileBrowserExternalDrop(options: {
   componentRef: Ref<Element | null>;
   currentPath: Ref<string>;
   entriesContainerRef: Ref<Element | null>;
-  onDrop: (sourcePaths: string[], targetPath: string, operation: DragOperationType) => void;
-  onDropCompleted?: (targetPath: string, success: boolean, error?: string) => void;
-  onUrlDrop: (urls: string[], targetPath: string) => void;
+  onDrop: (sourcePaths: string[], targetPath: string, operation: DragOperationType) => Promise<boolean>;
+  onShellCopy?: () => void;
+  onUrlDrop: (urls: string[], targetPath: string) => Promise<boolean>;
   disableBackgroundDrop?: boolean;
 }) {
   const dismissalLayerStore = useDismissalLayerStore();
@@ -38,19 +36,12 @@ export function useFileBrowserExternalDrop(options: {
   const isTargetingEntry = ref(false);
   let dropTargets: DropTargetInfo[] = [];
   let currentDropTargetPath = '';
-  let unlistenDrop: (() => void) | null = null;
-  let unlistenUrlDragEnter: UnlistenFn | null = null;
-  let unlistenUrlDrop: UnlistenFn | null = null;
   let dismissalLayerId: string | null = null;
-  let currentDragHasPaths = false;
+  let draggingUrls = false;
   let latestDragLogicalPosition: {
     x: number;
     y: number;
   } | null = null;
-
-  function setNativeDropTarget(path: string | null) {
-    void invoke('set_external_drop_target', { path }).catch(() => undefined);
-  }
 
   function toLogicalPosition(physicalX: number, physicalY: number): {
     x: number;
@@ -169,8 +160,6 @@ export function useFileBrowserExternalDrop(options: {
         updateDropTargetAttributes(newTargetPath);
       }
 
-      setNativeDropTarget(newTargetPath || options.currentPath.value);
-
       return;
     }
 
@@ -178,8 +167,6 @@ export function useFileBrowserExternalDrop(options: {
       currentDropTargetPath = '';
       updateDropTargetAttributes('');
     }
-
-    setNativeDropTarget(options.currentPath.value);
 
     isTargetingEntry.value = false;
   }
@@ -228,7 +215,6 @@ export function useFileBrowserExternalDrop(options: {
     }
 
     updateDropTargetAttributes('');
-    setNativeDropTarget(null);
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
   }
@@ -236,14 +222,13 @@ export function useFileBrowserExternalDrop(options: {
   function resetState() {
     deactivatePane();
     externalDragItemCount.value = 0;
-    currentDragHasPaths = false;
+    draggingUrls = false;
   }
 
   function activateDrag(urlDrop = false) {
     isExternalDragActive.value = true;
     isUrlDrop.value = urlDrop;
     externalDragOperationType.value = urlDrop ? 'copy' : 'move';
-    setNativeDropTarget(options.currentPath.value);
     collectDropTargets();
     getCurrentWindow().setFocus();
     dismissalLayerId = dismissalLayerStore.registerLayer('drag', () => resetState(), 300);
@@ -259,172 +244,51 @@ export function useFileBrowserExternalDrop(options: {
     return currentDropTargetPath || options.currentPath.value;
   }
 
-  type UrlDropEventPayload = {
-    urls: string[];
-    position: {
-      x: number;
-      y: number;
-    };
-  };
+  useExternalDrag((event) => {
+    if (isBackgroundManagerOpen.value || event.type === 'leave') {
+      resetState();
+      return;
+    }
 
-  type FileDropEventPayload = {
-    paths: string[];
-    position: {
-      x: number;
-      y: number;
-    };
-    operation?: 'copy' | 'move';
-    handled?: boolean;
-    success?: boolean;
-    error?: string;
-    target_path?: string;
-  };
+    const { x, y } = event.position;
 
-  onMounted(() => {
-    listen<UrlDropEventPayload>(
-      'app://url-drag-enter',
-      (event) => {
-        if (event.payload.urls.length > 0) {
-          externalDragItemCount.value = event.payload.urls.length;
-        }
-      },
-    ).then((unlisten) => {
-      unlistenUrlDragEnter = unlisten;
-    });
+    if (event.type === 'enter') {
+      externalDragItemCount.value = event.paths.length || event.urls?.length || 1;
+      draggingUrls = Boolean(event.urls?.length);
+    }
 
-    listen<UrlDropEventPayload>(
-      'app://url-drop',
-      (event) => {
-        if (!isUrlDrop.value || !isExternalDragActive.value) {
-          return;
-        }
+    if (!isPhysicalPositionWithinComponent(x, y)) {
+      if (isExternalDragActive.value) deactivatePane();
+      return;
+    }
 
-        const urls = event.payload.urls;
+    if (event.lockFolder !== undefined) isCurrentDirLocked.value = event.lockFolder;
 
-        if (urls.length === 0) {
-          return;
-        }
+    if (event.type === 'drop') {
+      collectDropTargets();
+      updateTargetAtPhysicalPosition(x, y);
+      const targetPath = resolveDropTargetPath();
+      const operation = event.operation ?? externalDragOperationType.value;
 
-        const targetPath = resolveDropTargetPath();
+      resetState();
+      if (!targetPath) return;
 
-        resetState();
+      const urls = event.urls;
+      return {
+        path: targetPath,
+        transfer: () => urls?.length
+          ? options.onUrlDrop(urls, targetPath)
+          : options.onDrop(event.paths, targetPath, operation),
+        onShellCopy: options.onShellCopy,
+      };
+    }
 
-        if (targetPath) {
-          options.onUrlDrop(urls, targetPath);
-        }
-      },
-    ).then((unlisten) => {
-      unlistenUrlDrop = unlisten;
-    });
-
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (isBackgroundManagerOpen.value) {
-          return;
-        }
-
-        if (event.payload.type === 'enter') {
-          const payload = event.payload as typeof event.payload & FileDropEventPayload;
-          const paths = payload.paths ?? [];
-          const position = payload.position;
-
-          currentDragHasPaths = paths.length > 0;
-          externalDragItemCount.value = currentDragHasPaths ? paths.length : 1;
-
-          if (isPhysicalPositionWithinComponent(position.x, position.y)) {
-            activateDrag(!currentDragHasPaths);
-
-            if (payload.operation === 'copy' || payload.operation === 'move') {
-              externalDragOperationType.value = payload.operation;
-            }
-
-            updateTargetAtPhysicalPosition(position.x, position.y);
-          }
-        }
-        else if (event.payload.type === 'over') {
-          const position = event.payload.position as {
-            x: number;
-            y: number;
-          };
-
-          if (!isPhysicalPositionWithinComponent(position.x, position.y)) {
-            if (isExternalDragActive.value) {
-              deactivatePane();
-            }
-
-            return;
-          }
-
-          if (!isExternalDragActive.value) {
-            activateDrag(!currentDragHasPaths);
-          }
-
-          updateTargetAtPhysicalPosition(position.x, position.y);
-        }
-        else if (event.payload.type === 'leave') {
-          resetState();
-        }
-        else if (event.payload.type === 'drop') {
-          const payload = event.payload as typeof event.payload & FileDropEventPayload;
-          const paths = payload.paths ?? [];
-
-          if (payload.handled) {
-            const wasActive = isExternalDragActive.value;
-            const targetPath = payload.target_path || resolveDropTargetPath();
-            const success = payload.success === true;
-
-            resetState();
-
-            if (wasActive && targetPath) {
-              options.onDropCompleted?.(targetPath, success, payload.error);
-            }
-
-            return;
-          }
-
-          if (paths.length > 0) {
-            const wasActive = isExternalDragActive.value;
-            const targetPath = resolveDropTargetPath();
-            const operation = payload.operation === 'copy' || payload.operation === 'move'
-              ? payload.operation
-              : externalDragOperationType.value;
-
-            resetState();
-
-            if (wasActive && targetPath) {
-              options.onDrop(paths, targetPath, operation);
-            }
-          }
-          else if (isUrlDrop.value) {
-            setTimeout(() => {
-              if (isExternalDragActive.value) {
-                resetState();
-              }
-            }, 500);
-          }
-          else {
-            resetState();
-          }
-        }
-      })
-      .then((unlisten) => {
-        unlistenDrop = unlisten;
-      });
+    if (!isExternalDragActive.value) activateDrag(draggingUrls);
+    if (event.operation) externalDragOperationType.value = event.operation;
+    updateTargetAtPhysicalPosition(x, y);
   });
 
-  onUnmounted(() => {
-    if (unlistenDrop) {
-      unlistenDrop();
-    }
-
-    if (unlistenUrlDragEnter) {
-      unlistenUrlDragEnter();
-    }
-
-    if (unlistenUrlDrop) {
-      unlistenUrlDrop();
-    }
-  });
+  onUnmounted(resetState);
 
   return {
     isExternalDragActive,

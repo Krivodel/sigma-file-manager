@@ -3,6 +3,7 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 use super::walk::calculate_dir_size;
+use super::remap_dir_size_cache_blocking as remap_dir_size_cache;
 use super::*;
 use rayon::prelude::*;
 use std::fs;

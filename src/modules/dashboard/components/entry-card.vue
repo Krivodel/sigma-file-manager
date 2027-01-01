@@ -15,9 +15,11 @@ const props = withDefaults(defineProps<{
   isFile?: boolean;
   sizeLabel?: string;
   layout?: 'list' | 'grid';
+  compact?: boolean;
 }>(), {
   sizeLabel: '',
   layout: 'list',
+  compact: false,
 });
 
 const emit = defineEmits<{
@@ -26,6 +28,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const slots = useSlots();
+const compactList = computed(() => props.compact && props.layout === 'list');
 const rootRef = ref<HTMLElement | null>(null);
 
 const hasGridFooter = computed(() => {
@@ -51,6 +54,8 @@ const isFile = computed(() => {
   return props.isFile === true;
 });
 
+const itemLocation = computed(() => props.path.match(/^[a-z]:/i)?.[0] ?? itemDirectory.value);
+
 const { iconSrc, fallbackIconComponent, thumbnailSrc } = useDashboardEntryPreview({
   path: () => props.path,
   isFile: () => isFile.value,
@@ -66,7 +71,7 @@ function handleClick() {
   <div
     ref="rootRef"
     class="entry-card"
-    :class="`entry-card--${layout}`"
+    :class="[`entry-card--${layout}`, { 'entry-card--compact': compactList }]"
   >
     <button
       type="button"
@@ -104,8 +109,15 @@ function handleClick() {
           v-if="sizeLabel"
           class="entry-card__size"
         >{{ sizeLabel }}</span>
+        <span
+          v-if="compactList"
+          class="entry-card__size entry-card__location"
+        >{{ itemLocation }}</span>
       </div>
-      <span class="entry-card__path">{{ itemDirectory }}</span>
+      <span
+        v-if="!compactList"
+        class="entry-card__path"
+      >{{ itemDirectory }}</span>
       <div
         v-if="slots.details"
         class="entry-card__details"
@@ -157,6 +169,17 @@ function handleClick() {
   align-items: stretch;
   padding: 16px 16px 8px;
   gap: 12px;
+}
+
+.entry-card--compact {
+  padding-block: 8px;
+}
+
+.entry-card__location {
+  overflow: hidden;
+  max-width: 10rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .entry-card:hover {

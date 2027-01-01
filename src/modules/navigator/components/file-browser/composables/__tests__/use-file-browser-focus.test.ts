@@ -31,6 +31,35 @@ function entry(path: string): DirEntry {
 }
 
 describe('useFileBrowserFocus', () => {
+  it('selects every newly pasted item in a diff request', async () => {
+    const entries = ref([entry('C:/Folder/existing.txt'), entry('C:/Folder/a.txt'), entry('C:/Folder/b.txt')]);
+    const pending = ref<PendingFocusRequest | null>({
+      type: 'diff',
+      targetPath: 'C:/Folder',
+      previousPaths: new Set(['C:/Folder/existing.txt']),
+    });
+    const selectEntriesByPaths = vi.fn(() => true);
+    const element = document.createElement('button');
+    element.scrollIntoView = vi.fn();
+    const wrapper = mount(defineComponent({
+      setup() {
+        useFileBrowserFocus({
+          entries,
+          pendingFocusRequest: pending,
+          currentPath: ref('C:/Folder'),
+          selectEntryByPath: vi.fn(),
+          selectEntriesByPaths,
+          clearPendingFocusRequest: () => { pending.value = null; },
+          getEntryElement: () => element,
+        });
+        return () => h('div');
+      },
+    }));
+    entries.value = [...entries.value];
+    await vi.waitFor(() => expect(pending.value).toBeNull());
+    expect(selectEntriesByPaths).toHaveBeenCalledWith(['C:/Folder/a.txt', 'C:/Folder/b.txt']);
+    wrapper.unmount();
+  });
   it('keeps a launch reveal pending until the target directory finishes loading', async () => {
     const targetPath = 'C:/Downloads/report.pdf';
     const entries = ref([entry(targetPath)]);

@@ -129,13 +129,14 @@ export function useFileBrowserFocus(options: {
       return;
     }
 
-    const newEntry = options.entries.value.find(entry => !request.previousPaths.has(entry.path));
+    const newEntries = options.entries.value.filter(entry => !request.previousPaths.has(entry.path));
+    const newEntry = newEntries[0];
 
     if (!newEntry) {
       return;
     }
 
-    if (!options.selectEntryByPath(newEntry.path)) {
+    if (!options.selectEntriesByPaths(newEntries.map(entry => entry.path))) {
       return;
     }
 

@@ -107,7 +107,7 @@ const defaultRowResolution = computed((): ConflictResolution => {
 const rowResolutions = ref<Record<string, ConflictResolution>>({});
 
 function isResolutionAllowed(conflict: ConflictItem, resolution: ConflictResolution): boolean {
-  return resolution !== 'replace' || !conflict.replace_removes_source;
+  return resolution !== 'replace' || (!conflict.replace_removes_source && !conflict.disableReplace);
 }
 
 function getRowResolution(conflict: ConflictItem): ConflictResolution {

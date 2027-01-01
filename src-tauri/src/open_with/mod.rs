@@ -3,6 +3,7 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 mod types;
+pub mod commands;
 mod utils;
 
 #[cfg(target_os = "windows")]
@@ -20,7 +21,6 @@ use utils::canonicalize_path;
 #[cfg(windows)]
 use utils::{path_for_selection, prepare_shell_path};
 
-#[tauri::command]
 pub fn get_associated_programs(file_path: String) -> GetAssociatedProgramsResult {
     #[cfg(target_os = "windows")]
     {
@@ -48,34 +48,41 @@ pub fn get_associated_programs(file_path: String) -> GetAssociatedProgramsResult
 
 #[tauri::command]
 pub fn open_with_program(
-    file_path: String,
+    file_paths: Vec<String>,
     program_path: String,
     arguments: Vec<String>,
 ) -> OpenWithResult {
-    #[cfg(windows)]
-    let native_file_path = path_for_selection(&file_path);
-    #[cfg(windows)]
-    let file = Path::new(&native_file_path);
-    #[cfg(not(windows))]
-    let file = Path::new(&file_path);
-
-    if !file.exists() {
+    if file_paths.is_empty() {
         return OpenWithResult {
             success: false,
-            error: Some(format!("File not found: {}", file_path)),
+            error: Some("No paths provided".into()),
         };
     }
 
-    #[cfg(windows)]
-    let absolute_file_path = prepare_shell_path(&file_path);
-    #[cfg(not(windows))]
-    let absolute_file_path = canonicalize_path(file);
+    let mut absolute_file_paths = Vec::with_capacity(file_paths.len());
+    for file_path in &file_paths {
+        #[cfg(windows)]
+        let native_file_path = path_for_selection(file_path);
+        #[cfg(not(windows))]
+        let native_file_path = file_path.clone();
+        let file = Path::new(&native_file_path);
+        if !file.exists() {
+            return OpenWithResult {
+                success: false,
+                error: Some(format!("File not found: {}", file_path)),
+            };
+        }
+        #[cfg(windows)]
+        absolute_file_paths.push(prepare_shell_path(file_path));
+        #[cfg(not(windows))]
+        absolute_file_paths.push(canonicalize_path(file));
+    }
 
     #[cfg(target_os = "windows")]
     {
         if arguments.is_empty() {
             let handler_result =
-                windows::invoke_handler_for_file(&program_path, &absolute_file_path);
+                windows::invoke_handler_for_files(&program_path, &absolute_file_paths);
             if handler_result.success {
                 return handler_result;
             }
@@ -84,8 +91,8 @@ pub fn open_with_program(
 
     #[cfg(target_os = "linux")]
     {
-        if arguments.is_empty() {
-            if let Some(result) = linux::open_with_desktop_id(&program_path, &absolute_file_path) {
+        if arguments.is_empty() && absolute_file_paths.len() == 1 {
+            if let Some(result) = linux::open_with_desktop_id(&program_path, &absolute_file_paths[0]) {
                 if result.success {
                     return result;
                 }
@@ -103,25 +110,7 @@ pub fn open_with_program(
 
     let mut command = Command::new(&program_path);
 
-    if arguments.is_empty() {
-        command.arg(&absolute_file_path);
-    } else {
-        let mut file_arg_added = false;
-        for arg in &arguments {
-            if arg.contains("%1") {
-                command.arg(arg.replace("%1", &absolute_file_path));
-                file_arg_added = true;
-            } else if arg.contains("\"%1\"") {
-                command.arg(arg.replace("\"%1\"", &absolute_file_path));
-                file_arg_added = true;
-            } else {
-                command.arg(arg);
-            }
-        }
-        if !file_arg_added {
-            command.arg(&absolute_file_path);
-        }
-    }
+    command.args(utils::expand_selection_arguments(&arguments, &absolute_file_paths));
 
     #[cfg(target_os = "windows")]
     {
@@ -130,7 +119,7 @@ pub fn open_with_program(
         command.creation_flags(DETACHED_PROCESS);
     }
 
-    if let Some(parent_directory) = Path::new(&absolute_file_path).parent() {
+    if let Some(parent_directory) = Path::new(&absolute_file_paths[0]).parent() {
         if parent_directory.exists() {
             command.current_dir(parent_directory);
         }
@@ -198,15 +187,14 @@ pub fn open_native_open_with_dialog(file_path: String) -> OpenWithResult {
     }
 }
 
-#[tauri::command]
-pub fn get_shell_context_menu(file_path: String) -> GetShellContextMenuResult {
+pub fn get_shell_context_menu(file_paths: Vec<String>) -> GetShellContextMenuResult {
     #[cfg(target_os = "windows")]
     {
-        windows::get_shell_context_menu_impl(&file_path)
+        windows::get_shell_context_menu_impl(&file_paths)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = file_path;
+        let _ = file_paths;
         GetShellContextMenuResult {
             success: false,
             items: vec![],
@@ -217,7 +205,7 @@ pub fn get_shell_context_menu(file_path: String) -> GetShellContextMenuResult {
 
 #[tauri::command]
 pub fn invoke_shell_context_menu_item(
-    file_path: String,
+    file_paths: Vec<String>,
     command_id: u32,
     command_verb: Option<String>,
     command_path: Option<Vec<String>>,
@@ -225,7 +213,7 @@ pub fn invoke_shell_context_menu_item(
     #[cfg(target_os = "windows")]
     {
         windows::invoke_shell_command(
-            &file_path,
+            &file_paths,
             command_id,
             command_verb.as_deref(),
             command_path.as_deref(),
@@ -233,7 +221,7 @@ pub fn invoke_shell_context_menu_item(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (file_path, command_id, command_verb, command_path);
+        let _ = (file_paths, command_id, command_verb, command_path);
         OpenWithResult {
             success: false,
             error: Some("Shell context menu is only supported on Windows".to_string()),
@@ -241,7 +229,6 @@ pub fn invoke_shell_context_menu_item(
     }
 }
 
-#[tauri::command]
 pub fn get_modern_context_menu(file_paths: Vec<String>) -> GetShellContextMenuResult {
     #[cfg(target_os = "windows")]
     {

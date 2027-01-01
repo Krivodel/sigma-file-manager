@@ -20,6 +20,7 @@ function showCurrentUiZoomToast(zoomLevel: number): void {
   const title = translatedLabel.replace(/[\s\u00A0]*[:：]\s*$/u, '').trim();
   const percentLabel = `${(zoomLevel * 100).toFixed(0)}%`;
   toast.custom(markRaw(ToastStatic), {
+    category: 'zoom',
     id: UI_ZOOM_TOAST_ID,
     componentProps: {
       data: {

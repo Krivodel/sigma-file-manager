@@ -45,6 +45,8 @@ export function handleError(
 
   if (mergedOptions.showToast) {
     toast.custom(markRaw(ToastStatic), {
+      category: 'errors',
+      isError: true,
       componentProps: {
         data: {
           title: message,

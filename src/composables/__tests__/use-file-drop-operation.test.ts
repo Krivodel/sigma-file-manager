@@ -42,6 +42,19 @@ describe('useFileDropOperation', () => {
     refreshSizesAfterCopyMoveMock.mockClear();
   });
 
+  it('keeps exact destination paths attached to each concurrent transfer', async () => {
+    performCopyMoveWithConflictsMock
+      .mockResolvedValueOnce(createOutcome({ destinationPaths: ['C:/First/a (1).txt'] }))
+      .mockResolvedValueOnce(createOutcome({ destinationPaths: ['C:/Second/b.txt'] }));
+    const { performDropWithPaths } = useFileDropOperation();
+    const [first, second] = await Promise.all([
+      performDropWithPaths(['C:/Source/a.txt'], 'C:/First', 'copy'),
+      performDropWithPaths(['C:/Source/b.txt'], 'C:/Second', 'copy'),
+    ]);
+    expect(first.destinationPaths).toEqual(['C:/First/a (1).txt']);
+    expect(second.destinationPaths).toEqual(['C:/Second/b.txt']);
+  });
+
   it('refreshes sizes and reports a transfer after a successful drop', async () => {
     performCopyMoveWithConflictsMock.mockResolvedValue(createOutcome({}));
     const { performDrop } = useFileDropOperation();

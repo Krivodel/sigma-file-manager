@@ -399,7 +399,7 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   },
   {
     id: 'undoDelete',
-    labelKey: 'shortcuts.undoDelete',
+    labelKey: 'notifications.undo',
     defaultKeys: {
       ctrl: true,
       key: 'z',

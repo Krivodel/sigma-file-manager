@@ -47,6 +47,16 @@ const forwarded = useForwardPropsEmits(props, emits);
   box-shadow: 0 2px 4px rgb(0 0 0 / 10%);
   color: hsl(var(--popover-foreground));
   font-size: 0.875rem;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sigma-ui-tooltip-content * {
+  pointer-events: none;
+}
+
+[data-reka-popper-content-wrapper]:has(> .sigma-ui-tooltip-content) {
+  pointer-events: none;
 }
 
 .sigma-ui-tooltip-content[data-side="bottom"] {

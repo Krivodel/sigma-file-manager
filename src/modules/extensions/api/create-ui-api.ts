@@ -77,6 +77,7 @@ export function createUiAPI(context: ExtensionContext) {
       const toastId = `ext-notification-${context.extensionId}-${Date.now()}`;
 
       toast.custom(markRaw(ToastStatic), {
+        category: 'extensions',
         id: toastId,
         duration: options.duration || 4000,
         componentProps: {
@@ -218,6 +219,7 @@ export function createUiAPI(context: ExtensionContext) {
 
       function updateToast(): void {
         toast.custom(markRaw(ToastProgress), {
+          category: 'extensions',
           id: toastId,
           duration: Infinity,
           componentProps: {

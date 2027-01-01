@@ -406,11 +406,17 @@ pub(crate) fn get_path_icon_data_url(path: &Path, size: u16) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn get_system_icon(
+pub async fn get_system_icon(
     path: String,
     is_dir: bool,
     extension: Option<String>,
     size: Option<u16>,
+) -> Result<Option<String>, String> {
+    crate::blocking_command::run(move || get_system_icon_blocking(path, is_dir, extension, size)).await?
+}
+
+pub(crate) fn get_system_icon_blocking(
+    path: String, is_dir: bool, extension: Option<String>, size: Option<u16>,
 ) -> Result<Option<String>, String> {
     let icon_size = size.unwrap_or(32).clamp(8, 256);
     let cache_key = file_icon_cache_key(&path, is_dir, &extension, icon_size);

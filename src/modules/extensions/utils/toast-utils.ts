@@ -144,6 +144,7 @@ export function showDependenciesInstalledToast(extensionId: string): void {
   const description = getExtensionReadyDescription(extensionId, { reuseCount });
 
   toast.custom(markRaw(ToastStatic), {
+    category: 'extensions',
     id: toastId,
     duration: Infinity,
     componentProps: {
@@ -173,6 +174,7 @@ export function showThemesInstalledToast(extensionId: string, manifest: Extensio
   const toastId = `ext-themes-installed-${extensionId}`;
 
   toast.custom(markRaw(ToastStatic), {
+    category: 'extensions',
     id: toastId,
     duration: Infinity,
     componentProps: {
@@ -197,6 +199,7 @@ export function showExtensionNoLongerAvailableToast(extensionId: string, extensi
   const toastId = `ext-removed-${extensionId}`;
 
   toast.custom(markRaw(ToastStatic), {
+    category: 'extensions',
     id: toastId,
     duration: 5000,
     componentProps: {
@@ -214,6 +217,7 @@ export function showExtensionBusyToast(extensionId: string): void {
   const toastId = `ext-busy-${extensionId}`;
 
   toast.custom(markRaw(ToastStatic), {
+    category: 'extensions',
     id: toastId,
     duration: Infinity,
     componentProps: {
@@ -237,6 +241,7 @@ export function showBinaryEditBlockedToast(): void {
   const toastId = 'ext-binaries-edit-blocked';
 
   toast.custom(markRaw(ToastStatic), {
+    category: 'extensions',
     id: toastId,
     duration: Infinity,
     componentProps: {
@@ -282,6 +287,7 @@ export function showBinarySetupSavedToast(
     : `${t('featureExtension')} | ${t('extensions.tabs.dependencies')}`;
 
   toast.custom(markRaw(ToastStatic), {
+    category: 'extensions',
     id: toastId,
     duration: Infinity,
     componentProps: {
@@ -312,6 +318,7 @@ export function showInvalidCustomBinaryToasts(invalidBinaries: InvalidCustomBina
     const targetExtensionId = invalidBinary.affectedExtensionIds[0];
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'extensions',
       id: toastId,
       duration: Infinity,
       componentProps: {

@@ -206,6 +206,7 @@ export function useLanShare() {
   function copyLanShareAddress(value: string) {
     navigator.clipboard.writeText(value).then(() => {
       toast.custom(markRaw(ToastStatic), {
+        category: 'sharing',
         componentProps: {
           data: {
             title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
@@ -219,6 +220,8 @@ export function useLanShare() {
 
   function showErrorToast(errorMessage: string) {
     toast.custom(markRaw(ToastStatic), {
+      category: 'sharing',
+      isError: true,
       componentProps: {
         data: {
           title: t('lanShare.failedToStart'),

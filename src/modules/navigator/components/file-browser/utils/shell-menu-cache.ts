@@ -97,7 +97,7 @@ function failure(error: unknown): ShellMenuResult {
 
 export const shellMenuCache = createShellMenuCache(async (paths) => {
   const [legacy, modern] = await Promise.all([
-    invoke<ShellMenuResult>('get_shell_context_menu', { filePath: paths[0] }).catch(failure),
+    invoke<ShellMenuResult>('get_shell_context_menu', { filePaths: paths }).catch(failure),
     invoke<ShellMenuResult>('get_modern_context_menu', { filePaths: paths }).catch(failure),
   ]);
   return {

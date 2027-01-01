@@ -67,31 +67,15 @@ describe('trash undo integration', () => {
     listenMock.mockResolvedValue(() => {});
   });
 
-  it('uses the native undo action for Ctrl+Z and does not restore twice through the toast', async () => {
+  it('passes the native trash undo action and paths to the shared notification history', async () => {
     const action = vi.fn(async () => {});
-    const { store, paths, toastUndo } = await completeTrashJob(action);
-
-    expect(await store.undoLastTrashWithPaths()).toEqual(paths);
+    const { paths, toastUndo } = await completeTrashJob(action);
     await toastUndo();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+      paths: { sources: paths },
+      undo: expect.any(Function),
+    }));
     expect(action).toHaveBeenCalledOnce();
     expect(invokeMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('removes the keyboard undo entry when the toast action restores it first', async () => {
-    const action = vi.fn(async () => {});
-    const { store, toastUndo } = await completeTrashJob(action);
-
-    await toastUndo();
-    expect(await store.undoLastTrashWithPaths()).toEqual([]);
-    expect(action).toHaveBeenCalledOnce();
-  });
-
-  it('keeps a failed restore available for retry', async () => {
-    const action = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined);
-    const { store, paths } = await completeTrashJob(action);
-
-    await expect(store.undoLastTrashWithPaths()).rejects.toThrow('busy');
-    expect(await store.undoLastTrashWithPaths()).toEqual(paths);
-    expect(action).toHaveBeenCalledTimes(2);
   });
 });

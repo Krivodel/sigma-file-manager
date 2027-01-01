@@ -29,6 +29,8 @@ const REMOVED_MENU_NAMES = new Set([
   'сжать',
   'quick view',
   'быстрый просмотр',
+  'open with',
+  'открыть с помощью',
 ]);
 
 function normalizeName(name: string): string {
@@ -43,7 +45,7 @@ function filterItems(items: ShellContextMenuItem[], source: ShellMenuSource, sho
   return items.flatMap((item) => {
     // Flattening the shell menu must not reintroduce the removed actions via
     // a Windows or third-party copy of the same command.
-    if (REMOVED_MENU_NAMES.has(normalizeName(item.name)) || /^(?:openinterminal|windowsterminal)$/i.test(item.verb ?? '')) {
+    if (REMOVED_MENU_NAMES.has(normalizeName(item.name)) || /^(?:openinterminal|windowsterminal|openas)$/i.test(item.verb ?? '')) {
       return [];
     }
 

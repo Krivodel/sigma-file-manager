@@ -51,6 +51,11 @@ describe('getTopLevelNameConflicts', () => {
     });
   });
 
+  it('does not silently treat an unavailable destination as conflict free', async () => {
+    invokeMock.mockRejectedValue(new Error('unavailable'));
+    await expect(getTopLevelNameConflicts(['C:/source/a.txt'], 'D:/target')).rejects.toThrow('unavailable');
+  });
+
   it('handles root destinations without adding a duplicate separator', async () => {
     invokeMock.mockResolvedValue(true);
 

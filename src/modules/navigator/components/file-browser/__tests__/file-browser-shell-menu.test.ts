@@ -159,19 +159,41 @@ describe('native shell commands in the main menu', () => {
     });
   });
 
-  it('preserves legacy multi-selection invocation and its canonical verb', async () => {
-    await openMenu('context', ['F:/Загрузки/a.txt', 'F:/Загрузки/b.txt']);
+  it.each(['context', 'dropdown'] as const)('queries and invokes the complete legacy selection once in a %s menu', async (kind) => {
+    const paths = ['F:/Загрузки/a.txt', 'F:/Загрузки/b.md'];
+    await openMenu(kind, paths);
     menuItem('Legacy command').click();
     await flushPromises();
 
-    for (const path of ['F:/Загрузки/a.txt', 'F:/Загрузки/b.txt']) {
-      expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
-        filePath: path,
+    expect(invokeMock).toHaveBeenCalledWith('get_shell_context_menu', { filePaths: paths });
+    expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
+      filePaths: paths,
+      commandId: 7,
+      commandVerb: 'test-command',
+      commandPath: ['Legacy command'],
+    });
+    expect(invokeMock.mock.calls.filter(([name]) => name === 'invoke_shell_context_menu_item')).toHaveLength(1);
+  });
+
+  it('does not retry a failed group command separately for each file', async () => {
+    const paths = ['F:/Загрузки/a.txt', 'F:/Загрузки/b.txt'];
+    await openMenu('context', paths);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    invokeMock.mockResolvedValue({
+      success: false,
+      error: 'Extension unavailable',
+    });
+    menuItem('Legacy command').click();
+    await flushPromises();
+    expect(invokeMock.mock.calls.filter(([name]) => name === 'invoke_shell_context_menu_item')).toEqual([
+      ['invoke_shell_context_menu_item', {
+        filePaths: paths,
         commandId: 7,
         commandVerb: 'test-command',
         commandPath: ['Legacy command'],
-      });
-    }
+      }],
+    ]);
+    expect(error).toHaveBeenCalled();
   });
 
   it.each(['context', 'dropdown'] as const)('keeps every level of an extension submenu reachable in a %s menu and invokes the deepest leaf', async (kind) => {
@@ -192,7 +214,7 @@ describe('native shell commands in the main menu', () => {
     menuItem('Hash').click();
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
-      filePath: 'F:/Загрузки/a.txt',
+      filePaths: ['F:/Загрузки/a.txt'],
       commandId: 53,
       commandVerb: 'test-command',
       commandPath: ['7-Zip', 'Advanced', 'Hash'],
@@ -223,7 +245,7 @@ describe('native shell commands in the main menu', () => {
     menuItem('New selection').click();
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
-      filePath: 'F:/Загрузки/b.txt',
+      filePaths: ['F:/Загрузки/b.txt'],
       commandId: 15,
       commandVerb: 'test-command',
       commandPath: ['New selection'],
@@ -265,7 +287,7 @@ describe('native shell commands in the main menu', () => {
     menuItem('Печать').click();
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
-      filePath: 'F:/Загрузки/a.txt',
+      filePaths: ['F:/Загрузки/a.txt'],
       commandId: 25,
       commandVerb: 'print',
       commandPath: ['Печать'],

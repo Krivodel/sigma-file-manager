@@ -18,7 +18,6 @@ import {
 import { ContextMenuShortcut } from '@/components/ui/context-menu';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
-import { useUserDirectories } from '@/modules/home/composables/use-user-directories';
 import { useHorizontalScrollFade } from '@/composables/use-horizontal-scroll-fade';
 import { getScrollLeftToRevealInFadedContainer } from '@/composables/get-scroll-left-to-reveal-in-faded-container';
 import type { Tab as TabType, TabGroup } from '@/types/workspaces';
@@ -36,7 +35,6 @@ const props = withDefaults(defineProps<{
 
 const workspacesStore = useWorkspacesStore();
 const shortcutsStore = useShortcutsStore();
-const { userDirectories } = useUserDirectories();
 
 const tabGroupCount = computed(() => workspacesStore.currentWorkspace?.tabGroups?.length ?? 0);
 const lastTabId = computed(() => workspacesStore.currentWorkspace?.tabGroups?.at(-1)?.at(-1)?.id);
@@ -188,7 +186,6 @@ onBeforeUnmount(() => {
               <Tab
                 :tab-group="(item as TabType[])"
                 :preview-enabled="previewEnabled"
-                :user-directories="userDirectories"
                 @close-tab="closeTabGroup($event)"
               />
             </template>
@@ -232,8 +229,10 @@ onBeforeUnmount(() => {
 
 .tab-bar {
   display: flex;
+  min-width: 0;
   max-width: 100%;
   height: 100%;
+  flex: 0 1 auto;
   align-items: center;
   gap: 4px;
 }
@@ -241,19 +240,24 @@ onBeforeUnmount(() => {
 .tab-bar__base-container {
   display: flex;
   overflow: auto;
+  min-width: 0;
+  flex: 0 1 auto;
   align-items: center;
   scrollbar-width: none;
 }
 
 .tab-bar__base {
   display: flex;
-  width: fit-content;
+  width: max-content;
+  min-width: 0;
   height: calc(var(--window-toolbar-height) - 4px);
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
 }
 
 .tab-bar__add-tab-button {
+  flex-shrink: 0;
   color: hsl(var(--muted-foreground));
 }
 

@@ -21,7 +21,7 @@ import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { toast, ToastProgress, ToastStatic } from '@/components/ui/toaster';
 import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
-import { createTrashUndo, showRenamedToast } from '@/composables/file-operation-undo';
+import { createTrashUndo, rememberRenameUndo } from '@/composables/file-operation-undo';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
 import normalizePath, { getParentDirectory, joinPath } from '@/utils/normalize-path';
@@ -36,6 +36,7 @@ import { getRenameConflictError } from '@/utils/rename-conflict';
 import { useFileBrowserClickSelection } from '@/modules/navigator/components/file-browser/composables/use-file-browser-click-selection';
 import type { PendingFocusRequest } from '@/modules/navigator/components/file-browser/composables/use-file-browser-focus';
 import { blurFocusedDirEntry } from '@/modules/navigator/utils/blur-focused-dir-entry';
+import type { ConflictItem } from '@/stores/runtime/clipboard';
 import { createIndexedFileName, safeFileNameFromUrl } from '@/utils/remote-file';
 import { basenameFromPath } from '@/utils/source-display-name';
 import { usePermanentDeleteConfirm } from '@/composables/use-permanent-delete-confirm';
@@ -177,7 +178,7 @@ export function useFileBrowserSelection(
       const candidateFileName = createIndexedFileName(fileName, index);
       const candidatePath = normalizePath(buildJoinedPath(targetPath, candidateFileName));
 
-      if (reservedPaths.has(candidatePath)) {
+      if (reservedPaths.has(candidatePath.toLowerCase())) {
         index += 1;
         continue;
       }
@@ -185,7 +186,7 @@ export function useFileBrowserSelection(
       const exists = await invoke<boolean>('path_exists', { path: candidatePath });
 
       if (!exists) {
-        reservedPaths.add(candidatePath);
+        reservedPaths.add(candidatePath.toLowerCase());
         return candidatePath;
       }
 
@@ -439,6 +440,8 @@ export function useFileBrowserSelection(
       entries.map(entry => entry.is_dir),
     )) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'links',
+        isError: true,
         componentProps: {
           data: {
             title: t('fileBrowser.createLinkFailed'),
@@ -495,6 +498,7 @@ export function useFileBrowserSelection(
 
     if (result.success) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'links',
         componentProps: {
           data: {
             title: t('notifications.createdNLinks', result.createdPaths.length),
@@ -509,6 +513,8 @@ export function useFileBrowserSelection(
     if (result.createdPaths.length > 0) {
       const firstError = result.failedItems[0]?.error || t('fileBrowser.createLinkFailed');
       toast.custom(markRaw(ToastStatic), {
+        category: 'links',
+        isError: true,
         componentProps: {
           data: {
             title: t('notifications.createdNOfNLinks', {
@@ -528,6 +534,8 @@ export function useFileBrowserSelection(
 
     const firstError = result.failedItems[0]?.error || t('fileBrowser.createLinkFailed');
     toast.custom(markRaw(ToastStatic), {
+      category: 'links',
+      isError: true,
       componentProps: {
         data: {
           title: t('fileBrowser.createLinkFailed'),
@@ -578,7 +586,7 @@ export function useFileBrowserSelection(
   }
 
   async function pasteSystemClipboardImage(targetPath: string): Promise<boolean> {
-    const shouldFocusPaste = targetPath === currentPathRef.value;
+    const shouldFocusPaste = arePathsEquivalent(targetPath, currentPathRef.value);
     const previousPaths = shouldFocusPaste
       ? new Set(entriesRef.value.map(entry => entry.path))
       : null;
@@ -624,13 +632,13 @@ export function useFileBrowserSelection(
       return false;
     }
 
-    const shouldFocusPaste = targetPath === currentPathRef.value;
+    const shouldFocusPaste = arePathsEquivalent(targetPath, currentPathRef.value);
     const previousPaths = shouldFocusPaste
       ? new Set(entriesRef.value.map(entry => entry.path))
       : null;
     const result = await performCopyMoveWithConflicts(sourcePaths, targetPath, operation);
 
-    if (!result || result.cancelled) {
+    if (!result) {
       return false;
     }
 
@@ -645,9 +653,13 @@ export function useFileBrowserSelection(
       ]);
     }
 
-    if (result.success) {
+    if (shouldFocusPaste && result.destinationPaths?.length) {
+      requestSelectEntriesAfterRefresh(targetPath, result.destinationPaths);
+    }
+
+    if (result.success && result.copiedCount > 0) {
       if (shouldFocusPaste && previousPaths) {
-        pendingFocusRequest.value = {
+        if (!result.destinationPaths?.length) pendingFocusRequest.value = {
           type: 'diff',
           targetPath,
           previousPaths,
@@ -665,15 +677,68 @@ export function useFileBrowserSelection(
     return false;
   }
 
-  function handleExternalDropCompleted(targetPath: string, success: boolean, error?: string) {
-    if (success) {
-      onRefresh();
-      return;
+  async function planUrlDrop(urls: string[], targetPath: string) {
+    const reservedPaths = new Set<string>();
+    const downloads = [];
+    const conflicts: ConflictItem[] = [];
+
+    for (const url of urls) {
+      const fileName = safeFileNameFromUrl(url);
+      const path = normalizePath(buildJoinedPath(targetPath, fileName));
+      const key = path.toLowerCase();
+      const destPath = reservedPaths.has(key)
+        ? await resolveAvailableDownloadPath(targetPath, fileName, reservedPaths)
+        : path;
+
+      reservedPaths.add(destPath.toLowerCase());
+
+      if (destPath === path && await invoke<boolean>('path_exists', { path })) {
+        const regular = await invoke<boolean>('path_is_regular_file', { path });
+        conflicts.push({
+          source_path: url,
+          source_name: fileName,
+          source_is_dir: false,
+          source_size: null,
+          source_modified_ms: null,
+          destination_path: path,
+          destination_is_dir: !regular,
+          destination_size: null,
+          destination_modified_ms: null,
+          relative_path: fileName,
+          replace_removes_source: false,
+          disableReplace: !regular,
+        });
+      }
+
+      downloads.push({
+        url,
+        fileName,
+        destPath,
+        replace: false,
+      });
     }
 
-    if (error) {
-      toast.error(error);
+    if (!conflicts.length) return downloads;
+
+    const decision = await showConflictDialog('copy', async () => conflicts);
+    if (!decision) return [];
+
+    const resolutions = new Map(decision.perPathResolutions.map(item => [item.destination_path, item.resolution]));
+    const planned = [];
+
+    for (const download of downloads) {
+      const choice = resolutions.get(download.destPath);
+      if (choice === 'skip') continue;
+
+      if (choice === 'auto-rename') {
+        download.destPath = await resolveAvailableDownloadPath(targetPath, download.fileName, reservedPaths);
+      }
+
+      download.replace = choice === 'replace';
+      planned.push(download);
     }
+
+    return planned;
   }
 
   async function handleExternalUrlDrop(urls: string[], targetPath: string): Promise<boolean> {
@@ -681,11 +746,10 @@ export function useFileBrowserSelection(
       return false;
     }
 
-    const shouldFocusPaste = targetPath === currentPathRef.value;
-    const previousPaths = shouldFocusPaste
-      ? new Set(entriesRef.value.map(entry => entry.path))
-      : null;
+    const downloads = await planUrlDrop(urls, targetPath);
+    if (!downloads.length) return false;
 
+    const shouldFocusPaste = arePathsEquivalent(targetPath, currentPathRef.value);
     const toastData = ref({
       id: '' as string | number,
       title: t('notifications.copyingItems'),
@@ -695,10 +759,11 @@ export function useFileBrowserSelection(
       actionText: t('cancel'),
       cleanup: () => {},
       operationType: 'copy' as 'copy' | 'move' | 'delete' | '',
-      itemCount: urls.length,
+      itemCount: downloads.length,
     });
 
     toastData.value.id = toast.custom(markRaw(ToastProgress), {
+      category: 'copy',
       componentProps: {
         data: toastData.value,
         onAction: () => {
@@ -738,18 +803,12 @@ export function useFileBrowserSelection(
     try {
       await invoke('ensure_directory', { directoryPath: targetPath });
 
-      const reservedPaths = new Set<string>();
-
-      for (const url of urls) {
+      for (const { url, destPath, replace } of downloads) {
         try {
-          const destinationPath = await resolveAvailableDownloadPath(
-            targetPath,
-            safeFileNameFromUrl(url),
-            reservedPaths,
-          );
           const downloadedPath = await invoke<string>('download_url_to_path', {
             url,
-            destPath: destinationPath,
+            destPath,
+            replace,
           });
           downloadedPaths.push(normalizePath(downloadedPath));
         }
@@ -767,25 +826,19 @@ export function useFileBrowserSelection(
       toastData.value.title = t('notifications.copied');
       toastData.value.itemCount = downloadedPaths.length;
       toastData.value.actionText = '';
-      toastData.value.description = downloadedPaths.length < urls.length ? lastDownloadError : '';
+      toastData.value.description = downloadedPaths.length < downloads.length ? lastDownloadError : '';
 
       dirSizesStore.invalidate([targetPath, currentPathRef.value]);
 
-      if (shouldFocusPaste && previousPaths) {
-        pendingFocusRequest.value = {
-          type: 'diff',
-          targetPath,
-          previousPaths,
-        };
-      }
+      if (shouldFocusPaste) requestSelectEntriesAfterRefresh(targetPath, downloadedPaths);
 
       onRefresh();
 
       autoDismissTimeout = setTimeout(() => {
         toast.dismiss(toastData.value.id);
-      }, downloadedPaths.length < urls.length ? 5000 : 2500);
+      }, downloadedPaths.length < downloads.length ? 5000 : 2500);
 
-      return downloadedPaths.length === urls.length;
+      return downloadedPaths.length === downloads.length;
     }
     catch (error) {
       toastData.value.cleanup();
@@ -794,6 +847,14 @@ export function useFileBrowserSelection(
       toastData.value.actionText = '';
       toastData.value.progress = 0;
       toastData.value.itemCount = 0;
+
+      toast.custom(markRaw(ToastProgress), {
+        id: toastData.value.id,
+        category: 'copy',
+        isError: true,
+        componentProps: { data: toastData.value },
+        duration: 5000,
+      });
 
       setTimeout(() => {
         toast.dismiss(toastData.value.id);
@@ -845,6 +906,8 @@ export function useFileBrowserSelection(
 
     if (conflictError) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'errors',
+        isError: true,
         componentProps: {
           data: {
             title: t('notifications.failedToRenameItem'),
@@ -865,7 +928,7 @@ export function useFileBrowserSelection(
         const oldPath = entry.path;
         const newPath = joinPath(getParentDirectory(oldPath), trimmedName);
 
-        showRenamedToast(oldPath, newPath);
+        rememberRenameUndo(oldPath, newPath);
         await recordRenamedPath(oldPath, newPath);
         cancelRename();
         return true;
@@ -873,6 +936,8 @@ export function useFileBrowserSelection(
       else {
         await recordStrandedRename(result);
         toast.custom(markRaw(ToastStatic), {
+          category: 'errors',
+          isError: true,
           componentProps: {
             data: {
               title: t('notifications.failedToRenameItem'),
@@ -885,6 +950,8 @@ export function useFileBrowserSelection(
     }
     catch (error) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'errors',
+        isError: true,
         componentProps: {
           data: {
             title: t('notifications.failedToRenameItem'),
@@ -955,6 +1022,7 @@ export function useFileBrowserSelection(
 
     if (successCount > 0) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'create',
         componentProps: {
           data: {
             title: itemType === 'directory'
@@ -969,6 +1037,8 @@ export function useFileBrowserSelection(
     }
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'create',
+      isError: true,
       componentProps: {
         data: {
           title: itemType === 'directory'
@@ -1041,6 +1111,7 @@ export function useFileBrowserSelection(
           const pathText = entries.map(entry => entry.path).join('\n');
           navigator.clipboard.writeText(pathText).then(() => {
             toast.custom(markRaw(ToastStatic), {
+              category: 'clipboard',
               componentProps: {
                 data: {
                   title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
@@ -1091,6 +1162,7 @@ export function useFileBrowserSelection(
       : t('notifications.addedToFavorites', entries.length);
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'favorites',
       componentProps: {
         data: {
           title: message,
@@ -1164,6 +1236,8 @@ export function useFileBrowserSelection(
       catch (error) {
         allSucceeded = false;
         toast.custom(markRaw(ToastStatic), {
+          category: 'delete',
+          isError: true,
           componentProps: {
             data: {
               title: job.useTrash ? t('notifications.errorTrashItems') : t('notifications.errorDeleteItems'),
@@ -1221,7 +1295,6 @@ export function useFileBrowserSelection(
     createLinksForEntries,
     pasteItems,
     handleExternalDrop,
-    handleExternalDropCompleted,
     handleExternalUrlDrop,
     deleteItems,
     startRename,

@@ -18,19 +18,28 @@ export function useFileDropOperation() {
     handleTopLevelNameConflictCancel,
   } = useCopyMoveWithConflicts();
 
-  async function performDrop(
+  async function performDropWithPaths(
     sourcePaths: string[],
     targetPath: string,
     operation: 'copy' | 'move',
-  ): Promise<boolean> {
+  ): Promise<{
+    transferred: boolean;
+    destinationPaths: string[];
+  }> {
     const result = await performCopyMoveWithConflicts(sourcePaths, targetPath, operation);
 
     if (!result || result.cancelled) {
-      return false;
+      return {
+        transferred: false,
+        destinationPaths: [],
+      };
     }
 
     if (result.copiedCount === 0) {
-      return false;
+      return {
+        transferred: false,
+        destinationPaths: [],
+      };
     }
 
     const sourcesForSizes = sourcePaths.map((path, index) => ({
@@ -38,7 +47,14 @@ export function useFileDropOperation() {
       is_dir: result.sourcePathIsDir[index] ?? false,
     }));
     await dirSizesStore.refreshSizesAfterCopyMove(sourcesForSizes, targetPath, [targetPath]);
-    return true;
+    return {
+      transferred: true,
+      destinationPaths: result.destinationPaths ?? [],
+    };
+  }
+
+  async function performDrop(sourcePaths: string[], targetPath: string, operation: 'copy' | 'move'): Promise<boolean> {
+    return (await performDropWithPaths(sourcePaths, targetPath, operation)).transferred;
   }
 
   return {
@@ -50,5 +66,6 @@ export function useFileDropOperation() {
     handleTopLevelNameConflictMerge,
     handleTopLevelNameConflictCancel,
     performDrop,
+    performDropWithPaths,
   };
 }

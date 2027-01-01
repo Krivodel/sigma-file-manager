@@ -461,15 +461,9 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     currentPath: dataSource.currentPath,
     entriesContainerRef,
     disableBackgroundDrop: isExternalMode,
-    onDrop: (sourcePaths, targetPath, operation) => {
-      selection.handleExternalDrop(sourcePaths, targetPath, operation);
-    },
-    onDropCompleted: (targetPath, success, error) => {
-      selection.handleExternalDropCompleted(targetPath, success, error);
-    },
-    onUrlDrop: (urls, targetPath) => {
-      selection.handleExternalUrlDrop(urls, targetPath);
-    },
+    onDrop: selection.handleExternalDrop,
+    onShellCopy: dataSource.refresh,
+    onUrlDrop: selection.handleExternalUrlDrop,
   });
 
   const actions = useFileBrowserActions({

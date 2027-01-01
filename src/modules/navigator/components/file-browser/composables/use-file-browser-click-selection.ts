@@ -7,6 +7,7 @@ import type { DirEntry } from '@/types/dir-entry';
 import { UI_CONSTANTS } from '@/constants';
 import normalizePath from '@/utils/normalize-path';
 import { clearDocumentTextSelection } from '@/utils/document-selection';
+import { useMiddleMouseClick } from '@/composables/use-middle-mouse-click';
 
 export type PendingDoubleClick = {
   path: string;
@@ -55,6 +56,7 @@ export function useFileBrowserClickSelection(options: {
   getCurrentTime?: () => number;
 }) {
   const getCurrentTime = options.getCurrentTime ?? (() => Date.now());
+  const startMiddleMouseClick = useMiddleMouseClick();
 
   const mouseDownState = ref<FileBrowserMouseDownState>({
     item: null,
@@ -75,10 +77,9 @@ export function useFileBrowserClickSelection(options: {
   function handleEntryMouseDown(entry: DirEntry, event: MouseEvent) {
     clearDocumentTextSelection();
 
-    if (event.button === 1 && entry.is_dir) {
-      event.preventDefault();
-      event.stopPropagation();
-      options.onMiddleClickOpenInNewTab(entry);
+    if (event.button === 1) {
+      clearPendingDoubleClick();
+      startMiddleMouseClick(event, entry.is_dir ? () => options.onMiddleClickOpenInNewTab(entry) : undefined);
       return;
     }
 
@@ -100,7 +101,7 @@ export function useFileBrowserClickSelection(options: {
   }
 
   function handleEntryMouseUp(entry: DirEntry, event: MouseEvent) {
-    if (event.button === 2) {
+    if (event.button !== 0) {
       return;
     }
 

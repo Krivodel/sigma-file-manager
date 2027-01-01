@@ -140,6 +140,10 @@ export function getNextNavigatorSortDirection(direction: ListSortDirection): Lis
   return direction === 'asc' ? 'desc' : 'asc';
 }
 
+export function getDefaultNavigatorSortDirection(column: ListSortColumn): ListSortDirection {
+  return column === 'kind' ? 'asc' : 'desc';
+}
+
 export function getNavigatorSortColumnChangePatch(
   source: NavigatorSortSource,
   layout: NavigatorSortLayout,
@@ -152,7 +156,7 @@ export function getNavigatorSortColumnChangePatch(
       ? { gridSortColumn: column }
       : {
           gridSortColumn: column,
-          gridSortDirection: 'asc',
+          gridSortDirection: getDefaultNavigatorSortDirection(column),
         };
   }
 
@@ -160,7 +164,7 @@ export function getNavigatorSortColumnChangePatch(
     ? { listSortColumn: column }
     : {
         listSortColumn: column,
-        listSortDirection: 'asc',
+        listSortDirection: getDefaultNavigatorSortDirection(column),
       };
 }
 

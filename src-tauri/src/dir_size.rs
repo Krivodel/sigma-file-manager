@@ -1118,8 +1118,12 @@ fn remap_hash_map_keys<T>(
 }
 
 #[tauri::command]
-pub fn remap_dir_size_cache(old_path: String, new_path: String) {
-    let case_insensitive = match crate::dir_reader::path_volume_is_case_sensitive(old_path.clone())
+pub async fn remap_dir_size_cache(old_path: String, new_path: String) -> Result<(), String> {
+    crate::blocking_command::run(move || remap_dir_size_cache_blocking(old_path, new_path)).await
+}
+
+fn remap_dir_size_cache_blocking(old_path: String, new_path: String) {
+    let case_insensitive = match crate::dir_reader::resolve_path_volume_case_sensitive(&old_path)
     {
         Ok(is_case_sensitive) => !is_case_sensitive,
         Err(_) => cfg!(windows) || cfg!(target_os = "macos"),

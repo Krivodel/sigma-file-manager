@@ -56,6 +56,9 @@ export function sortFileBrowserEntries(
   const getLinkSortFields = tagContext?.getLinkSortFields;
 
   return [...items].sort((entryA, entryB) => {
+    // Folder placement is independent of the selected key and its direction.
+    if (entryA.is_dir !== entryB.is_dir) return entryA.is_dir ? -1 : 1;
+
     let comparison: number;
 
     if (column === 'name') {

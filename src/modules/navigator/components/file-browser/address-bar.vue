@@ -144,6 +144,7 @@ async function copyPathToClipboard() {
   try {
     await navigator.clipboard.writeText(props.currentPath);
     toast.custom(markRaw(ToastStatic), {
+      category: 'clipboard',
       componentProps: {
         data: {
           title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),

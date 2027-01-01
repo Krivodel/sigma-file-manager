@@ -210,6 +210,7 @@ export const useQuickViewStore = defineStore('quickView', () => {
       : 'notifications.quickViewFileIsNotSupported';
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'preview',
       componentProps: {
         data: {
           title: t(titleTranslationKey),

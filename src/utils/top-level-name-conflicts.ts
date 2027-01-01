@@ -53,7 +53,7 @@ export async function getTopLevelNameConflicts(
     const targetPath = joinPath(destinationPath, name);
     const exists = await invoke<boolean>('path_exists', {
       path: targetPath,
-    }).catch(() => false);
+    });
 
     if (!exists) {
       return null;

@@ -143,7 +143,9 @@ const linkCreationOptions = computed(() =>
 );
 
 const selectedDirectory = computed(() => {
-  return props.selectedEntries.find(entry => entry.is_dir);
+  return props.selectedEntries.length === 1 && props.selectedEntries[0].is_dir
+    ? props.selectedEntries[0]
+    : undefined;
 });
 
 const hasVirtualLocationSelection = computed(() => {
@@ -353,6 +355,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
   <FileBrowserOpenWithSubmenu
     v-if="isActionVisible('open-with')"
     :selected-entries="selectedEntries"
+    :menu-kind="menuKind"
     @open-custom-dialog="handleOpenCustomDialog"
   />
   <FileBrowserShellMenu

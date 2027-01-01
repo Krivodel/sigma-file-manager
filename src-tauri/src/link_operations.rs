@@ -625,6 +625,41 @@ mod tests {
     use std::io::Write;
     use tempfile::tempdir;
 
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "exercises the native Windows Shell drop target"]
+    fn alt_drag_negotiates_shortcut_effect_with_windows_shell() {
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::POINTL;
+        use windows::Win32::System::Com::{IDataObject, CoTaskMemFree};
+        use windows::Win32::System::Ole::{OleInitialize, IDropTarget, DROPEFFECT_COPY, DROPEFFECT_LINK};
+        use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+        use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SHGetIDListFromObject, SHCreateShellItemArrayFromIDLists, BHID_DataObject, BHID_SFUIObject};
+        let temp = tempdir().unwrap();
+        let source = temp.path().join("source.txt");
+        let destination = temp.path().join("desktop");
+        std::fs::write(&source, b"shortcut target").unwrap();
+        std::fs::create_dir(&destination).unwrap();
+        unsafe {
+            OleInitialize(None).unwrap();
+            let source_item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(source.to_string_lossy().as_ref()), None).unwrap();
+            let pidl = SHGetIDListFromObject(&source_item).unwrap();
+            let items = SHCreateShellItemArrayFromIDLists(&[pidl.cast_const()]).unwrap();
+            CoTaskMemFree(Some(pidl.cast()));
+            let data: IDataObject = items.BindToHandler(None, &BHID_DataObject).unwrap();
+            let folder: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(destination.to_string_lossy().as_ref()), None).unwrap();
+            let target: IDropTarget = folder.BindToHandler(None, &BHID_SFUIObject).unwrap();
+            let point = POINTL { x: 0, y: 0 };
+            let alt = MODIFIERKEYS_FLAGS(0x20);
+            let mut effect = DROPEFFECT_COPY | DROPEFFECT_LINK;
+            target.DragEnter(&data, alt, point, &mut effect).unwrap();
+            assert_eq!(effect, DROPEFFECT_LINK);
+            target.DragLeave().unwrap();
+        }
+        assert!(source.exists());
+        assert!(!destination.join("source.txt").exists());
+    }
+
     #[test]
     fn indexes_duplicate_link_names_with_parentheses() {
         assert_eq!(indexed_file_name("photo.jpg", 0), "photo.jpg");

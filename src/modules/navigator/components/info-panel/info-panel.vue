@@ -13,11 +13,13 @@ import InfoPanelPreview from './info-panel-preview.vue';
 import InfoPanelProperties from './info-panel-properties.vue';
 import InfoPanelResizableLayout from './info-panel-resizable-layout.vue';
 import InfoPanelDrawerLayout from './info-panel-drawer-layout.vue';
+import InfoPanelSelection from './info-panel-selection.vue';
 import type { DirEntry } from '@/types/dir-entry';
 import { useIsSmallScreen } from '@/composables/use-responsive-query';
 
 const props = defineProps<{
   selectedEntry: DirEntry | null;
+  selectedEntries?: DirEntry[];
   isCurrentDir?: boolean;
 }>();
 
@@ -31,8 +33,12 @@ const isDrawerOpen = ref(false);
 
 <template>
   <div class="info-panel info-panel-hover-reveal">
+    <InfoPanelSelection
+      v-if="(props.selectedEntries?.length ?? 0) > 1"
+      :entries="props.selectedEntries ?? []"
+    />
     <InfoPanelResizableLayout
-      v-if="!isCompact"
+      v-else-if="!isCompact"
       :selected-entry="props.selectedEntry"
       :is-current-dir="props.isCurrentDir"
       @rename="(entry, name) => emit('rename', entry, name)"
@@ -64,7 +70,7 @@ const isDrawerOpen = ref(false);
   </div>
 
   <Drawer
-    v-if="isCompact"
+    v-if="isCompact && (props.selectedEntries?.length ?? 0) <= 1"
     :open="isDrawerOpen"
     direction="bottom"
     :should-scale-background="false"

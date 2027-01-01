@@ -37,6 +37,7 @@ interface CopyMoveJobFinishedPayload {
   failedCount?: number;
   skippedCount?: number;
   movedPaths?: FileOperationResult['moved_paths'];
+  destinationPaths?: string[];
 }
 
 function localizeCopyMoveProgressDetail(detail: string): string {
@@ -65,6 +66,7 @@ function finishedPayloadToResult(payload: CopyMoveJobFinishedPayload): FileOpera
     failed_count: payload.failedCount,
     skipped_count: payload.skippedCount,
     moved_paths: payload.movedPaths,
+    destination_paths: payload.destinationPaths,
     fromStatusCenterJob: true,
   };
 }
@@ -89,12 +91,13 @@ function toastCopyMoveSuccess(
   operationType: 'copy' | 'move' | undefined,
   getUndo: StartCopyMoveJobOptions['getUndo'],
 ) {
-  const copied = payload.copiedCount ?? 0;
+  const copied = payload.copiedCount || (operationType === 'move' ? payload.movedPaths?.length : 0) || 0;
   const skipped = payload.skippedCount ?? 0;
   const isMove = operationType === 'move';
 
   if (copied === 0 && skipped > 0) {
     toast.custom(markRaw(ToastStatic), {
+      category: operationType === 'move' ? 'move' : 'copy',
       componentProps: {
         data: {
           title: i18n.global.t('notifications.skippedAll'),
@@ -114,6 +117,7 @@ function toastCopyMoveSuccess(
       : '';
 
   showOperationToast({
+    category: isMove ? 'move' : 'copy',
     title,
     description,
     paths: isMove ? getMovedPathsForToast(payload.movedPaths ?? []) : undefined,
@@ -129,6 +133,7 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
     {
       resolve: (result: FileOperationResult) => void;
       getUndo: StartCopyMoveJobOptions['getUndo'];
+      kind: 'copy' | 'move';
     }
   >();
 
@@ -184,15 +189,16 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
 
         if (payload.cancelled) {
           statusCenterStore.completeOperation(payload.jobId, 'cancelled');
+
+          if (handlers.kind === 'move' && payload.movedPaths?.length) {
+            toastCopyMoveSuccess(payload, handlers.kind, handlers.getUndo);
+          }
+
           handlers.resolve(finishedPayloadToResult(payload));
         }
         else if (payload.success) {
           statusCenterStore.completeOperation(payload.jobId, 'completed');
-          const copyMoveKind: 'copy' | 'move' | undefined
-            = existingOp?.type === 'copy' || existingOp?.type === 'move'
-              ? existingOp.type
-              : undefined;
-          toastCopyMoveSuccess(payload, copyMoveKind, handlers.getUndo);
+          toastCopyMoveSuccess(payload, handlers.kind, handlers.getUndo);
           handlers.resolve(finishedPayloadToResult(payload));
         }
         else {
@@ -206,6 +212,8 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
             errorText,
           );
           toast.custom(markRaw(ToastStatic), {
+            category: existingOp?.type === 'move' ? 'move' : 'copy',
+            isError: true,
             componentProps: {
               data: {
                 title: fallbackTitle,
@@ -214,6 +222,11 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
             },
             duration: 5000,
           });
+
+          if (handlers.kind === 'move' && payload.movedPaths?.length) {
+            toastCopyMoveSuccess(payload, handlers.kind, handlers.getUndo);
+          }
+
           handlers.resolve(finishedPayloadToResult(payload));
         }
       },
@@ -231,13 +244,17 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
     options: StartCopyMoveJobOptions,
   ): Promise<FileOperationResult> {
     await ensureEventListeners();
+    const getUndo = options.getUndo ?? (kind === 'move'
+      ? (await import('@/composables/file-operation-undo')).createMoveUndo
+      : undefined);
     const statusCenterStore = useStatusCenterStore();
     const jobId = uniqueId();
 
     return new Promise((resolve, reject) => {
       completionHandlers.set(jobId, {
         resolve,
-        getUndo: options.getUndo,
+        getUndo,
+        kind,
       });
       statusCenterStore.addOperation({
         id: jobId,

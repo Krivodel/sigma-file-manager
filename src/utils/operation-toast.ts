@@ -5,6 +5,8 @@
 import { markRaw } from 'vue';
 import { toast, ToastStatic } from '@/components/ui/toaster';
 import { i18n } from '@/localization';
+import { useFileOperationUndoStore } from '@/stores/runtime/file-operation-undo';
+import type { NotificationCategory } from '@/types/notifications';
 
 export type UndoAction = () => Promise<void>;
 
@@ -21,6 +23,8 @@ async function runUndo(undo: UndoAction) {
   }
   catch (error) {
     toast.custom(markRaw(ToastStatic), {
+      category: 'errors',
+      isError: true,
       componentProps: {
         data: {
           title: i18n.global.t('notifications.undoFailed'),
@@ -33,15 +37,20 @@ async function runUndo(undo: UndoAction) {
 }
 
 export function showOperationToast(options: {
+  category?: NotificationCategory;
   title: string;
   description?: string;
   paths?: OperationToastPaths;
   duration?: number;
   undo?: UndoAction | null;
 }) {
-  const { title, description = '', paths, undo } = options;
+  const { title, description = '', paths } = options;
+  const undo = options.undo
+    ? useFileOperationUndoStore().remember(options.undo, paths?.sources ?? [])
+    : null;
 
   const toastId = toast.custom(markRaw(ToastStatic), {
+    category: options.category,
     componentProps: {
       data: {
         title,

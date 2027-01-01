@@ -5,6 +5,9 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue';
+import {
+  DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
 import type { DirEntry } from '@/types/dir-entry';
@@ -45,9 +48,27 @@ interface OpenWithResult {
   error: string | null;
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   selectedEntries: DirEntry[];
-}>();
+  menuKind?: 'context' | 'dropdown';
+}>(), { menuKind: 'context' });
+const menuComponents = computed(() => props.menuKind === 'dropdown'
+  ? {
+      sub: DropdownMenuSub,
+      trigger: DropdownMenuSubTrigger,
+      content: DropdownMenuSubContent,
+      item: DropdownMenuItem,
+      separator: DropdownMenuSeparator,
+      label: DropdownMenuLabel,
+    }
+  : {
+      sub: ContextMenuSub,
+      trigger: ContextMenuSubTrigger,
+      content: ContextMenuSubContent,
+      item: ContextMenuItem,
+      separator: ContextMenuSeparator,
+      label: ContextMenuLabel,
+    });
 
 const emit = defineEmits<{
   openCustomDialog: [];
@@ -63,7 +84,7 @@ const loadError = ref<string | null>(null);
 
 const firstEntry = computed(() => props.selectedEntries[0]);
 const isDirectory = computed(() => firstEntry.value?.is_dir ?? false);
-const showNativeOpenWith = computed(() => !isDirectory.value && !platformStore.isLinux);
+const showNativeOpenWith = computed(() => props.selectedEntries.length === 1 && !isDirectory.value && !platformStore.isLinux);
 const lastLoadedPath = ref<string | null>(null);
 
 async function loadAssociatedPrograms() {
@@ -83,8 +104,10 @@ async function loadAssociatedPrograms() {
       filePath: currentPath,
     });
 
+    if (currentPath !== firstEntry.value?.path) return;
+
     if (result.success) {
-      recommendedPrograms.value = result.recommended_programs;
+      recommendedPrograms.value = result.recommended_programs.length ? result.recommended_programs : result.other_programs;
       defaultProgram.value = result.default_program;
     }
     else {
@@ -92,10 +115,10 @@ async function loadAssociatedPrograms() {
     }
   }
   catch (invokeError) {
-    loadError.value = String(invokeError);
+    if (currentPath === firstEntry.value?.path) loadError.value = String(invokeError);
   }
   finally {
-    isLoading.value = false;
+    if (currentPath === firstEntry.value?.path) isLoading.value = false;
   }
 }
 
@@ -110,18 +133,13 @@ watch(
 
 async function openWithProgram(programPath: string) {
   try {
-    for (const entry of props.selectedEntries) {
-      const result = await invoke<OpenWithResult>('open_with_program', {
-        filePath: entry.path,
-        programPath: programPath,
-        arguments: [],
-      });
+    const result = await invoke<OpenWithResult>('open_with_program', {
+      filePaths: props.selectedEntries.map(entry => entry.path),
+      programPath,
+      arguments: [],
+    });
 
-      if (!result.success) {
-        console.error('Failed to open file:', result.error);
-        return;
-      }
-    }
+    if (!result.success) console.error('Failed to open files:', result.error);
   }
   catch (invokeError) {
     console.error('Failed to open file:', invokeError);
@@ -147,113 +165,140 @@ function handleOpenCustomDialog() {
 </script>
 
 <template>
-  <ContextMenuSub>
-    <ContextMenuSubTrigger>
+  <component :is="menuComponents.sub">
+    <component :is="menuComponents.trigger">
       <ExternalLinkIcon :size="16" />
       <span>{{ t('fileBrowser.actions.openWith') }}</span>
-    </ContextMenuSubTrigger>
-    <ContextMenuSubContent class="open-with-submenu">
-      <div
-        v-if="isLoading"
-        class="open-with-submenu__loading"
+    </component>
+    <Teleport
+      to="body"
+      :disabled="menuKind !== 'dropdown'"
+    >
+      <component
+        :is="menuComponents.content"
+        class="open-with-submenu"
       >
-        <Loader2Icon
-          :size="16"
-          class="open-with-submenu__spinner"
-        />
-        <span>{{ t('openWith.loadingPrograms') }}</span>
-      </div>
-
-      <template v-else-if="loadError">
-        <div class="open-with-submenu__error">
-          {{ loadError }}
+        <div
+          v-if="isLoading"
+          class="open-with-submenu__loading"
+        >
+          <Loader2Icon
+            :size="16"
+            class="open-with-submenu__spinner"
+          />
+          <span>{{ t('openWith.loadingPrograms') }}</span>
         </div>
-      </template>
 
-      <template v-else>
-        <template v-if="defaultProgram">
-          <ContextMenuLabel class="open-with-submenu__label">
-            {{ t('openWith.defaultApp') }}
-          </ContextMenuLabel>
-          <ContextMenuItem
-            class="open-with-submenu__app"
-            @select="openWithProgram(defaultProgram.path)"
-          >
-            <img
-              v-if="defaultProgram.icon"
-              :src="defaultProgram.icon"
-              class="open-with-submenu__app-icon"
-              alt=""
-            >
-            <FileIcon
-              v-else
-              :size="16"
-              class="open-with-submenu__app-icon-fallback"
-            />
-            <span>{{ defaultProgram.name }}</span>
-          </ContextMenuItem>
-        </template>
-
-        <template v-if="recommendedPrograms.length > 0">
-          <ContextMenuSeparator v-if="defaultProgram" />
-          <ContextMenuLabel class="open-with-submenu__label">
-            {{ t('openWith.suggestedApps') }}
-          </ContextMenuLabel>
-          <ContextMenuItem
-            v-for="program in recommendedPrograms"
-            :key="program.path"
-            class="open-with-submenu__app"
-            @select="openWithProgram(program.path)"
-          >
-            <img
-              v-if="program.icon"
-              :src="program.icon"
-              class="open-with-submenu__app-icon"
-              alt=""
-            >
-            <FileIcon
-              v-else
-              :size="16"
-              class="open-with-submenu__app-icon-fallback"
-            />
-            <span>{{ program.name }}</span>
-          </ContextMenuItem>
-        </template>
-
-        <template v-if="!defaultProgram && recommendedPrograms.length === 0">
-          <div class="open-with-submenu__empty">
-            {{ t('openWith.noProgramsFound') }}
+        <template v-else-if="loadError">
+          <div class="open-with-submenu__error">
+            {{ loadError }}
           </div>
         </template>
 
-        <ContextMenuSeparator v-if="!isDirectory" />
+        <template v-else>
+          <template v-if="defaultProgram">
+            <component
+              :is="menuComponents.label"
+              class="open-with-submenu__label"
+            >
+              {{ t('openWith.defaultApp') }}
+            </component>
+            <component
+              :is="menuComponents.item"
+              class="open-with-submenu__app"
+              @select="openWithProgram(defaultProgram.path)"
+            >
+              <img
+                v-if="defaultProgram.icon"
+                :src="defaultProgram.icon"
+                class="open-with-submenu__app-icon"
+                alt=""
+              >
+              <FileIcon
+                v-else
+                :size="16"
+                class="open-with-submenu__app-icon-fallback"
+              />
+              <span>{{ defaultProgram.name }}</span>
+            </component>
+          </template>
 
-        <ContextMenuItem
+          <template v-if="recommendedPrograms.length > 0">
+            <component
+              :is="menuComponents.separator"
+              v-if="defaultProgram"
+            />
+            <component
+              :is="menuComponents.label"
+              class="open-with-submenu__label"
+            >
+              {{ t('openWith.suggestedApps') }}
+            </component>
+            <component
+              :is="menuComponents.item"
+              v-for="program in recommendedPrograms"
+              :key="program.path"
+              class="open-with-submenu__app"
+              @select="openWithProgram(program.path)"
+            >
+              <img
+                v-if="program.icon"
+                :src="program.icon"
+                class="open-with-submenu__app-icon"
+                alt=""
+              >
+              <FileIcon
+                v-else
+                :size="16"
+                class="open-with-submenu__app-icon-fallback"
+              />
+              <span>{{ program.name }}</span>
+            </component>
+          </template>
+
+          <template v-if="!defaultProgram && recommendedPrograms.length === 0">
+            <div class="open-with-submenu__empty">
+              {{ t('openWith.noProgramsFound') }}
+            </div>
+          </template>
+        </template>
+
+        <component
+          :is="menuComponents.separator"
+          v-if="!isDirectory"
+        />
+
+        <component
+          :is="menuComponents.item"
           v-if="showNativeOpenWith"
           class="open-with-submenu__action"
           @select="handleOpenNativeDialog"
         >
           <FolderOpenIcon :size="16" />
           <span>{{ t('openWith.chooseAnotherApp') }}</span>
-        </ContextMenuItem>
+        </component>
 
-        <ContextMenuItem
+        <component
+          :is="menuComponents.item"
           v-if="!isDirectory"
           class="open-with-submenu__action"
           @select="handleOpenCustomDialog"
         >
           <SettingsIcon :size="16" />
           <span>{{ t('openWith.customCommandWithFlags') }}</span>
-        </ContextMenuItem>
-      </template>
-    </ContextMenuSubContent>
-  </ContextMenuSub>
+        </component>
+      </component>
+    </Teleport>
+  </component>
 </template>
 
 <style>
 .open-with-submenu {
+  overflow: hidden auto;
   min-width: 200px;
   max-width: 280px;
+  max-height: min(400px, var(--reka-popper-available-height, calc(100vh - 16px)));
+  scrollbar-width: thin;
 }
 
 .open-with-submenu__loading {

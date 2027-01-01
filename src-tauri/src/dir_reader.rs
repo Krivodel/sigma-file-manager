@@ -21,6 +21,7 @@ pub use types::{
 
 pub use commands::*;
 pub(crate) use path_volume::path_is_on_network_volume;
+pub(crate) use path_volume::resolve_path_volume_case_sensitive;
 
 #[cfg(all(test, windows))]
 mod tests {

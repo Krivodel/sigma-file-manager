@@ -2,8 +2,8 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { ref, onMounted, onUnmounted, type Ref } from 'vue';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { ref, onUnmounted, type Ref } from 'vue';
+import { useExternalDrag } from '@/composables/use-external-drag';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { storeToRefs } from 'pinia';
 import { useDropOverlayStore } from '@/stores/runtime/drop-overlay';
@@ -18,7 +18,7 @@ export type DropOperationType = 'move' | 'copy';
 
 export function usePageDropZone(options: {
   containerRef: Ref<Element | null>;
-  onDrop: (sourcePaths: string[], targetPath: string, operation: DropOperationType) => void;
+  onDrop: (sourcePaths: string[], targetPath: string, operation: DropOperationType) => Promise<boolean>;
 }) {
   const dropOverlayStore = useDropOverlayStore();
   const { isBackgroundManagerOpen } = storeToRefs(dropOverlayStore);
@@ -28,7 +28,6 @@ export function usePageDropZone(options: {
   let dropTargets: PageDropTarget[] = [];
   let currentDropTarget: PageDropTarget | null = null;
   let currentDropTargetKey = '';
-  let unlistenDrop: (() => void) | null = null;
 
   function toLogicalPosition(physicalX: number, physicalY: number): {
     x: number;
@@ -104,85 +103,51 @@ export function usePageDropZone(options: {
     window.addEventListener('keyup', handleKeyUp);
   }
 
-  onMounted(() => {
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (isBackgroundManagerOpen.value) {
-          return;
-        }
+  useExternalDrag((event) => {
+    if (isBackgroundManagerOpen.value || event.type === 'leave') {
+      resetState();
+      itemCount.value = 0;
+      return;
+    }
 
-        if (event.payload.type === 'enter') {
-          const paths = (event.payload.paths as string[]) ?? [];
-          const position = event.payload.position as {
-            x: number;
-            y: number;
-          };
+    const { x, y } = event.position;
+    if (event.type === 'enter') itemCount.value = event.paths.length || 1;
 
-          itemCount.value = paths.length;
+    if (!isPositionWithinContainer(x, y)) {
+      if (isActive.value) resetState();
+      return;
+    }
 
-          if (isPositionWithinContainer(position.x, position.y)) {
-            activate();
-          }
-        }
-        else if (event.payload.type === 'over') {
-          const position = event.payload.position as {
-            x: number;
-            y: number;
-          };
+    const position = toLogicalPosition(x, y);
 
-          if (!isPositionWithinContainer(position.x, position.y)) {
-            if (isActive.value) {
-              resetState();
-            }
+    if (event.type === 'drop') {
+      collectDropTargets();
+      const target = findPageDropTarget(dropTargets, position.x, position.y);
+      const operation = event.operation ?? operationType.value;
+      resetState();
+      itemCount.value = 0;
 
-            return;
-          }
+      if (!target || (!event.paths.length && !event.virtualFiles)) return;
 
-          if (!isActive.value) {
-            activate();
-          }
+      return {
+        path: target.path,
+        transfer: () => options.onDrop(event.paths, target.path, operation),
+      };
+    }
 
-          const logicalPosition = toLogicalPosition(position.x, position.y);
-          const target = findPageDropTarget(dropTargets, logicalPosition.x, logicalPosition.y);
-          const nextTargetKey = getPageDropTargetKey(target);
+    if (!isActive.value) activate();
+    if (event.operation) operationType.value = event.operation;
+    const target = findPageDropTarget(dropTargets, position.x, position.y);
+    const nextTargetKey = getPageDropTargetKey(target);
 
-          if (currentDropTargetKey !== nextTargetKey || currentDropTarget?.element !== target?.element) {
-            currentDropTarget = target;
-            currentDropTargetKey = nextTargetKey;
-            updateDropTargetAttributes(target);
-          }
-        }
-        else if (event.payload.type === 'leave') {
-          resetState();
-          itemCount.value = 0;
-        }
-        else if (event.payload.type === 'drop') {
-          const paths = (event.payload.paths as string[]) ?? [];
-
-          const wasActive = isActive.value;
-          const target = currentDropTarget;
-          const operation = operationType.value;
-
-          resetState();
-          itemCount.value = 0;
-
-          if (!wasActive || paths.length === 0 || !target) {
-            return;
-          }
-
-          options.onDrop(paths, target.path, operation);
-        }
-      })
-      .then((unlisten) => {
-        unlistenDrop = unlisten;
-      });
-  });
-
-  onUnmounted(() => {
-    if (unlistenDrop) {
-      unlistenDrop();
+    if (currentDropTargetKey !== nextTargetKey || currentDropTarget?.element !== target?.element) {
+      currentDropTarget = target;
+      currentDropTargetKey = nextTargetKey;
+      updateDropTargetAttributes(target);
     }
   });
+
+  onUnmounted(resetState);
 
   return {
     isActive,

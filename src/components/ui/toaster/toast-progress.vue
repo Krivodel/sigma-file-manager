@@ -132,7 +132,8 @@ const descriptionText = computed(() => {
   display: flex;
   width: 100%;
   align-items: center;
-  padding-top: 0.25rem;
+  justify-content: flex-end;
+  padding-top: 0.125rem;
 }
 
 .sigma-ui-toast-progress__icon {
@@ -152,7 +153,7 @@ const descriptionText = computed(() => {
 .sigma-ui-toast-progress__description {
   overflow: hidden;
   color: hsl(var(--foreground) / 45%);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

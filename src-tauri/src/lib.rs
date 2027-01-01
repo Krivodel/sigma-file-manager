@@ -6,6 +6,7 @@ mod app_dirs;
 mod app_updater;
 mod archive;
 mod background_sources;
+mod blocking_command;
 #[cfg(any(test, all(feature = "cef", target_os = "linux")))]
 mod cef_launch;
 mod clipboard_source;
@@ -356,12 +357,13 @@ pub fn run() {
             dir_size::pin_dir_sizes,
             dir_size::unpin_dir_sizes,
             file_operations::check_conflicts,
-            file_operations::copy_items,
-            file_operations::ensure_directory,
-            file_operations::move_items,
-            file_operations::rename_item,
-            file_operations::delete_items,
-            file_operations::create_item,
+            file_operations::commands::copy_items,
+            file_operations::commands::ensure_directory,
+            file_operations::commands::move_items,
+            file_operations::restore_moved_items,
+            file_operations::commands::rename_item,
+            file_operations::commands::delete_items,
+            file_operations::commands::create_item,
             link_operations::create_links,
             archive::jobs::start_archive_job,
             archive::jobs::cancel_archive_job,
@@ -369,7 +371,8 @@ pub fn run() {
             archive::encoding::check_archive,
             copy_move_job::start_copy_move_job,
             copy_move_job::cancel_copy_move_job,
-            url_drop::set_external_drop_target,
+            #[cfg(windows)]
+            url_drop::respond_external_drop,
             delete_job::recycle_bin_unavailable_paths,
             delete_job::restore_trashed_items,
             delete_job::start_delete_job,
@@ -385,13 +388,13 @@ pub fn run() {
             image_thumbnails::generate_image_thumbnail,
             image_thumbnails::read_image_dimensions,
             image_thumbnails::get_cached_video_thumbnail,
-            open_with::get_associated_programs,
+            open_with::commands::get_associated_programs,
             open_with::open_with_program,
             open_with::open_with_default,
             open_with::open_native_open_with_dialog,
-            open_with::get_shell_context_menu,
+            open_with::commands::get_shell_context_menu,
             open_with::invoke_shell_context_menu_item,
-            open_with::get_modern_context_menu,
+            open_with::commands::get_modern_context_menu,
             open_with::invoke_modern_context_menu_item,
             open_with::open_native_properties,
             system_clipboard::set_system_clipboard_files,

@@ -6,6 +6,46 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use std::path::Path;
 
+pub fn expand_selection_arguments(arguments: &[String], paths: &[String]) -> Vec<String> {
+    let mut expanded = Vec::new();
+    let mut has_files = false;
+    for argument in arguments {
+        if argument.contains("%1") || argument.contains("%*") {
+            let argument = match argument.as_str() {
+                "\"%1\"" | "\"%*\"" => &argument[1..argument.len() - 1],
+                _ => argument,
+            };
+            expanded.extend(paths.iter().map(|path| argument.replace("%1", path).replace("%*", path)));
+            has_files = true;
+        } else {
+            expanded.push(argument.clone());
+        }
+    }
+    if !has_files {
+        expanded.extend_from_slice(paths);
+    }
+    expanded
+}
+
+#[cfg(test)]
+mod selection_argument_tests {
+    use super::expand_selection_arguments;
+
+    #[test]
+    fn keeps_the_complete_selection_in_one_command() {
+        let paths = vec!["D:/первый файл.txt".into(), "D:/second.md".into()];
+        assert_eq!(expand_selection_arguments(&[], &paths), paths);
+        assert_eq!(expand_selection_arguments(&["--edit".into()], &paths),
+            vec!["--edit", "D:/первый файл.txt", "D:/second.md"]);
+        for placeholder in ["%1", "%*", "\"%1\"", "\"%*\""] {
+            assert_eq!(expand_selection_arguments(&[placeholder.into(), "--wait".into()], &paths),
+                vec!["D:/первый файл.txt", "D:/second.md", "--wait"]);
+        }
+        assert_eq!(expand_selection_arguments(&["--file=%1".into()], &paths),
+            vec!["--file=D:/первый файл.txt", "--file=D:/second.md"]);
+    }
+}
+
 pub fn canonicalize_path(path: &Path) -> String {
     #[cfg(windows)]
     {

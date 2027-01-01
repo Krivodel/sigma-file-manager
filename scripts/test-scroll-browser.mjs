@@ -133,6 +133,86 @@ async function main() {
     assert.ok(result.visibleCount < 50, `Virtual list rendered ${result.visibleCount} rows`);
     assert.ok(result.firstVisibleIndex >= 100 && result.firstVisibleIndex < 120,
       `Wrong visible range: ${result.firstVisibleIndex}`);
+    const tooltip = await cdp.evaluate('window.__scrollProbe.runTooltipTest()');
+    console.log('Real Edge tooltip behavior:', tooltip);
+    assert.equal(tooltip.wrapperPointerEvents, 'none');
+    assert.equal(tooltip.hitUnderlyingButton, true, 'Tooltip intercepted the underlying button');
+    assert.equal(tooltip.closedOnLeave, true, 'Tooltip stayed open after leaving the trigger');
+
+    for (const [tag, preselected, scrolled] of [['input', false, false], ['input', true, false], ['textarea', true, false], ['input', true, true], ['textarea', true, true]]) {
+      const y = tag === 'input' || scrolled ? 130 : 112;
+      const value = scrolled ? `Cascadeur Projects sample text${tag === 'textarea' ? '\n' : ' '}`.repeat(30) : 'Cascadeur Projects sample text';
+      await cdp.evaluate(`(() => {
+        document.querySelector('#text-reselection-probe')?.remove();
+        const field = document.createElement(${JSON.stringify(tag)});
+        field.id = 'text-reselection-probe';
+        field.value = ${JSON.stringify(value)};
+        field.style.cssText = 'position:fixed;left:100px;top:100px;width:500px;height:60px;font:20px monospace;padding:0;border:0;z-index:10000';
+        field.dataset.dragStarts = '0';
+        field.addEventListener('dragstart', () => field.dataset.dragStarts = String(Number(field.dataset.dragStarts) + 1));
+        document.body.appendChild(field);
+        field.focus();
+        ${preselected ? 'field.select();' : 'field.setSelectionRange(0, 0);'}
+        ${scrolled ? tag === 'input' ? 'field.scrollLeft = 120;' : 'field.scrollTop = 60;' : ''}
+      })()`);
+      await cdp.command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 160, y });
+      await cdp.command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x: 160, y });
+      for (let x = 170; x <= 250; x += 10) {
+        await cdp.command('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x, y });
+        await delay(20);
+      }
+      await cdp.command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x: 250, y });
+      await delay(50);
+      const selection = await cdp.evaluate(`(() => {
+        const field = document.querySelector('#text-reselection-probe');
+        return { start: field.selectionStart, end: field.selectionEnd, value: field.value, dragStarts: Number(field.dataset.dragStarts), scrollLeft: field.scrollLeft, scrollTop: field.scrollTop };
+      })()`);
+      console.log('Real Edge text reselection:', tag, { preselected, scrolled, ...selection, value: selection.value.slice(0, 35) });
+      assert.equal(selection.value, value);
+      assert.equal(selection.dragStarts, 0, 'Selected text started dragging');
+      assert.ok(selection.start > 0 && selection.end > selection.start && selection.end < selection.value.length,
+        'Mouse gesture did not replace the old selection with a new substring');
+      if (scrolled) assert.ok(selection.start > (tag === 'input' ? 10 : 30), 'Selection started in an invisible part of the scrolled field');
+    }
+    await cdp.evaluate('document.querySelector(\'#text-reselection-probe\')?.remove()');
+    const tabs = await cdp.evaluate('window.__scrollProbe.runTabWidthTest()');
+    console.log('Real Edge tab widths:', tabs);
+    assert.ok(tabs.every(result => result.widths.every(width => Math.abs(width - 100) < 1)), 'Original 2.2 tab width changed');
+    assert.equal(tabs[1].count, 6);
+    assert.ok(tabs[1].scrollWidth <= tabs[1].viewportWidth + 2, 'Tabs could not use the spare toolbar area');
+    assert.ok(tabs[2].scrollWidth > tabs[2].viewportWidth, 'Overflowing tabs cannot be scrolled');
+
+    await cdp.evaluate(`(async () => {
+      const { useMiddleMouseClick } = await import('/src/composables/use-middle-mouse-click.ts');
+      const viewport = document.createElement('div');
+      viewport.id = 'middle-click-probe';
+      viewport.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px;overflow:auto;z-index:9999';
+      viewport.innerHTML = '<div style="width:2000px;height:2000px"><span id="middle-click-folder">Folder</span></div>';
+      document.body.append(viewport);
+      window.middleClickOpens = 0;
+      const start = useMiddleMouseClick();
+      viewport.querySelector('span').addEventListener('mousedown', event => start(event, () => { window.middleClickOpens++; }));
+    })()`);
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'middle', buttons: 4, clickCount: 1, x: 30, y: 10 });
+    assert.equal(await cdp.evaluate('window.middleClickOpens'), 0, 'Folder opened before middle-button release');
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'middle', buttons: 0, clickCount: 1, x: 30, y: 10 });
+    assert.equal(await cdp.evaluate('window.middleClickOpens'), 1);
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 0, x: 130, y: 150 });
+    await delay(200);
+    assert.equal(await cdp.evaluate('document.querySelector("#middle-click-probe").scrollTop'), 0, 'Stationary folder click left native autoscroll latched');
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'middle', buttons: 4, clickCount: 1, x: 30, y: 10 });
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 4, x: 130, y: 150 });
+    await delay(400);
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'middle', buttons: 0, clickCount: 1, x: 130, y: 150 });
+    const middleScroll = await cdp.evaluate('document.querySelector("#middle-click-probe").scrollTop');
+    assert.ok(middleScroll > 0, 'Native middle-button autoscroll was blocked on a folder');
+    assert.equal(await cdp.evaluate('window.middleClickOpens'), 1, 'Scrolling opened another folder tab');
+    assert.equal(await cdp.evaluate('document.documentElement.style.cursor'), '', 'Middle scroll replaced the native cursor');
+    await cdp.command('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 0, x: 230, y: 250 });
+    await delay(100);
+    assert.equal(await cdp.evaluate('document.querySelector("#middle-click-probe").scrollTop'), middleScroll, 'Native autoscroll continued after releasing a drag');
+    console.log('Native Edge middle-button scrolling and folder click passed');
+    await cdp.evaluate('document.querySelector("#middle-click-probe").remove()');
   }
   finally {
     cdp?.socket.close();

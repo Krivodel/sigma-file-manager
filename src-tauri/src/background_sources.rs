@@ -3,8 +3,9 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
+use tokio::io::AsyncWriteExt;
 
 use crate::utils::unique_path_with_index;
 
@@ -36,11 +37,15 @@ pub async fn resolve_background_source_to_cache(
     cache_dir: String,
     filename: String,
 ) -> Result<String, String> {
-    download_to_dir(&url, &cache_dir, &filename).await
+    download_to_dir(&url, &cache_dir, &filename, None).await
 }
 
 #[tauri::command]
-pub async fn download_url_to_path(url: String, dest_path: String) -> Result<String, String> {
+pub async fn download_url_to_path(
+    url: String,
+    dest_path: String,
+    replace: Option<bool>,
+) -> Result<String, String> {
     let path = Path::new(&dest_path);
     let parent = path
         .parent()
@@ -49,10 +54,15 @@ pub async fn download_url_to_path(url: String, dest_path: String) -> Result<Stri
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("image.jpg");
-    download_to_dir(&url, parent.to_string_lossy().as_ref(), filename).await
+    download_to_dir(&url, parent.to_string_lossy().as_ref(), filename, replace).await
 }
 
-async fn download_to_dir(url: &str, dir: &str, filename: &str) -> Result<String, String> {
+async fn download_to_dir(
+    url: &str,
+    dir: &str,
+    filename: &str,
+    replace: Option<bool>,
+) -> Result<String, String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("URL must be http or https".to_string());
     }
@@ -65,11 +75,11 @@ async fn download_to_dir(url: &str, dir: &str, filename: &str) -> Result<String,
 
     let dest_path = cache_path.join(filename);
 
-    if dest_path.exists() {
+    if replace.is_none() && dest_path.exists() {
         return Ok(dest_path.to_string_lossy().to_string());
     }
 
-    let response = reqwest::get(url)
+    let mut response = reqwest::get(url)
         .await
         .map_err(|error| format!("Failed to download: {}", error))?;
 
@@ -80,20 +90,30 @@ async fn download_to_dir(url: &str, dir: &str, filename: &str) -> Result<String,
         ));
     }
 
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| format!("Failed to read response: {}", error))?;
-
-    let mut file = fs::File::create(&dest_path)
-        .map_err(|error| format!("Failed to create file: {}", error))?;
-
-    file.write_all(&bytes)
-        .map_err(|error| format!("Failed to write file: {}", error))?;
-
+    // Only publish complete downloads. An interrupted replacement leaves the
+    // old file intact, and a late collision cannot overwrite an unrelated file.
+    let pending = tempfile::NamedTempFile::new_in(cache_path).map_err(|e| e.to_string())?;
+    let (file, pending_path) = pending.into_parts();
+    let mut file = tokio::fs::File::from_std(file);
+    while let Some(bytes) = response.chunk().await.map_err(|e| e.to_string())? {
+        file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+    }
+    file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
-
-    wait_until_file_readable(&dest_path).await?;
+    if replace == Some(true) {
+        if let Ok(metadata) = fs::symlink_metadata(&dest_path) {
+            if !metadata.is_file() {
+                return Err(format!("Cannot replace {}", dest_path.display()));
+            }
+        }
+        pending_path
+            .persist(&dest_path)
+            .map_err(|e| e.to_string())?;
+    } else {
+        pending_path
+            .persist_noclobber(&dest_path)
+            .map_err(|e| e.to_string())?;
+    }
 
     Ok(dest_path.to_string_lossy().to_string())
 }

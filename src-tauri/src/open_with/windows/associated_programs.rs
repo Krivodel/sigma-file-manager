@@ -374,20 +374,33 @@ unsafe fn get_default_program(
     None
 }
 
-pub fn invoke_handler_for_file(handler_name: &str, file_path: &str) -> OpenWithResult {
-    use windows::core::HSTRING;
-    use windows::Win32::System::Com::{
-        CoInitializeEx, CoUninitialize, IDataObject, COINIT_APARTMENTTHREADED,
-    };
-    use windows::Win32::UI::Shell::{
-        IEnumAssocHandlers, IShellItem, IShellItemArray, SHAssocEnumHandlers,
-        SHCreateItemFromParsingName, SHCreateShellItemArrayFromShellItem, ASSOC_FILTER,
-    };
+pub fn invoke_handler_for_files(handler_name: &str, file_paths: &[String]) -> OpenWithResult {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{IEnumAssocHandlers, SHAssocEnumHandlers, ASSOC_FILTER};
+
+    struct ComScope(bool);
+    impl Drop for ComScope {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe {
+                    CoUninitialize();
+                }
+            }
+        }
+    }
 
     unsafe {
         let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let needs_uninit = coinit_result.is_ok();
+        // Release all handler/data interfaces before uninitializing their apartment,
+        // including on early returns after invoking an application.
+        let _com_scope = ComScope(coinit_result.is_ok());
 
+        let Some(file_path) = file_paths.first() else {
+            return OpenWithResult {
+                success: false,
+                error: Some("No paths provided".into()),
+            };
+        };
         let path = Path::new(file_path);
         let is_directory = path.is_dir();
 
@@ -397,9 +410,6 @@ pub fn invoke_handler_for_file(handler_name: &str, file_path: &str) -> OpenWithR
             match path.extension().and_then(|ext| ext.to_str()) {
                 Some(ext) => vec![format!(".{}", ext.to_lowercase())],
                 None => {
-                    if needs_uninit {
-                        CoUninitialize();
-                    }
                     return OpenWithResult {
                         success: false,
                         error: Some("File has no extension".to_string()),
@@ -448,47 +458,28 @@ pub fn invoke_handler_for_file(handler_name: &str, file_path: &str) -> OpenWithR
                                     .unwrap_or(false);
 
                             if matches {
-                                let file_hstring = HSTRING::from(file_path);
-                                let shell_item: Result<IShellItem, _> =
-                                    SHCreateItemFromParsingName(&file_hstring, None);
+                                if let Ok(data_obj) =
+                                    super::selection_context_menu::create_data_object(file_paths)
+                                {
+                                    let invoke_result = handler.Invoke(&data_obj);
 
-                                if let Ok(item) = shell_item {
-                                    let item_array: Result<IShellItemArray, _> =
-                                        SHCreateShellItemArrayFromShellItem(&item);
-
-                                    if let Ok(arr) = item_array {
-                                        let data_object: Result<IDataObject, _> = arr
-                                            .BindToHandler(
-                                                None,
-                                                &windows::Win32::UI::Shell::BHID_DataObject,
-                                            );
-
-                                        if let Ok(data_obj) = data_object {
-                                            let invoke_result = handler.Invoke(&data_obj);
-
-                                            for h in handlers.iter_mut() {
-                                                *h = None;
-                                            }
-
-                                            if needs_uninit {
-                                                CoUninitialize();
-                                            }
-
-                                            return match invoke_result {
-                                                Ok(_) => OpenWithResult {
-                                                    success: true,
-                                                    error: None,
-                                                },
-                                                Err(invoke_error) => OpenWithResult {
-                                                    success: false,
-                                                    error: Some(format!(
-                                                        "Failed to invoke handler: {}",
-                                                        invoke_error
-                                                    )),
-                                                },
-                                            };
-                                        }
+                                    for h in handlers.iter_mut() {
+                                        *h = None;
                                     }
+
+                                    return match invoke_result {
+                                        Ok(_) => OpenWithResult {
+                                            success: true,
+                                            error: None,
+                                        },
+                                        Err(invoke_error) => OpenWithResult {
+                                            success: false,
+                                            error: Some(format!(
+                                                "Failed to invoke handler: {}",
+                                                invoke_error
+                                            )),
+                                        },
+                                    };
                                 }
                             }
                         }
@@ -500,10 +491,6 @@ pub fn invoke_handler_for_file(handler_name: &str, file_path: &str) -> OpenWithR
                     }
                 }
             }
-        }
-
-        if needs_uninit {
-            CoUninitialize();
         }
 
         OpenWithResult {

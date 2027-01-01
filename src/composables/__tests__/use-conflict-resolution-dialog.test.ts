@@ -5,6 +5,7 @@
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { effectScope } from 'vue';
 import type { ConflictItem } from '@/stores/runtime/clipboard';
 
 const { toastErrorMock } = vi.hoisted(() => ({
@@ -164,6 +165,18 @@ describe('useConflictResolutionDialog', () => {
     await expect(resolutionPromise).resolves.toBeNull();
     expect(conflictDialogState.value.isOpen).toBe(false);
     expect(conflictDialogState.value.conflicts).toEqual([]);
+  });
+
+  it('releases pending drops when another request takes over or the pane closes', async () => {
+    const scope = effectScope();
+    const dialog = scope.run(() => useConflictResolutionDialog())!;
+    const first = dialog.showConflictDialog('copy', async () => [createConflictItem()]);
+    const second = dialog.showConflictDialog('move', async () => [createConflictItem()]);
+
+    await expect(first).resolves.toBeNull();
+    scope.stop();
+    await expect(second).resolves.toBeNull();
+    expect(dialog.conflictDialogState.value.isOpen).toBe(false);
   });
 
   it('reports conflict check failures and resolves as cancelled', async () => {

@@ -79,9 +79,7 @@ const {
 
 usePageDropZone({
   containerRef: dropContainerRef,
-  onDrop: (sourcePaths, targetPath, operation) => {
-    performDrop(sourcePaths, targetPath, operation);
-  },
+  onDrop: performDrop,
 });
 
 watch(() => route.query.tab, (tabQuery) => {
@@ -144,10 +142,7 @@ function formatRelativeTime(timestamp: number): string {
         v-model="activeTab"
         class="dashboard-page__tabs"
       >
-        <DashboardHero
-          :title="t('pages.dashboard')"
-          :subtitle="t('dashboard.subtitle')"
-        >
+        <DashboardHero>
           <TabsList class="dashboard-page__tabs-list">
             <TabsTrigger
               v-for="tab in dashboardTabs"

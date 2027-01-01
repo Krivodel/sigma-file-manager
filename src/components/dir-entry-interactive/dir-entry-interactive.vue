@@ -19,6 +19,7 @@ import { CONTEXT_MENU_OPEN_COUNT_KEY } from './index';
 import type { DirEntry } from '@/types/dir-entry';
 import type { DriveEntryMetadata } from '@/types/drive-info';
 import { getPathDisplayName } from '@/utils/normalize-path';
+import { useMiddleMouseClick } from '@/composables/use-middle-mouse-click';
 
 const props = withDefaults(defineProps<{
   path: string;
@@ -133,13 +134,10 @@ const dirEntry = computed<DirEntry>(() => {
   };
 });
 
-function handleMiddleClick(event: MouseEvent) {
-  if (event.button !== 1) return;
-  if (props.isFile) return;
+const startMiddleMouseClick = useMiddleMouseClick();
 
-  event.preventDefault();
-  event.stopPropagation();
-  openEntriesInNewTabs([dirEntry.value]);
+function handleMiddleClick(event: MouseEvent) {
+  startMiddleMouseClick(event, props.isFile ? undefined : () => openEntriesInNewTabs([dirEntry.value]));
 }
 
 function handleContextMenu() {

@@ -253,14 +253,16 @@ onBeforeUnmount(() => {
 
 .window-toolbar-primary-teleport-target {
   display: flex;
-  max-width: 50%;
+  min-width: 0;
+  flex: 1;
 }
 
-@media (width <= 1024px) {
-  .window-toolbar-primary-teleport-target {
-    display: flex;
-    max-width: 30%;
-  }
+.window-toolbar-primary-teleport-target:empty {
+  display: none;
+}
+
+.window-toolbar-primary-teleport-target:not(:empty) ~ .window-toolbar-spacer {
+  flex: 0 0 8px;
 }
 
 .window-toolbar-secondary-teleport-target {

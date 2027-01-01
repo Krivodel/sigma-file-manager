@@ -159,8 +159,8 @@ const hiddenSourcePathCount = computed(() => (
 .sigma-ui-toast-static__description {
   width: 100%;
   color: hsl(var(--muted-foreground));
-  font-size: 0.875rem;
-  line-height: 1.4;
+  font-size: 0.8125rem;
+  line-height: 1.3;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -171,8 +171,8 @@ const hiddenSourcePathCount = computed(() => (
   flex-direction: column;
   color: hsl(var(--muted-foreground));
   font-size: 0.8125rem;
-  gap: 0.25rem;
-  line-height: 1.35;
+  gap: 0.125rem;
+  line-height: 1.25;
 }
 
 .sigma-ui-toast-static__path {
@@ -193,7 +193,8 @@ const hiddenSourcePathCount = computed(() => (
   display: flex;
   width: 100%;
   align-items: center;
-  padding-top: 0.25rem;
+  justify-content: flex-end;
+  padding-top: 0.125rem;
 }
 
 .sigma-ui-toast-static__toolbar-buttons {

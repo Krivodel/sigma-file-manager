@@ -236,6 +236,7 @@ async function installManifestBinaryInner(
 
   function showProgressToast() {
     toast.custom(markRaw(ToastProgress), {
+      category: 'extensions',
       id: toastId,
       duration: Infinity,
       componentProps: {

@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DirEntry } from '@/types/dir-entry';
+import type { ListSortColumn } from '@/types/user-settings';
 import { sortFileBrowserEntries } from '../file-browser-sort';
 
 function createEntry(overrides: Partial<DirEntry>): DirEntry {
@@ -26,7 +27,7 @@ function createEntry(overrides: Partial<DirEntry>): DirEntry {
 }
 
 describe('sortFileBrowserEntries', () => {
-  it('sorts directories together with files by the active key', () => {
+  it('keeps folders before files while sorting their names', () => {
     const entries = [
       createEntry({
         name: 'alpha.txt',
@@ -47,10 +48,10 @@ describe('sortFileBrowserEntries', () => {
     ];
     const sorted = sortFileBrowserEntries(entries, 'name', 'asc');
 
-    expect(sorted.map(entry => entry.name)).toEqual(['alpha.txt', 'beta', 'zeta']);
+    expect(sorted.map(entry => entry.name)).toEqual(['beta', 'zeta', 'alpha.txt']);
   });
 
-  it('mixes directories and files by the active sort', () => {
+  it('sorts the folders and files independently by name and modification date', () => {
     const entries = [
       createEntry({
         name: 'zeta',
@@ -74,17 +75,62 @@ describe('sortFileBrowserEntries', () => {
     ];
 
     expect(sortFileBrowserEntries(entries, 'name', 'asc').map(entry => entry.name)).toEqual([
-      'alpha.txt',
       'beta',
       'zeta',
+      'alpha.txt',
     ]);
 
     expect(sortFileBrowserEntries(entries, 'modified', 'asc').map(entry => entry.name)).toEqual([
-      'alpha.txt',
       'beta',
       'zeta',
+      'alpha.txt',
     ]);
   });
+
+  it.each<ListSortColumn>(['name', 'kind', 'size', 'modified', 'created', 'items', 'links', 'linkStatus', 'tags'])(
+    'keeps folders first in both directions for %s without changing the source array', (column) => {
+      const entries = [
+        createEntry({
+          name: 'first.txt',
+          modified_time: 1,
+          created_time: 1,
+          size: 1,
+          item_count: 1,
+        }),
+        createEntry({
+          name: 'folder-b',
+          is_dir: true,
+          is_file: false,
+          modified_time: 3,
+          created_time: 3,
+        }),
+        createEntry({
+          name: 'last.txt',
+          modified_time: 5,
+          created_time: 5,
+          size: 500,
+          item_count: 500,
+        }),
+        createEntry({
+          name: 'folder-a',
+          is_dir: true,
+          is_file: false,
+          modified_time: 2,
+          created_time: 2,
+        }),
+      ];
+      const original = [...entries];
+
+      for (const direction of ['asc', 'desc'] as const) {
+        const sorted = sortFileBrowserEntries(entries, column, direction);
+        expect(sorted.map(entry => entry.is_dir)).toEqual([true, true, false, false]);
+      }
+
+      expect(sortFileBrowserEntries(entries, 'modified', 'desc').map(entry => entry.name))
+        .toEqual(['folder-b', 'folder-a', 'last.txt', 'first.txt']);
+      expect(entries).toEqual(original);
+    },
+  );
 
   it('keeps directories in existing order for size sort', () => {
     const entries = [

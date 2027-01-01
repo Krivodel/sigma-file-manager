@@ -2,7 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { mount, type VueWrapper } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent, nextTick, ref } from 'vue';
 import type { Ref } from 'vue';
 import {
@@ -23,6 +23,11 @@ import type { DragOperationType } from '../use-file-browser-drag';
 interface DragDropEventPayload {
   type: 'enter' | 'over' | 'leave' | 'drop';
   paths?: string[];
+  operation?: 'copy' | 'move';
+  dropId?: number;
+  virtualFiles?: boolean;
+  lockFolder?: boolean;
+  urls?: string[];
   position?: {
     x: number;
     y: number;
@@ -32,7 +37,12 @@ interface DragDropEventPayload {
 const setFocusMock = vi.fn();
 const registerLayerMock = vi.fn(() => 'drag-layer');
 const unregisterLayerMock = vi.fn();
-let dragDropHandler: ((event: { payload: DragDropEventPayload }) => void) | null = null;
+const listeners = new Map<string, (event: { payload: DragDropEventPayload }) => void>();
+const invokeMock = vi.fn();
+
+function send(payload: DragDropEventPayload) {
+  listeners.get('tauri://drag-' + payload.type)?.({ payload });
+}
 
 vi.mock('pinia', () => ({
   storeToRefs: () => ({
@@ -44,11 +54,9 @@ vi.mock('pinia', () => ({
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({
-    onDragDropEvent: (handler: (event: { payload: DragDropEventPayload }) => void) => {
-      dragDropHandler = handler;
-      return Promise.resolve(() => {
-        dragDropHandler = null;
-      });
+    listen: (name: string, handler: (event: { payload: DragDropEventPayload }) => void) => {
+      listeners.set(name, handler);
+      return Promise.resolve(() => listeners.delete(name));
     },
   }),
 }));
@@ -59,9 +67,8 @@ vi.mock('@tauri-apps/api/window', () => ({
   }),
 }));
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn(() => Promise.resolve(vi.fn())),
-}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
+vi.mock('@/components/ui/toaster', () => ({ toast: { error: vi.fn() } }));
 
 vi.mock('@/stores/runtime/dismissal-layer', () => ({
   useDismissalLayerStore: () => ({
@@ -116,8 +123,8 @@ async function mountExternalDrop() {
   const componentRef = ref<Element | null>(null);
   const currentPath = ref('/current');
   const entriesContainerRef = ref<Element | null>(null);
-  const onDrop = vi.fn<(sourcePaths: string[], targetPath: string, operation: DragOperationType) => void>();
-  const onUrlDrop = vi.fn<(urls: string[], targetPath: string) => void>();
+  const onDrop = vi.fn<(sourcePaths: string[], targetPath: string, operation: DragOperationType) => Promise<boolean>>();
+  const onUrlDrop = vi.fn<(urls: string[], targetPath: string) => Promise<boolean>>();
   let externalDrop = {} as ReturnType<typeof useFileBrowserExternalDrop>;
 
   const wrapper = mount(defineComponent({
@@ -156,12 +163,14 @@ async function mountExternalDrop() {
     entriesContainerRef: entriesContainerRef as Ref<Element>,
     externalDrop,
     onDrop,
+    onUrlDrop,
   };
 }
 
 describe('useFileBrowserExternalDrop', () => {
   beforeEach(() => {
-    dragDropHandler = null;
+    listeners.clear();
+    invokeMock.mockReset().mockResolvedValue(true);
     setFocusMock.mockClear();
     registerLayerMock.mockClear();
     unregisterLayerMock.mockClear();
@@ -193,7 +202,7 @@ describe('useFileBrowserExternalDrop', () => {
     expect(mounted.componentRef.value).toBeTruthy();
     expect(mounted.entriesContainerRef.value).toBeTruthy();
     expect(mounted.externalDrop).toBeTruthy();
-    expect(dragDropHandler).toBeTruthy();
+    expect(listeners.has('tauri://drag-drop')).toBe(true);
 
     setElementRect(mounted.componentRef.value, {
       left: 0,
@@ -205,14 +214,12 @@ describe('useFileBrowserExternalDrop', () => {
     const firstTarget = createDropTarget('folder-a');
     mounted.entriesContainerRef.value.append(firstTarget);
 
-    dragDropHandler?.({
-      payload: {
-        type: 'enter',
-        paths: ['source.txt'],
-        position: {
-          x: 50,
-          y: 50,
-        },
+    send({
+      type: 'enter',
+      paths: ['source.txt'],
+      position: {
+        x: 50,
+        y: 50,
       },
     });
 
@@ -227,13 +234,146 @@ describe('useFileBrowserExternalDrop', () => {
 
     expect(secondTarget.hasAttribute('data-drag-over')).toBe(true);
 
-    dragDropHandler?.({
-      payload: {
-        type: 'drop',
-        paths: ['source.txt'],
+    send({
+      type: 'drop',
+      paths: ['source.txt'],
+      position: {
+        x: 50,
+        y: 50,
       },
     });
 
     expect(mounted.onDrop).toHaveBeenCalledWith(['source.txt'], 'folder-b', 'move');
+  });
+
+  it('holds a temporary source until the operation completes and uses the release position', async () => {
+    const mounted = await mountExternalDrop();
+    mountedWrapper = mounted.wrapper;
+    setElementRect(mounted.componentRef.value, {
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 200,
+    });
+    mounted.entriesContainerRef.value.append(createDropTarget('folder-a'));
+    const paths = ['E:\\Temp\\7zXYZ\\demo.txt'];
+    let finish!: (value: boolean) => void;
+    mounted.onDrop.mockReturnValue(new Promise<boolean>((resolve) => {
+      finish = resolve;
+    }));
+
+    send({
+      type: 'enter',
+      paths: [],
+      position: {
+        x: 50,
+        y: 50,
+      },
+    });
+    send({
+      type: 'drop',
+      paths,
+      position: {
+        x: 150,
+        y: 50,
+      },
+      operation: 'copy',
+      dropId: 7,
+    });
+    await flushPromises();
+
+    expect(mounted.onDrop).toHaveBeenCalledWith(paths, '/current', 'copy');
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith('respond_external_drop', { id: 7 });
+    finish(true);
+    await flushPromises();
+    expect(invokeMock).toHaveBeenLastCalledWith('respond_external_drop', {
+      id: 7,
+      success: true,
+    });
+  });
+
+  it('cancels rejected transfers and excludes panes outside the drop position', async () => {
+    const mounted = await mountExternalDrop();
+    mountedWrapper = mounted.wrapper;
+    setElementRect(mounted.componentRef.value, {
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 200,
+    });
+    mounted.onDrop.mockResolvedValue(false);
+    const paths = ['C:\\a.txt', 'C:\\b.txt'];
+
+    send({
+      type: 'drop',
+      paths,
+      position: {
+        x: 20,
+        y: 20,
+      },
+      operation: 'move',
+      dropId: 8,
+    });
+    await flushPromises();
+    expect(mounted.onDrop).toHaveBeenCalledWith(paths, '/current', 'move');
+    expect(invokeMock).toHaveBeenLastCalledWith('respond_external_drop', {
+      id: 8,
+      success: false,
+    });
+
+    send({
+      type: 'drop',
+      paths,
+      position: {
+        x: 500,
+        y: 20,
+      },
+      dropId: 9,
+    });
+    await flushPromises();
+    expect(mounted.onDrop).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenLastCalledWith('respond_external_drop', {
+      id: 9,
+      success: false,
+    });
+  });
+
+  it('delegates virtual files to the Shell and handles URLs only once', async () => {
+    const mounted = await mountExternalDrop();
+    mountedWrapper = mounted.wrapper;
+    setElementRect(mounted.componentRef.value, {
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 200,
+    });
+    mounted.entriesContainerRef.value.append(createDropTarget('folder-a'));
+    const position = {
+      x: 50,
+      y: 50,
+    };
+    send({
+      type: 'drop',
+      paths: [],
+      position,
+      virtualFiles: true,
+      dropId: 10,
+    });
+    await flushPromises();
+    expect(invokeMock).toHaveBeenCalledWith('respond_external_drop', {
+      id: 10,
+      shellPath: 'folder-a',
+    });
+    const urls = ['https://example.org/a.png'];
+    send({
+      type: 'drop',
+      paths: [],
+      position,
+      urls,
+      lockFolder: true,
+    });
+    await flushPromises();
+    expect(mounted.onUrlDrop).toHaveBeenCalledExactlyOnceWith(urls, '/current');
+    expect(mounted.onDrop).not.toHaveBeenCalled();
   });
 });

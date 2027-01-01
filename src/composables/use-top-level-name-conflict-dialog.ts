@@ -2,7 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { ref } from 'vue';
+import { ref, onScopeDispose } from 'vue';
 import type { TopLevelNameConflictItem } from '@/utils/top-level-name-conflicts';
 
 export type TopLevelNameConflictDecision = 'rename' | 'merge';
@@ -38,10 +38,19 @@ export function useTopLevelNameConflictDialog() {
     topLevelNameConflictDialogState.value = createTopLevelNameConflictDialogState();
   }
 
+  let disposed = false;
+  onScopeDispose(() => {
+    disposed = true;
+    finishTopLevelNameConflictDialog(null);
+  }, true);
+
   function showTopLevelNameConflictDialog(conflicts: TopLevelNameConflictItem[]) {
     if (conflicts.length === 0) {
       return Promise.resolve(null);
     }
+
+    if (disposed) return Promise.resolve(null);
+    finishTopLevelNameConflictDialog(null);
 
     return new Promise<TopLevelNameConflictDecision | null>((resolve) => {
       topLevelNameConflictDialogState.value = {

@@ -259,6 +259,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
 
   function showClosedTabRestoredToast(path: string) {
     toast.custom(markRaw(ToastStatic), {
+      category: 'tabs',
       componentProps: {
         data: {
           title: t('tabs.closedTabRestored'),
@@ -271,6 +272,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
 
   function showNoClosedTabToRestoreToast() {
     toast.custom(markRaw(ToastStatic), {
+      category: 'tabs',
       componentProps: {
         data: {
           title: t('tabs.noClosedTabsToRestore'),
@@ -343,6 +345,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     currentWorkspace.value.currentTabIndex = 0;
     await openTabGroup(newTabGroup);
     toast.custom(markRaw(ToastStatic), {
+      category: 'tabs',
       componentProps: {
         data: {
           title: t('tabs.defaultTabOpened'),

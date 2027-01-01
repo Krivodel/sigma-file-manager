@@ -188,6 +188,7 @@ export function useAppUpdater() {
 
     function showProgressToast() {
       toast.custom(markRaw(ToastProgress), {
+        category: 'updates',
         id: toastId,
         duration: Infinity,
         componentProps: {
@@ -278,6 +279,7 @@ export function useAppUpdater() {
         ? `\n${t('notifications.portableUpdateSavedNextToApp')}`
         : '';
       toast.custom(markRaw(ToastStatic), {
+        category: 'updates',
         id: toastId,
         duration: Infinity,
         componentProps: {
@@ -312,6 +314,7 @@ export function useAppUpdater() {
 
     if (hasInstaller) {
       toast.custom(markRaw(ToastStatic), {
+        category: 'updates',
         id: toastId,
         duration: 15000,
         componentProps: {
@@ -334,6 +337,7 @@ export function useAppUpdater() {
     }
 
     toast.custom(markRaw(ToastStatic), {
+      category: 'updates',
       id: toastId,
       duration: 15000,
       componentProps: {

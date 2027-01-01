@@ -82,7 +82,7 @@ import {
 import { getNavigatorPaneSwitchTarget } from '@/modules/navigator/utils/navigator-pane-switch';
 import { getPathDisplayName } from '@/utils/normalize-path';
 import { findLaunchRevealPane } from '@/modules/navigator/utils/launch-reveal-pane';
-import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
+import { useFileOperationUndoStore } from '@/stores/runtime/file-operation-undo';
 
 type FileBrowserInstance = InstanceType<typeof FileBrowser> & {
   rootElement?: HTMLElement | null;
@@ -142,7 +142,7 @@ const {
   handleTopLevelNameConflictRename: handleInternalDropTopLevelNameConflictRename,
   handleTopLevelNameConflictMerge: handleInternalDropTopLevelNameConflictMerge,
   handleTopLevelNameConflictCancel: handleInternalDropTopLevelNameConflictCancel,
-  performDrop: performInternalDrop,
+  performDropWithPaths: performInternalDrop,
 } = useFileDropOperation();
 
 async function handleInternalDrop(
@@ -150,13 +150,13 @@ async function handleInternalDrop(
   destinationPath: string,
   operation: DragOperationType,
 ): Promise<boolean> {
-  const didTransferAnyItem = await performInternalDrop(
+  const transfer = await performInternalDrop(
     items.map(item => item.path),
     destinationPath,
     operation,
   );
 
-  if (!didTransferAnyItem) {
+  if (!transfer.transferred) {
     return false;
   }
 
@@ -169,6 +169,7 @@ async function handleInternalDrop(
   }
 
   await refreshFileBrowsersAtPaths([...pathsToRefresh]);
+  selectTransferredPaths(destinationPath, transfer.destinationPaths);
   return true;
 }
 
@@ -377,6 +378,7 @@ async function copyClipboardImageTo(destinationPath: string) {
 
   await dirSizesStore.refreshSizesAfterCopyMove([], destinationPath, [destinationPath]);
   await refreshFileBrowsersAtPaths([destinationPath]);
+  if (result.path) selectTransferredPaths(destinationPath, [result.path]);
 }
 
 const externalClipboardRestFootprintPx = ref(0);
@@ -563,6 +565,17 @@ function setPaneRef(element: FileBrowserInstance | null, tabId: string) {
   }
   else {
     paneRefsMap.value.delete(tabId);
+  }
+}
+
+function selectTransferredPaths(destinationPath: string, paths: string[]) {
+  if (!paths.length) return;
+  const panes = new Set([...paneRefsMap.value.values(), singlePaneRef.value]);
+
+  for (const pane of panes) {
+    if (pane?.currentPath && arePathsEquivalent(pane.currentPath, destinationPath)) {
+      pane.requestSelectEntriesAfterRefresh?.(destinationPath, paths);
+    }
   }
 }
 
@@ -801,6 +814,7 @@ function handleCopyShortcut() {
   if (selectedText !== null) {
     void navigator.clipboard.writeText(selectedText).then(() => {
       toast.custom(markRaw(ToastStatic), {
+        category: 'clipboard',
         componentProps: {
           data: {
             title: t('notifications.copied'),
@@ -839,6 +853,7 @@ async function handleCopyCurrentDirectoryPathShortcut() {
     try {
       await navigator.clipboard.writeText(actionContext.actionTargetPathsText);
       toast.custom(markRaw(ToastStatic), {
+        category: 'clipboard',
         componentProps: {
           data: {
             title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
@@ -862,6 +877,7 @@ async function handleCopyCurrentDirectoryPathShortcut() {
   try {
     await navigator.clipboard.writeText(currentPath);
     toast.custom(markRaw(ToastStatic), {
+      category: 'clipboard',
       componentProps: {
         data: {
           title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
@@ -1296,7 +1312,10 @@ function registerShortcutHandlers() {
   shortcutsStore.registerHandler('delete', handleDeleteShortcut);
   shortcutsStore.registerHandler('deletePermanently', handleDeletePermanentlyShortcut);
   shortcutsStore.registerHandler('undoDelete', async () => {
-    const restoredPaths = await useDeleteJobsStore().undoLastTrashWithPaths();
+    const restoredPaths = await useFileOperationUndoStore().undoLast().catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error));
+      return [];
+    });
     if (restoredPaths.length === 0) return false;
     const pane = getActivePaneRef();
     const currentPath = pane?.currentPath;
@@ -1393,6 +1412,7 @@ onUnmounted(() => {
         <InfoPanel
           v-if="showInfoPanel"
           :selected-entry="infoPanelEntry"
+          :selected-entries="selectedEntries"
           :is-current-dir="selectedEntries.length === 0 && !!currentDirEntry"
           @rename="handleRenameFromInfoPanel"
         />
@@ -1557,6 +1577,7 @@ onUnmounted(() => {
             >
               <InfoPanel
                 :selected-entry="infoPanelEntry"
+                :selected-entries="selectedEntries"
                 :is-current-dir="selectedEntries.length === 0 && !!currentDirEntry"
                 @rename="handleRenameFromInfoPanel"
               />

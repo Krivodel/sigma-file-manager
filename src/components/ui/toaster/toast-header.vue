@@ -92,7 +92,7 @@ const formattedTitle = computed(() => {
   width: 100%;
   min-width: 0;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.125rem;
 }
 
 .sigma-ui-toast-header__row {
@@ -100,14 +100,14 @@ const formattedTitle = computed(() => {
   width: 100%;
   min-width: 0;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.375rem;
 }
 
 .sigma-ui-toast-header__title-prefix {
   overflow: hidden;
   min-width: 0;
   flex-shrink: 1;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -119,7 +119,7 @@ const formattedTitle = computed(() => {
   min-width: 0;
   max-width: 50%;
   align-items: center;
-  padding: 4px 8px;
+  padding: 2px 4px;
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius-sm);
   background-color: hsl(var(--secondary) / 50%);
@@ -139,7 +139,7 @@ const formattedTitle = computed(() => {
 
 .sigma-ui-toast-header__count-tag {
   flex-shrink: 0;
-  padding: 2px 8px;
+  padding: 1px 4px;
   border-radius: 4px;
   background-color: hsl(var(--muted));
   font-size: 0.75rem;
@@ -150,7 +150,7 @@ const formattedTitle = computed(() => {
   width: 100%;
   min-width: 0;
   color: hsl(var(--foreground) / 75%);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   overflow-wrap: anywhere;
   white-space: normal;

@@ -53,6 +53,7 @@ function toastDeleteSuccess(
     : 'notifications.deletedNItems';
 
   showOperationToast({
+    category: 'delete',
     title: i18n.global.t(titleKey, { totalAmount: deletedCount }),
     paths: { sources: payload.deletedPaths },
     duration: 2500,
@@ -69,39 +70,6 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
       getUndo: StartDeleteJobOptions['getUndo'];
     }
   >();
-  const trashUndoHistory: Array<{
-    paths: string[];
-    undo: UndoAction;
-    expiresAt: number;
-  }> = [];
-
-  function rememberTrashUndo(payload: DeleteJobFinishedPayload, getUndo: StartDeleteJobOptions['getUndo']): UndoAction | null {
-    const action = payload.useTrash ? getUndo?.(payload.deletedPaths) : null;
-    if (!action) return null;
-
-    let running = false;
-    let completed = false;
-    const record = {
-      paths: [...payload.deletedPaths],
-      expiresAt: Date.now() + 10 * 60 * 1000,
-      undo: async () => {
-        if (running || completed) return;
-        running = true;
-
-        try {
-          await action();
-          completed = true;
-          const index = trashUndoHistory.indexOf(record);
-          if (index >= 0) trashUndoHistory.splice(index, 1);
-        }
-        finally {
-          running = false;
-        }
-      },
-    };
-    trashUndoHistory.push(record);
-    return record.undo;
-  }
 
   async function ensureEventListeners() {
     if (eventUnlisteners.value.length > 0) {
@@ -164,7 +132,7 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
         }
         else if (payload.success) {
           statusCenterStore.completeOperation(payload.jobId, 'completed');
-          toastDeleteSuccess(payload, rememberTrashUndo(payload, handlers.getUndo));
+          toastDeleteSuccess(payload, payload.useTrash ? handlers.getUndo?.(payload.deletedPaths) ?? null : null);
           handlers.resolve({
             success: true,
             cancelled: false,
@@ -183,6 +151,8 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
             errorText,
           );
           toast.custom(markRaw(ToastStatic), {
+            category: 'delete',
+            isError: true,
             componentProps: {
               data: {
                 title: fallbackError,
@@ -244,26 +214,9 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
     await invoke<boolean>('cancel_delete_job', { jobId });
   }
 
-  async function undoLastTrashWithPaths(): Promise<string[]> {
-    while (trashUndoHistory.length > 0) {
-      const record = trashUndoHistory[trashUndoHistory.length - 1];
-
-      if (Date.now() > record.expiresAt) {
-        trashUndoHistory.pop();
-        continue;
-      }
-
-      await record.undo();
-      return record.paths;
-    }
-
-    return [];
-  }
-
   return {
     ensureEventListeners,
     startJob,
     cancelJob,
-    undoLastTrashWithPaths,
   };
 });
