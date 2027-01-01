@@ -5,6 +5,9 @@
 import {
   computed, shallowRef, watch, type Ref, type ComputedRef,
 } from 'vue';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { isArchiveLocation } from '@/utils/archive-paths';
+import { isVirtualLocationPath } from '@/utils/virtual-locations';
 import type { DirEntry } from '@/types/dir-entry';
 import type { ListSortColumn, ListSortDirection } from '@/types/user-settings';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
@@ -25,6 +28,7 @@ import { isMediaListColumnId } from '@/utils/media-details';
 import { isAlwaysHiddenWindowsSystemEntry } from '@/utils/is-always-hidden-windows-system-entry';
 
 type DirectoryContents = {
+  path?: string;
   entries: DirEntry[];
 };
 
@@ -48,6 +52,68 @@ export function useFileBrowserEntries(
     quickSearchCache.value = createFileBrowserQuickSearchCache();
   });
 
+  const descendants = shallowRef<DirEntry[]>([]);
+  const isSearching = shallowRef(false);
+
+  watch([dirContents, filterQuery, showHiddenFiles, showSystemFiles], ([contents, value, includeHidden, includeSystem], _, onCleanup) => {
+    descendants.value = [];
+    isSearching.value = false;
+    const root = contents?.path;
+    const query = value.trim();
+    if (!root || !query || isVirtualLocationPath(root) || isArchiveLocation(root)) return;
+
+    let cancelled = false;
+    let running = false;
+    let publishTimer: ReturnType<typeof setTimeout> | undefined;
+    const id = crypto.randomUUID();
+    const matches: DirEntry[] = [];
+
+    function publish() {
+      publishTimer = undefined;
+      descendants.value = matches.slice();
+    }
+
+    const timer = setTimeout(async () => {
+      running = true;
+      isSearching.value = true;
+      const matchesSearch = createFileBrowserQuickSearchMatcher(query, dirSizesStore);
+      // Narrow ordinary name searches before IPC. Structured queries use the full local matcher.
+      const needle = /^[\p{L}_.-]+$/u.test(query) ? query.toLowerCase() : '';
+      const results = new Channel<DirEntry[]>((batch) => {
+        if (cancelled) return;
+        for (const entry of batch) {
+          if (matchesSearch(entry)) matches.push(entry);
+        }
+        if (!publishTimer && matches.length !== descendants.value.length) {
+          publishTimer = setTimeout(publish, 200);
+        }
+      });
+      try {
+        await invoke('search_descendants', { id, root, needle, includeHidden, includeSystem, results });
+      }
+      catch (error) {
+        if (!cancelled) console.warn('Subfolder search failed', error);
+      }
+      finally {
+        running = false;
+        if (!cancelled) {
+          isSearching.value = false;
+          if (publishTimer) {
+            clearTimeout(publishTimer);
+            publish();
+          }
+        }
+      }
+    }, 200);
+
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+      clearTimeout(publishTimer);
+      if (running) void invoke('cancel_descendant_search', { id }).catch(console.warn);
+    });
+  }, { immediate: true });
+
   function isHiddenFile(entry: DirEntry): boolean {
     return entry.is_hidden || entry.name.startsWith('.');
   }
@@ -65,6 +131,8 @@ export function useFileBrowserEntries(
       if (!showSystemFiles.value && (entry.is_system || isAlwaysHiddenWindowsSystemEntry(entry.path, entry.name))) return false;
       return !matchesSearch || matchesSearch(entry);
     });
+
+    if (descendants.value.length) items = items.concat(descendants.value);
 
     if (applySort.value) {
       const column = sortColumn.value ?? 'name';
@@ -121,5 +189,6 @@ export function useFileBrowserEntries(
   return {
     entries,
     isDirectoryEmpty,
+    isSearching,
   };
 }

@@ -58,7 +58,7 @@ const DASHBOARD_TABS = ['favorites', 'tagged', 'frequent', 'history'] as const;
 
 type DashboardTab = typeof DASHBOARD_TABS[number];
 
-const activeTab = useRestoredChoice('dashboard', DASHBOARD_TABS, 'favorites');
+const activeTab = useRestoredChoice('dashboard', DASHBOARD_TABS, 'favorites', true);
 const dropContainerRef = ref<HTMLElement | null>(null);
 
 const {

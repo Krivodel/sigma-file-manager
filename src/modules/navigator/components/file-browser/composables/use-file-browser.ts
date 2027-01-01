@@ -24,6 +24,7 @@ import { isTrashedEntry } from '@/utils/trash-entry';
 import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
 import { useFileBrowserNavigation } from './use-file-browser-navigation';
 import { useFileBrowserSelection } from './use-file-browser-selection';
+import { canonicalizePath, getParentDirectory } from '@/utils/normalize-path';
 import { useFileBrowserEntries } from './use-file-browser-entries';
 import { useFileBrowserFilter } from './use-file-browser-filter';
 import { useFileBrowserFocus } from './use-file-browser-focus';
@@ -174,6 +175,7 @@ function setupNavigationDataSource(
   const applySort = computed(() => shouldApplyNavigatorSort(options.layout()));
   const {
     entries: filteredEntries,
+    isSearching,
     isDirectoryEmpty: filteredIsDirectoryEmpty,
   } = useFileBrowserEntries(
     navigation.dirContents,
@@ -209,7 +211,7 @@ function setupNavigationDataSource(
     isDirectoryEmpty: computed(() => filteredIsDirectoryEmpty.value),
     dirContents: navigation.dirContents,
     isLoading: navigation.isLoading,
-    isRefreshing: navigation.isRefreshing,
+    isRefreshing: computed(() => navigation.isRefreshing.value || isSearching.value),
     error: navigation.error,
     pathInput: navigation.pathInput,
     canGoBack: navigation.canGoBack,
@@ -400,10 +402,17 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     dataSource.pendingBackSelectionPath.value = null;
   });
 
+  function entryDescription(entry: DirEntry) {
+    const description = options.entryDescription?.(entry);
+    if (description || !dataSource.filterQuery.value.trim()) return description;
+    const parent = getParentDirectory(entry.path);
+    return canonicalizePath(parent) === canonicalizePath(dataSource.currentPath.value) ? undefined : parent;
+  }
+
   const virtualLayout = useFileBrowserVirtualLayout({
     entries: dataSource.entries,
     layout: options.layout,
-    entryDescription: options.entryDescription,
+    entryDescription,
     increaseFileViewGaps: () => increaseFileViewGaps.value,
     listRowHeight: () => listRowHeight.value,
     grouping: () => grouping.value,
@@ -702,7 +711,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     await virtualLayout.scrollToPath(firstEntry.path);
   }
 
-  watch([dataSource.filterQuery, dataSource.entries], ([filterQuery], _oldValue, onCleanup) => {
+  watch([dataSource.filterQuery, dataSource.entries], ([filterQuery], [oldQuery], onCleanup) => {
     let isCancelled = false;
 
     onCleanup(() => {
@@ -712,6 +721,8 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     if (!filterQuery.trim() || options.selectsFirstMatch?.() === false) {
       return;
     }
+
+    if (filterQuery === oldQuery && selection.selectedEntries.value.length) return;
 
     if (selection.pendingFocusRequest.value != null) {
       return;
@@ -739,6 +750,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     showHiddenFiles: dataSource.showHiddenFiles,
     grouping,
     entries: visualEntries,
+    entryDescription,
     entriesBeforeEntryFilter: dataSource.entriesBeforeEntryFilter,
     currentPath: dataSource.currentPath,
     isDirectoryEmpty: dataSource.isDirectoryEmpty,

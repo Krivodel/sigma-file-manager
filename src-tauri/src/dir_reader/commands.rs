@@ -223,3 +223,28 @@ pub fn path_volume_is_case_sensitive(path: String) -> Result<bool, String> {
 pub async fn path_comparison_volume_roots() -> Result<Vec<String>, String> {
     crate::blocking_command::run(super::path_volume::resolve_path_comparison_volume_roots).await?
 }
+
+#[tauri::command]
+pub fn expand_address_path(path: String) -> String {
+    #[cfg(windows)]
+    if path.starts_with('%') {
+        if let Some(expanded) = crate::open_with::expand_environment_strings(&path) {
+            if std::path::Path::new(&expanded).is_absolute() {
+                return normalize_path(&expanded);
+            }
+        }
+    }
+    path
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn expands_windows_address_paths() {
+    let profile = std::env::var("USERPROFILE").unwrap();
+    assert_eq!(
+        expand_address_path("%userprofile%/AppData/LocalLow/NVIDIA".into()),
+        normalize_path(&format!("{profile}/AppData/LocalLow/NVIDIA"))
+    );
+    let unknown = "%SIGMA_UNKNOWN_ADDRESS_VARIABLE%/test";
+    assert_eq!(expand_address_path(unknown.into()), unknown);
+}

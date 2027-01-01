@@ -11,6 +11,7 @@ import {
   ArrowUpDownIcon,
   LayoutGridIcon,
   ListIcon,
+  TagIcon,
   Trash2Icon,
 } from '@lucide/vue';
 import { DirEntryInteractive } from '@/components/dir-entry-interactive';
@@ -25,13 +26,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ItemTagsField } from '@/components/ui/tag-selector';
+import { TagOverflowList } from '@/components/ui/tag-selector';
 import { useRestoredActiveTab, useRestoredChoice } from '@/composables/use-restored-active-tab';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { getPathDisplayName } from '@/utils/normalize-path';
 import { haveSameKeyOrder, reorderMatchingItems } from '@/utils/reorder-matching-items';
 import { getStaggerSlideUpBinding } from '@/utils/stagger-animation';
-import { pickRandomTagColor } from '@/utils/tag-colors';
+import { getTagsByIdsInListOrder } from '@/utils/item-tag-order';
 import { TAGGED_ITEM_SORT_MODES, sortTaggedItems } from '@/utils/tagged-item-sort';
 import { TAGGED_ITEM_TYPE_FILTERS, filterTaggedItemsByType } from '@/utils/tagged-item-type-filter';
 import { getDashboardTagSections, resolveSelectedTagId } from '@/utils/tagged-sections';
@@ -54,11 +55,10 @@ const router = useRouter();
 const userStatsStore = useUserStatsStore();
 const { openItem } = useDashboardItemOpener();
 
-const preferredTagId = useRestoredActiveTab('dashboard-tagged-tag', '');
+const preferredTagId = useRestoredActiveTab('dashboard-tagged-tag', '', true);
 const sortMode = useRestoredChoice('dashboard-tagged-sort', TAGGED_ITEM_SORT_MODES, 'custom');
 const itemLayout = useRestoredChoice('dashboard-tagged-layout', ITEM_LAYOUTS, 'list');
 const typeFilter = useRestoredChoice('dashboard-tagged-type-filter', TAGGED_ITEM_TYPE_FILTERS, 'all');
-const activeTagSelectorPath = ref<string | null>(null);
 const isClearAllConfirmOpen = ref(false);
 
 const taggedItems = computed(() => userStatsStore.taggedItems);
@@ -93,8 +93,6 @@ const visibleItems = computed(() => {
 const { getSizeLabel } = useDashboardItemSizes(visibleItems);
 
 watch(selectedTagId, (tagId) => {
-  activeTagSelectorPath.value = null;
-
   if (tagId && tagId !== preferredTagId.value) {
     preferredTagId.value = tagId;
   }
@@ -132,36 +130,8 @@ async function handleItemsReorder(nextItems: TaggedItem[]) {
   await userStatsStore.setTaggedItems(nextTaggedItems);
 }
 
-function isTagSelectorActive(itemPath: string): boolean {
-  return activeTagSelectorPath.value === itemPath;
-}
-
-function openEntryTagSelector(itemPath: string) {
-  activeTagSelectorPath.value = itemPath;
-}
-
-function handleEntryTagsOpenChange(itemPath: string, open: boolean) {
-  if (!open && activeTagSelectorPath.value === itemPath) {
-    activeTagSelectorPath.value = null;
-  }
-}
-
 function openNavigatorToTagItems() {
   router.push({ name: 'navigator' });
-}
-
-async function handleToggleTagOnItem(item: TaggedItem, tagId: string) {
-  if (item.tagIds.includes(tagId)) {
-    await userStatsStore.removeTagFromItem(item.path, tagId);
-    return;
-  }
-
-  await userStatsStore.addTagToItem(item.path, tagId, item.isFile);
-}
-
-async function handleCreateTagForItem(item: TaggedItem, name: string) {
-  const newTag = await userStatsStore.createTag(name, pickRandomTagColor());
-  await userStatsStore.addTagToItem(item.path, newTag.id, item.isFile);
 }
 </script>
 
@@ -320,19 +290,10 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
                 <DashboardTaggedItemMeta :item="item" />
               </template>
               <template #details>
-                <ItemTagsField
-                  align="start"
-                  :tags="tags"
-                  :selected-tag-ids="item.tagIds"
-                  :is-selector-mounted="isTagSelectorActive(item.path)"
-                  @open="openEntryTagSelector(item.path)"
-                  @open-change="open => handleEntryTagsOpenChange(item.path, open)"
-                  @toggle-tag="(tagId) => handleToggleTagOnItem(item, tagId)"
-                  @create-tag="(name) => handleCreateTagForItem(item, name)"
-                  @rename-tag="userStatsStore.renameTag"
-                  @update-tag-color="userStatsStore.updateTagColor"
-                  @reorder-tags="userStatsStore.setTags"
-                />
+                <div class="dashboard-tagged-view__tags">
+                  <TagIcon :size="15" />
+                  <TagOverflowList :tags="getTagsByIdsInListOrder(tags, item.tagIds)" />
+                </div>
               </template>
             </EntryCard>
           </DirEntryInteractive>
@@ -440,14 +401,16 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
   height: 32px;
 }
 
-.dashboard-tagged-view__items .item-tags-field__static,
-.dashboard-tagged-view__items .item-tags-field .tag-selector__trigger {
+.dashboard-tagged-view__tags {
+  display: flex;
+  min-width: 0;
+  align-items: center;
   gap: 8px;
+  pointer-events: none;
 }
 
-.dashboard-tagged-view__items .item-tags-field {
-  height: auto;
-  min-height: 22px;
+.dashboard-tagged-view__items .entry-card__hitbox {
+  z-index: 2;
 }
 
 .dashboard-tagged-view__items .tag-selector__badge {

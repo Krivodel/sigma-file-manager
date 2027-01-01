@@ -17,7 +17,7 @@ mod macos;
 #[cfg(target_os = "windows")]
 pub(crate) use utils::prepare_shell_path as shell_path;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::{file_resource_icon, hbitmap_to_rgba};
+pub(crate) use windows::{expand_environment_strings, file_resource_icon, hbitmap_to_rgba};
 
 pub use types::{
     GetAssociatedProgramsResult, GetShellContextMenuResult, NeighborOrder, OpenWithResult,

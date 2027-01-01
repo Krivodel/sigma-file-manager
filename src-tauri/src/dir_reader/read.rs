@@ -20,7 +20,7 @@ use super::types::{
 };
 
 #[derive(Debug, Clone, Copy)]
-struct ReadEntryOptions {
+pub(super) struct ReadEntryOptions {
     include_shortcut_targets: bool,
     include_hard_link_counts: bool,
     include_item_counts: bool,
@@ -186,7 +186,7 @@ pub(super) fn is_blacklisted_windows_system_path(path: &Path) -> bool {
     )
 }
 
-fn should_skip_path(path: &Path) -> bool {
+pub(super) fn should_skip_path(path: &Path) -> bool {
     #[cfg(windows)]
     {
         is_blacklisted_windows_system_path(path)
@@ -563,7 +563,7 @@ fn read_entry(path: &Path, options: ReadEntryOptions) -> Option<DirEntry> {
     describe_entry(path, &fs::symlink_metadata(path).ok()?, options)
 }
 
-fn describe_entry(
+pub(super) fn describe_entry(
     path: &Path,
     symlink_metadata: &fs::Metadata,
     options: ReadEntryOptions,

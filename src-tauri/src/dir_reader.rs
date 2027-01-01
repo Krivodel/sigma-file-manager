@@ -4,6 +4,7 @@
 
 mod blocking_timeout;
 mod commands;
+mod descendants;
 mod drives;
 mod drives_platform;
 mod mount;
@@ -24,6 +25,7 @@ pub use types::{
 };
 
 pub use commands::*;
+pub use descendants::*;
 #[cfg(target_os = "linux")]
 pub(crate) use mount::unescape_mount_field;
 pub(crate) use path_volume::path_is_on_network_volume;

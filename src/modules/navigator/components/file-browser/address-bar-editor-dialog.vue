@@ -45,7 +45,7 @@ import { usePlatformStore } from '@/stores/runtime/platform';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { matchesShortcut, useShortcutsStore } from '@/stores/runtime/shortcuts';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
-import { expandLeadingTilde } from '@/utils/expand-leading-tilde';
+import { expandCopiedPath } from '@/utils/expand-leading-tilde';
 import normalizePath, { canonicalizePath, getPathDisplayName, resolveDotSegments } from '@/utils/normalize-path';
 import {
   resolveDirEntry,
@@ -386,6 +386,12 @@ watch(entryModeGroups, (groups) => {
   }
 }, { immediate: true });
 
+async function expandEditorPath(input: string, home: string): Promise<string> {
+  const path = expandCopiedPath(input, home);
+  if (!/^%[^%/]+%/.test(path)) return path;
+  return invoke<string>('expand_address_path', { path }).catch(() => path);
+}
+
 async function readDir(path: string): Promise<DirContents> {
   const currentDirContents = props.currentDirContents;
 
@@ -446,10 +452,10 @@ function addressBarHistoryStepListsDirectory(step: string): boolean {
 function initialAddressBarHistoryStep(
   typedQuery: string,
   expandedQuery: string,
-  queryExpandsTilde: boolean,
+  queryWasExpanded: boolean,
   homeDirectory: string,
 ): string {
-  if (!queryExpandsTilde) {
+  if (!queryWasExpanded) {
     return typedQuery;
   }
 
@@ -598,8 +604,8 @@ async function refreshSuggestions(
   const requestId = ++suggestionRequestId;
   const normalizedTrimmedQuery = normalizePath(nextQuery).trim();
   const homeDirectory = userPathsStore.userPaths.homeDir;
-  const expandedQuery = expandLeadingTilde(normalizedTrimmedQuery, homeDirectory);
-  const queryExpandsTilde = expandedQuery !== normalizedTrimmedQuery;
+  const expandedQuery = await expandEditorPath(normalizedTrimmedQuery, homeDirectory);
+  const queryWasExpanded = expandedQuery !== normalizedTrimmedQuery;
 
   let modeForResolve: AddressBarEditorMode = 'entry';
 
@@ -607,7 +613,7 @@ async function refreshSuggestions(
     let pathExistsOnFilesystem = false;
 
     if (
-      !queryExpandsTilde
+      !queryWasExpanded
       && addressBarTrimmedQueryLooksLikeFilesystemPath(normalizedTrimmedQuery)
     ) {
       pathExistsOnFilesystem = await invokePathExistsForAddressBar(normalizedTrimmedQuery);
@@ -617,7 +623,7 @@ async function refreshSuggestions(
       return;
     }
 
-    modeForResolve = queryExpandsTilde || pathExistsOnFilesystem
+    modeForResolve = queryWasExpanded || pathExistsOnFilesystem
       ? 'path'
       : 'entry';
   }
@@ -636,7 +642,7 @@ async function refreshSuggestions(
       initialAddressBarHistoryStep(
         nextQuery,
         expandedQuery,
-        queryExpandsTilde,
+        queryWasExpanded,
         homeDirectory,
       ),
     ];
@@ -853,7 +859,7 @@ function getActiveEntry(): DirEntry | null {
 }
 
 async function resolveTypedQueryEntry(typedQuery: string): Promise<DirEntry | null> {
-  const expandedQuery = expandLeadingTilde(
+  const expandedQuery = await expandEditorPath(
     normalizePath(typedQuery).trim(),
     userPathsStore.userPaths.homeDir,
   );
@@ -1046,7 +1052,7 @@ async function maybeHandleNavigatorPaneShortcut(event: KeyboardEvent): Promise<b
       return true;
     }
 
-    const trimmedQueryNormalized = expandLeadingTilde(
+    const trimmedQueryNormalized = await expandEditorPath(
       normalizePath(query.value).trim(),
       userPathsStore.userPaths.homeDir,
     );

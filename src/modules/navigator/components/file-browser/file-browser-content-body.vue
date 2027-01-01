@@ -5,7 +5,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { FolderOpenIcon, Trash2Icon } from '@lucide/vue';
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -26,13 +26,26 @@ const props = withDefaults(defineProps<{
 });
 
 const ctx = useFileBrowserContext();
+const showLoading = ref(false);
+
+watch(ctx.isLoading, (loading, _, onCleanup) => {
+  showLoading.value = false;
+  if (!loading) return;
+  const timer = window.setTimeout(() => {
+    showLoading.value = true;
+  }, 250);
+  onCleanup(() => window.clearTimeout(timer));
+}, { immediate: true });
+
 const { t } = useI18n();
 const isRecycleBin = computed(() => isRecycleBinVirtualPath(ctx.currentPath.value));
 </script>
 
 <template>
   <div class="file-browser__content-body">
-    <FileBrowserLoading v-if="ctx.isLoading.value" />
+    <template v-if="ctx.isLoading.value">
+      <FileBrowserLoading v-if="showLoading" />
+    </template>
 
     <FileBrowserError
       v-else-if="ctx.error.value"

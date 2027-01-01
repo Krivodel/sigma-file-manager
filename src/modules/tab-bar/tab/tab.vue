@@ -410,7 +410,38 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.tab[is-active="true"].tab--active-title-bold .tab__segment {
+.tab[is-active="true"].tab--active-title-bold .tab__title {
+  font-weight: 700;
+}
+
+.tab::after {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 92%;
+  height: 1px;
+  background-color: hsl(var(--background-2) / 0%);
+  box-shadow: 0 0 6px hsl(var(--background-2) / 0%);
+  content: "";
+  transform: translateX(-50%);
+}
+
+.tab[is-active="true"]::after {
+  background-color: hsl(var(--primary) / 40%);
+  box-shadow: 0 0 8px hsl(var(--primary) / 90%);
+}
+
+.tab:hover {
+  background-color: hsl(var(--background-2) / 70%);
+}
+
+.tab[data-drag-over] {
+  background-color: var(--drop-target-background);
+  outline: var(--drop-target-outline);
+  outline-offset: var(--drop-target-outline-offset);
+}
+
+.tab__segment {
   display: flex;
   min-width: 0;
   flex: 1;
@@ -434,7 +465,7 @@ onBeforeUnmount(() => {
 }
 
 .tab[is-active="true"] .tab__divider {
-  --tab-divider-color: var(--tab-accent);
+  --tab-divider-color: hsl(var(--primary));
 }
 
 .tab__title {

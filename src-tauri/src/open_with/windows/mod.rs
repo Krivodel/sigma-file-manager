@@ -11,6 +11,7 @@ mod selection_context_menu;
 mod shell_menu;
 mod stuck_extensions;
 mod utils;
+pub(crate) use utils::expand_environment_strings;
 
 pub use associated_programs::get_associated_programs_impl;
 pub use associated_programs::invoke_handler_for_files;

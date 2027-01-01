@@ -227,7 +227,7 @@ provideFileBrowserContext({
   navigateToHome: fb.navigateToHome,
   refresh: fb.refresh,
   requestFocusEntryAfterRefresh: fb.requestFocusEntryAfterRefresh,
-  entryDescription: props.entryDescription,
+  entryDescription: fb.entryDescription,
   requestArchiveEncoding,
   requestConflictResolution: loadConflicts => fb.showConflictDialog('copy', loadConflicts),
 });

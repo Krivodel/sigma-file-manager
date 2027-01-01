@@ -352,6 +352,10 @@ function emptyDirectory(path: string): DirContents {
 
 function mockAddressBarInvoke(homeEntries: DirEntry[] = []) {
   invokeMock.mockImplementation(async (command: string, args?: { path?: string }) => {
+    if (command === 'expand_address_path') {
+      return args?.path?.replace(/^%USERPROFILE%/i, 'C:/Users/aleks');
+    }
+
     if (command === 'read_dir' && args?.path === 'C:/Users/aleks' && homeEntries.length > 0) {
       return {
         ...emptyDirectory('C:/Users/aleks'),
@@ -623,6 +627,19 @@ describe('address bar editor dialog', () => {
 
     expect(inputElement.selectionStart).toBe(0);
     expect(inputElement.selectionEnd).toBe(inputElement.value.length);
+    wrapper.unmount();
+  });
+
+  it('expands a Windows profile path on immediate Enter from search mode', async () => {
+    mockAddressBarInvoke();
+    const wrapper = mountAddressBarEditor();
+    await openEditor(wrapper, 'entry');
+    const input = wrapper.get('input');
+    await input.setValue('%USERPROFILE%\\AppData\\LocalLow\\NVIDIA');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.emitted('openDirectory')).toEqual([['C:/Users/aleks/AppData/LocalLow/NVIDIA']]);
+    await waitForSuggestionDebounce();
     wrapper.unmount();
   });
 
