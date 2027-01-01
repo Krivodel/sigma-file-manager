@@ -59,7 +59,7 @@ const isDrawerOpen = ref(false);
         orientation="compact"
       />
       <Button
-        size="xs"
+        size="sm"
         variant="ghost"
         class="info-panel__expand-btn"
         @click="isDrawerOpen = true"
@@ -125,6 +125,10 @@ const isDrawerOpen = ref(false);
     border-radius: var(--radius-xs);
     grid-column: 1;
     grid-row: 1 / 3;
+  }
+
+  .info-panel :deep(.info-panel-preview__media-fit-toggle) {
+    display: none;
   }
 
   .info-panel :deep(.info-panel-preview) svg {

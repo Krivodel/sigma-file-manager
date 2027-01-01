@@ -5,195 +5,187 @@
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { createPinia, setActivePinia } from 'pinia';
-import { useFileOperationUndoStore } from '@/stores/runtime/file-operation-undo';
-import {
-  createMoveUndo,
-  createRenameUndo,
-  createTrashUndo,
-  rememberRenameUndo,
-} from '@/composables/file-operation-undo';
+import { createRecordStep } from '@/composables/file-operation-undo';
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
-  toast: vi.fn(),
-  startJob: vi.fn(),
+  calls: [] as string[],
   recordMovedPaths: vi.fn(),
-  recordRenamedPath: vi.fn(),
-  recordStrandedRename: vi.fn(),
+  recordRenamedPaths: vi.fn(),
+  handlePathsDeleted: vi.fn(),
   handleDirectoryContentsChanged: vi.fn(),
   restoreItems: vi.fn(),
   restoreFolderSettings: vi.fn(),
-  platform: { isMacOS: false },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 vi.mock('@/localization', () => ({ i18n: { global: { t: (key: string) => key } } }));
-vi.mock('@/utils/operation-toast', () => ({ showOperationToast: mocks.toast }));
 vi.mock('@/composables/record-moved-paths', () => ({ recordMovedPaths: mocks.recordMovedPaths }));
-vi.mock('@/composables/record-renamed-path', () => ({
-  recordRenamedPath: mocks.recordRenamedPath,
-  recordStrandedRename: mocks.recordStrandedRename,
-}));
+vi.mock('@/composables/record-renamed-path', () => ({ recordRenamedPaths: mocks.recordRenamedPaths }));
 vi.mock('@/stores/runtime/copy-move-jobs', () => ({
-  useCopyMoveJobsStore: () => ({ startJob: mocks.startJob }),
+  useCopyMoveJobsStore: () => ({ ensureEventListeners: vi.fn() }),
+}));
+vi.mock('@/stores/runtime/status-center', () => ({
+  useStatusCenterStore: () => ({
+    addOperation: vi.fn(),
+    updateOperation: vi.fn(),
+    completeOperation: vi.fn(),
+  }),
 }));
 vi.mock('@/stores/runtime/dir-sizes', () => ({
   useDirSizesStore: () => ({ invalidate: vi.fn() }),
 }));
-vi.mock('@/stores/runtime/platform', () => ({ usePlatformStore: () => mocks.platform }));
 vi.mock('@/stores/storage/workspaces', () => ({
   useWorkspacesStore: () => ({
     handleDirectoryContentsChanged: mocks.handleDirectoryContentsChanged,
+    handlePathsDeleted: vi.fn(),
   }),
 }));
 vi.mock('@/stores/storage/user-stats', () => ({
   useUserStatsStore: () => ({
-    getItemsUnderPaths: () => 'stored items',
+    getItemsUnderPaths: ([path]: string[]) => `items of ${path}`,
     restoreItems: mocks.restoreItems,
+    handlePathsDeleted: mocks.handlePathsDeleted,
   }),
 }));
 vi.mock('@/stores/storage/user-settings', () => ({
   useUserSettingsStore: () => ({
-    getFolderSettingsUnderPaths: () => 'folder settings',
+    getFolderSettingsUnderPaths: ([path]: string[]) => `settings of ${path}`,
     restoreFolderSettings: mocks.restoreFolderSettings,
+    handlePathsDeleted: vi.fn(),
   }),
 }));
 
+function answer(outcome: Record<string, unknown>) {
+  mocks.invoke.mockResolvedValueOnce({
+    cancelled: false,
+    movedPaths: [],
+    removedPaths: [],
+    restoredPaths: [],
+    changedFolders: [],
+    failures: [],
+    failedCount: 0,
+    reverseId: null,
+    remainingId: null,
+    ...outcome,
+  });
+}
+
 beforeEach(() => {
-  setActivePinia(createPinia());
   vi.clearAllMocks();
-  mocks.platform.isMacOS = false;
-});
-
-describe('rename undo', () => {
-  it('records a silent rename that Ctrl+Z can restore', async () => {
-    mocks.invoke.mockResolvedValue({ success: true });
-    rememberRenameUndo('/docs/old.txt', '/docs/new.txt');
-    expect(mocks.toast).not.toHaveBeenCalled();
-    expect(await useFileOperationUndoStore().undoLast()).toEqual(['/docs/old.txt']);
-    expect(mocks.invoke).toHaveBeenCalledWith('rename_item', {
-      sourcePath: '/docs/new.txt',
-      newName: 'old.txt',
-    });
-    expect(mocks.recordRenamedPath).toHaveBeenCalledWith('/docs/new.txt', '/docs/old.txt');
-  });
-
-  it('renames the item back', async () => {
-    mocks.invoke.mockResolvedValue({ success: true });
-
-    await createRenameUndo('/docs/old.txt', '/docs/new.txt')();
-
-    expect(mocks.invoke).toHaveBeenCalledWith('rename_item', {
-      sourcePath: '/docs/new.txt',
-      newName: 'old.txt',
-    });
-    expect(mocks.recordRenamedPath).toHaveBeenCalledWith('/docs/new.txt', '/docs/old.txt');
-  });
-
-  it('reports a failed rename without recording it', async () => {
-    mocks.invoke.mockResolvedValue({
-      success: false,
-      error: 'taken',
-    });
-
-    await expect(createRenameUndo('/docs/old.txt', '/docs/new.txt')()).rejects.toThrow('taken');
-    expect(mocks.recordRenamedPath).not.toHaveBeenCalled();
+  mocks.calls.length = 0;
+  mocks.recordMovedPaths.mockImplementation(async () => {
+    mocks.calls.push('recorded');
   });
 });
 
-describe('move undo', () => {
-  it('restores exact original names and records the reverse move', async () => {
-    const pairs = [{
-      from: '/one/a.txt',
-      to: '/target/a (1).txt',
-    }, {
-      from: '/two/b.txt',
-      to: '/target/b.txt',
-    }];
-    const restored = pairs.map(pair => ({
-      from: pair.to,
-      to: pair.from,
-    }));
-    mocks.invoke.mockResolvedValue({
-      success: true,
-      moved_paths: restored,
+describe('createRecordStep', () => {
+  it('runs the record that Rust returned for the way back', async () => {
+    answer({
+      movedPaths: [{
+        from: '/docs/new.txt',
+        to: '/docs/old.txt',
+      }],
+      changedFolders: ['/docs'],
+      reverseId: 8,
     });
-    await createMoveUndo(pairs)?.();
-    expect(mocks.invoke).toHaveBeenCalledWith('restore_moved_items', { movedPaths: pairs });
-    expect(mocks.recordMovedPaths).toHaveBeenCalledWith(restored);
-    expect(mocks.handleDirectoryContentsChanged).toHaveBeenCalledWith(['/one', '/target', '/two']);
+    const step = createRecordStep({ recordId: 7 }, {
+      title: 'renamed',
+      isRename: true,
+    });
+
+    const result = await step!.run('undo');
+    expect(mocks.invoke.mock.calls[0]).toMatchObject(['undo_file_operation', { recordId: 7 }]);
+    expect(mocks.recordRenamedPaths).toHaveBeenCalledWith([{
+      from: '/docs/new.txt',
+      to: '/docs/old.txt',
+    }]);
+    // A second refresh of the folder would clear the selection.
+    expect(mocks.handleDirectoryContentsChanged).not.toHaveBeenCalled();
+    expect(result.remaining).toBeNull();
+
+    answer({});
+    await result.reverse!.run('redo');
+    expect(mocks.invoke.mock.calls[1]).toMatchObject(['undo_file_operation', { recordId: 8 }]);
   });
 
-  it('retries only items that were not restored on a partial failure', async () => {
-    const pairs = [{
+  it('tells the follower of a move the original paths, before saved paths change on a redo', async () => {
+    const follower = {
+      movedBack: vi.fn(async (paths: string[]) => {
+        mocks.calls.push(`back ${paths}`);
+      }),
+      movedAgain: vi.fn(async (paths: string[]) => {
+        mocks.calls.push(`again ${paths}`);
+      }),
+    };
+    const there = {
       from: '/one/a.txt',
       to: '/target/a.txt',
-    }, {
-      from: '/two/b.txt',
-      to: '/target/b.txt',
-    }];
-    mocks.invoke.mockResolvedValueOnce({
-      success: false,
-      error: 'occupied',
-      moved_paths: [{
-        from: '/target/a.txt',
-        to: '/one/a.txt',
+    };
+    answer({
+      movedPaths: [{
+        from: there.to,
+        to: there.from,
       }],
+      reverseId: 2,
     });
-    const undo = createMoveUndo(pairs)!;
-    await expect(undo()).rejects.toThrow('occupied');
-    mocks.invoke.mockResolvedValueOnce({
-      success: true,
-      moved_paths: [{
-        from: '/target/b.txt',
-        to: '/two/b.txt',
-      }],
+    const undone = await createRecordStep({ recordId: 1 }, {
+      title: 'moved',
+      follower,
+    })!.run('undo');
+    answer({ movedPaths: [there] });
+    await undone.reverse!.run('redo');
+
+    expect(mocks.calls).toEqual(['recorded', 'back /one/a.txt', 'again /one/a.txt', 'recorded']);
+  });
+
+  it('brings back what was stored about an item each time the item comes back', async () => {
+    answer({
+      restoredPaths: ['/docs/a.txt'],
+      reverseId: 2,
     });
-    await undo();
-    expect(mocks.invoke).toHaveBeenLastCalledWith('restore_moved_items', { movedPaths: [pairs[1]] });
+    const restored = await createRecordStep({ recordId: 1 }, {
+      title: 'trashed',
+      storedData: {
+        items: 'first items',
+        folderSettings: 'first settings',
+      } as never,
+    })!.run('undo');
+    expect(mocks.restoreItems).toHaveBeenLastCalledWith('first items', ['/docs/a.txt']);
+    expect(mocks.restoreFolderSettings).toHaveBeenLastCalledWith('first settings', ['/docs/a.txt']);
+
+    answer({
+      removedPaths: ['/docs/a.txt'],
+      reverseId: 3,
+    });
+    const removed = await restored.reverse!.run('redo');
+    expect(mocks.handlePathsDeleted).toHaveBeenCalledWith(['/docs/a.txt']);
+
+    answer({ restoredPaths: ['/docs/a.txt'] });
+    await removed.reverse!.run('undo');
+    expect(mocks.restoreItems).toHaveBeenLastCalledWith('items of /docs/a.txt', ['/docs/a.txt']);
   });
 
-  it('does not offer undo for an empty operation', () => {
-    expect(createMoveUndo([])).toBeNull();
-  });
+  it('explains why an item was kept and passes system errors through', async () => {
+    answer({
+      failures: [
+        {
+          path: '/docs/a.txt',
+          reason: 'English text',
+          kind: 'changed',
+        },
+        {
+          path: '/docs/b.txt',
+          reason: 'Access is denied. (os error 5)',
+          kind: null,
+        },
+      ],
+      failedCount: 2,
+    });
 
-  it('does not treat a merged destination folder as an exclusively moved folder', () => {
-    expect(createMoveUndo([
-      {
-        from: '/one/folder/a.txt',
-        to: '/target/folder/a.txt',
-      },
-      {
-        from: '/one/folder',
-        to: '/target/folder',
-      },
-    ])).toBeNull();
-  });
-});
+    const { failedItems } = await createRecordStep({ recordId: 1 }, { title: 'copied' })!.run('undo');
 
-describe('trash undo', () => {
-  it('restores the items and what was stored about them', async () => {
-    mocks.invoke.mockResolvedValue(undefined);
-
-    await createTrashUndo(['/docs/a.txt'])?.();
-
-    expect(mocks.invoke).toHaveBeenCalledWith('restore_trashed_items', { paths: ['/docs/a.txt'] });
-    expect(mocks.restoreItems).toHaveBeenCalledWith('stored items');
-    expect(mocks.restoreFolderSettings).toHaveBeenCalledWith('folder settings');
-    expect(mocks.handleDirectoryContentsChanged).toHaveBeenCalledWith(['/docs']);
-  });
-
-  it('keeps stored data removed when the restore fails', async () => {
-    mocks.invoke.mockRejectedValue('not found');
-
-    await expect(createTrashUndo(['/docs/a.txt'])?.()).rejects.toBe('not found');
-    expect(mocks.restoreItems).not.toHaveBeenCalled();
-  });
-
-  it('is not offered on macOS', () => {
-    mocks.platform.isMacOS = true;
-
-    expect(createTrashUndo(['/docs/a.txt'])).toBeNull();
+    expect(failedItems?.items.map(item => item.reason))
+      .toEqual(['failedItems.reasons.changed', 'Access is denied. (os error 5)']);
   });
 });

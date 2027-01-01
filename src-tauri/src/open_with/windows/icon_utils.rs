@@ -7,7 +7,20 @@ use std::path::Path;
 use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 
+const MAX_ICON_DIMENSION: u32 = 256;
+
 pub unsafe fn hbitmap_to_base64_png(hbitmap: HBITMAP) -> Option<String> {
+    let (rgba_pixels, width, height) = hbitmap_to_rgba(hbitmap)?;
+
+    if width > MAX_ICON_DIMENSION || height > MAX_ICON_DIMENSION {
+        return None;
+    }
+
+    rgba_to_base64_png(&rgba_pixels, width, height)
+}
+
+/// The rows go from top to bottom. The colors stay premultiplied if the bitmap has them that way.
+pub unsafe fn hbitmap_to_rgba(hbitmap: HBITMAP) -> Option<(Vec<u8>, u32, u32)> {
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, GetDIBits, GetObjectW, SelectObject, BITMAP, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
@@ -32,7 +45,7 @@ pub unsafe fn hbitmap_to_base64_png(hbitmap: HBITMAP) -> Option<String> {
     let width = bmp.bmWidth;
     let height = bmp.bmHeight.abs();
 
-    if width <= 0 || height <= 0 || width > 256 || height > 256 {
+    if width <= 0 || height <= 0 {
         let _ = DeleteDC(hdc);
         return None;
     }
@@ -90,7 +103,7 @@ pub unsafe fn hbitmap_to_base64_png(hbitmap: HBITMAP) -> Option<String> {
         }
     }
 
-    rgba_to_base64_png(&rgba_pixels, width as u32, height as u32)
+    Some((rgba_pixels, width as u32, height as u32))
 }
 
 unsafe fn hicon_to_base64_png(hicon: HICON) -> Option<String> {
@@ -227,4 +240,54 @@ fn extract_icon_from_module(module_path: &str, resource_index: i32) -> Option<St
         let _ = DestroyIcon(large_icon);
         data_uri
     }
+}
+
+// Some Windows sessions return E_PENDING even for local executable icons.
+// Read the registered resource directly without launching the associated app.
+pub(crate) fn file_resource_icon(path: &Path) -> Option<String> {
+    use windows::core::{HSTRING, PCWSTR, PWSTR};
+    use windows::Win32::UI::Shell::{
+        AssocQueryStringW, SHGetStockIconInfo, ASSOCF_NONE, ASSOCSTR_DEFAULTICON,
+        SHGSI_ICONLOCATION, SHSTOCKICONINFO, SIID_APPLICATION,
+    };
+    let ext = path.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("exe") {
+        if let Some(icon) = extract_icon_from_module(path.to_str()?, 0) {
+            return Some(icon);
+        }
+        // An empty .exe probe has no embedded resource.
+        let mut info = SHSTOCKICONINFO {
+            cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe { SHGetStockIconInfo(SIID_APPLICATION, SHGSI_ICONLOCATION, &mut info) }.ok()?;
+        let path = info.szPath;
+        let module = String::from_utf16_lossy(&path[..path.iter().position(|&x| x == 0)?]);
+        return extract_icon_from_module(&module, info.iIcon);
+    }
+    let mut buffer = [0u16; 1024];
+    let mut len = buffer.len() as u32;
+    if unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_DEFAULTICON,
+            &HSTRING::from(format!(".{ext}")),
+            PCWSTR::null(),
+            PWSTR(buffer.as_mut_ptr()),
+            &mut len,
+        )
+    }
+    .is_ok()
+        && len > 1
+    {
+        let location = String::from_utf16_lossy(&buffer[..len as usize - 1]);
+        let (module, index) = split_icon_location(&location);
+        let module = module.trim_matches('"');
+        if Path::new(module).is_absolute() && !module.starts_with(r"\\") {
+            if let Some(icon) = extract_icon_from_module(module, index.unwrap_or(0)) {
+                return Some(icon);
+            }
+        }
+    }
+    None
 }

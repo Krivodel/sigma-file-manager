@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed, ref } from 'vue';
 import type { DirEntry } from '@/types/dir-entry';
 import type { Tab } from '@/types/workspaces';
@@ -21,10 +22,11 @@ import FileBrowserOpenWithDialog from './file-browser-open-with-dialog.vue';
 import FileBrowserInboundDragOverlay from './file-browser-inbound-drag-overlay.vue';
 import FileBrowserConflictDialog from './file-browser-conflict-dialog.vue';
 import FileBrowserTopLevelConflictDialog from './file-browser-top-level-conflict-dialog.vue';
-import PermanentDeleteConfirmDialog from './permanent-delete-confirm-dialog.vue';
+import DeleteConfirmDialog from './delete-confirm-dialog.vue';
 import AddressBarEditorDialog from './address-bar-editor-dialog.vue';
 import type { AddressBarEditorMode } from './address-bar-editor-utils';
-import ArchiveOptionsDialog, { type ArchiveOptions } from './archive-options-dialog.vue';
+import type { FileBrowserEntryRank } from './file-browser-entry-groups';
+import ArchiveEncodingDialog, { type ArchiveEncodingChoice } from './archive-encoding-dialog.vue';
 
 const props = withDefaults(defineProps<{
   tab?: Tab;
@@ -38,6 +40,12 @@ const props = withDefaults(defineProps<{
   trackRelativeTime?: boolean;
   isActivePane?: boolean;
   isSplitView?: boolean;
+  entryFilter?: (entry: DirEntry) => boolean;
+  isEntryDimmed?: (entry: DirEntry) => boolean;
+  entryRank?: FileBrowserEntryRank;
+  interceptFileOpen?: boolean;
+  selectsFirstMatch?: boolean;
+  rejectsPath?: (path: string) => boolean;
 }>(), {
   tab: undefined,
   paneIndex: undefined,
@@ -48,6 +56,12 @@ const props = withDefaults(defineProps<{
   trackRelativeTime: true,
   isActivePane: undefined,
   isSplitView: false,
+  entryFilter: undefined,
+  isEntryDimmed: undefined,
+  entryRank: undefined,
+  interceptFileOpen: false,
+  selectsFirstMatch: true,
+  rejectsPath: undefined,
 });
 
 const emit = defineEmits<{
@@ -76,6 +90,11 @@ const fb = useFileBrowser({
   isActivePane: () => props.isActivePane ?? (props.paneIndex === 0 || props.paneIndex === undefined),
   entryDescription: props.entryDescription,
   scrollStateKey: getScrollStateKey,
+  entryFilter: () => props.entryFilter,
+  entryRank: () => props.entryRank,
+  interceptFileOpen: props.interceptFileOpen,
+  selectsFirstMatch: () => props.selectsFirstMatch,
+  rejectsPath: path => props.rejectsPath?.(path) ?? false,
 });
 
 const externalClipboardContext = useExternalClipboardContext();
@@ -102,41 +121,26 @@ const footerStyle = computed(() => {
     : undefined;
 });
 
-const permanentDeleteIsOpen = fb.permanentDeleteConfirm.isOpen;
-const permanentDeletePendingEntries = fb.permanentDeleteConfirm.pendingEntries;
+const deleteIsOpen = fb.deleteConfirm.isOpen;
+const deletePendingPaths = fb.deleteConfirm.pendingPaths;
 
-const showArchiveOptions = ref(false);
-const archiveNeedsPassword = ref(false);
-const archiveNeedsEncoding = ref(false);
+const showArchiveEncoding = ref(false);
 const archiveDetectedEncoding = ref<string | undefined>(undefined);
-const archiveOptionsResolver = ref<((options: ArchiveOptions | null) => void) | null>(null);
+const archiveEncodingResolver = ref<((choice: ArchiveEncodingChoice | null) => void) | null>(null);
 
-function requestArchiveOptions(
-  needsPassword = false,
-  needsEncoding = false,
-  detectedEncoding?: string,
-): Promise<ArchiveOptions | null> {
-  archiveNeedsPassword.value = needsPassword;
-  archiveNeedsEncoding.value = needsEncoding;
+function requestArchiveEncoding(detectedEncoding?: string): Promise<ArchiveEncodingChoice | null> {
   archiveDetectedEncoding.value = detectedEncoding;
-  showArchiveOptions.value = true;
+  showArchiveEncoding.value = true;
   return new Promise((resolve) => {
-    archiveOptionsResolver.value = resolve;
+    archiveEncodingResolver.value = resolve;
   });
 }
 
-function onArchiveOptionsConfirmed(options: ArchiveOptions) {
-  showArchiveOptions.value = false;
-  const resolve = archiveOptionsResolver.value;
-  archiveOptionsResolver.value = null;
-  resolve?.(options);
-}
-
-function onArchiveOptionsCancelled() {
-  showArchiveOptions.value = false;
-  const resolve = archiveOptionsResolver.value;
-  archiveOptionsResolver.value = null;
-  resolve?.(null);
+function answerArchiveEncoding(choice: ArchiveEncodingChoice | null) {
+  showArchiveEncoding.value = false;
+  const resolve = archiveEncodingResolver.value;
+  archiveEncodingResolver.value = null;
+  resolve?.(choice);
 }
 
 const { openCopiedPath } = useOpenCopiedPath({
@@ -148,6 +152,22 @@ function openAddressBarEditor(mode: AddressBarEditorMode) {
   addressBarEditorRef.value?.open(mode);
 }
 
+function openNewDirectory() {
+  if (fb.error.value) {
+    return;
+  }
+
+  fb.openNewItemDialog('directory');
+}
+
+function openNewFile() {
+  if (fb.error.value) {
+    return;
+  }
+
+  fb.openNewItemDialog('file');
+}
+
 async function revealAddressBarEntry(parentPath: string, entryPath: string) {
   fb.armFocusRevealStaleRestoreGuard();
   fb.requestFocusEntryAfterRefresh(parentPath, entryPath);
@@ -155,16 +175,19 @@ async function revealAddressBarEntry(parentPath: string, entryPath: string) {
 }
 
 provideFileBrowserContext({
+  showHiddenFiles: fb.showHiddenFiles,
   grouping: fb.grouping,
   entries: fb.entries,
   directoryEntryCount: computed(() => fb.dirContents.value?.total_count ?? 0),
   currentPath: fb.currentPath,
   isLoading: fb.isLoading,
   isLinkMetadataLoading: fb.isLinkMetadataLoading,
+  isMediaSortLoading: fb.isMediaSortLoading,
   isDirectoryEmpty: fb.isDirectoryEmpty,
   error: fb.error,
   selectedEntries: fb.selectedEntries,
   isEntrySelected: fb.isEntrySelected,
+  isEntryDimmed: entry => props.isEntryDimmed?.(entry) ?? false,
   contextMenu: fb.contextMenu,
   getImageThumbnail: fb.getImageThumbnail,
   getImageThumbnailPlaceholder: fb.getImageThumbnailPlaceholder,
@@ -172,11 +195,14 @@ provideFileBrowserContext({
   cancelImageThumbnail: fb.cancelImageThumbnail,
   getVideoThumbnail: fb.getVideoThumbnail,
   cancelVideoThumbnail: fb.cancelVideoThumbnail,
+  getShellThumbnail: fb.getShellThumbnail,
+  cancelShellThumbnail: fb.cancelShellThumbnail,
   setEntriesContainerRef: fb.setEntriesContainerRef,
   setScrollViewportRef: fb.setScrollViewportRef,
   handleVirtualScroll: fb.handleVirtualScroll,
   virtualRows: fb.virtualRows,
   visibleVirtualRows: fb.visibleVirtualRows,
+  tabStopPath: fb.tabStopPath,
   activeGridSectionRow: fb.activeGridSectionRow,
   virtualTotalSize: fb.virtualTotalSize,
   virtualOffsetY: fb.virtualOffsetY,
@@ -196,11 +222,13 @@ provideFileBrowserContext({
   createLinksForEntries: fb.createLinksForEntries,
   openOpenWithDialog: fb.openOpenWithDialog,
   openNewItemDialog: fb.openNewItemDialog,
+  unlockCurrentArchive: fb.unlockCurrentArchive,
+  navigateToPath: fb.navigateToPath,
   navigateToHome: fb.navigateToHome,
   refresh: fb.refresh,
   requestFocusEntryAfterRefresh: fb.requestFocusEntryAfterRefresh,
   entryDescription: props.entryDescription,
-  requestArchiveOptions,
+  requestArchiveEncoding,
   requestConflictResolution: loadConflicts => fb.showConflictDialog('copy', loadConflicts),
 });
 
@@ -209,6 +237,11 @@ defineExpose({
   isFilterOpen: fb.isFilterOpen,
   filterQuery: fb.filterQuery,
   currentPath: fb.currentPath,
+  pathInput: fb.pathInput,
+  parentPath: fb.parentPath,
+  canGoBack: fb.canGoBack,
+  entries: fb.entries,
+  entriesBeforeEntryFilter: fb.entriesBeforeEntryFilter,
   selectedEntries: fb.selectedEntries,
   toggleFilter: fb.toggleFilter,
   focusFilter: fb.focusFilter,
@@ -220,6 +253,7 @@ defineExpose({
   openFile: fb.openFile,
   clearSelection: fb.clearSelection,
   selectAll: fb.selectAll,
+  scrollToPath: fb.scrollToPath,
   requestFocusEntryAfterRefresh: fb.requestFocusEntryAfterRefresh,
   requestSelectEntriesAfterRefresh: fb.requestSelectEntriesAfterRefresh,
   armFocusRevealStaleRestoreGuard: fb.armFocusRevealStaleRestoreGuard,
@@ -275,8 +309,8 @@ defineExpose({
       @navigate-to="fb.navigateToPath"
       @open-file="fb.openFile"
       @open-address-editor="openAddressBarEditor('path')"
-      @create-new-directory="fb.openNewItemDialog('directory')"
-      @create-new-file="fb.openNewItemDialog('file')"
+      @create-new-directory="openNewDirectory"
+      @create-new-file="openNewFile"
       @filter-input-focused="fb.clearFilterInputFocusRequest"
     />
     <AddressBarEditorDialog
@@ -332,7 +366,10 @@ defineExpose({
       @close="fb.closeOpenWithDialog"
     />
 
-    <Transition name="cross-pane-drop-overlay">
+    <Transition
+      name="cross-pane-drop-overlay"
+      :css="!!motion.standard"
+    >
       <div
         v-if="fb.isCrossPaneTarget.value && !fb.isExternalMode"
         class="cross-pane-drop-overlay"
@@ -344,7 +381,7 @@ defineExpose({
       :is-active="fb.isExternalDragActive.value"
       :item-count="fb.externalDragItemCount.value"
       :operation-type="fb.externalDragOperationType.value"
-      :is-url-drop="fb.isUrlDrop.value"
+      :is-copy-only="fb.isCopyOnlyDrop.value"
       :current-dir-locked="fb.isCurrentDirLocked.value"
       :targeting-entry="fb.isTargetingEntry.value"
     />
@@ -366,20 +403,20 @@ defineExpose({
       @cancel="fb.handleTopLevelNameConflictCancel"
     />
 
-    <PermanentDeleteConfirmDialog
-      :open="permanentDeleteIsOpen"
-      :entries="permanentDeletePendingEntries"
-      @update:open="fb.permanentDeleteConfirm.handleOpenChange"
-      @confirm="fb.permanentDeleteConfirm.handleConfirm"
+    <DeleteConfirmDialog
+      :open="deleteIsOpen"
+      :paths="deletePendingPaths"
+      :protected-items="fb.deleteConfirm.isProtected.value"
+      :trash-unavailable="fb.deleteConfirm.isTrashUnavailable.value"
+      @update:open="fb.deleteConfirm.handleOpenChange"
+      @confirm="fb.deleteConfirm.handleConfirm"
     />
 
-    <ArchiveOptionsDialog
-      :open="showArchiveOptions"
-      :needs-password="archiveNeedsPassword"
-      :needs-encoding="archiveNeedsEncoding"
+    <ArchiveEncodingDialog
+      :open="showArchiveEncoding"
       :detected-encoding="archiveDetectedEncoding"
-      @update:open="(open: boolean) => { if (!open) onArchiveOptionsCancelled() }"
-      @confirm="onArchiveOptionsConfirmed"
+      @update:open="(open: boolean) => { if (!open) answerArchiveEncoding(null) }"
+      @confirm="answerArchiveEncoding"
     />
   </div>
 </template>
@@ -414,11 +451,11 @@ defineExpose({
 }
 
 .cross-pane-drop-overlay-enter-active {
-  transition: opacity 0.15s ease-out;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .cross-pane-drop-overlay-leave-active {
-  transition: opacity 0.1s ease-in;
+  transition: opacity var(--motion-quick) ease-in;
 }
 
 .cross-pane-drop-overlay-enter-from,

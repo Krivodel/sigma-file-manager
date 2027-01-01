@@ -46,7 +46,7 @@ import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { matchesShortcut, useShortcutsStore } from '@/stores/runtime/shortcuts';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
 import { expandLeadingTilde } from '@/utils/expand-leading-tilde';
-import normalizePath, { canonicalizePath, getPathDisplayName } from '@/utils/normalize-path';
+import normalizePath, { canonicalizePath, getPathDisplayName, resolveDotSegments } from '@/utils/normalize-path';
 import {
   resolveDirEntry,
   resolveDirectoryContents,
@@ -70,6 +70,7 @@ import {
   getAddressBarRevealTarget,
   isAddressBarDirectoryShortcutCandidate,
   resolveAddressBarGoUpQuery,
+  resolveAddressBarPathForBrowse,
   resolveAddressBarSuggestions,
   type AddressBarEditorMode,
   type AddressBarSuggestion,
@@ -125,17 +126,16 @@ const SUGGESTION_DEBOUNCE_MS = 120;
 const COLLAPSIBLE_GROUP_HEADER_HEIGHT_PX = 38;
 const GROUP_HEADING_HEIGHT_PX = 28;
 const SUGGESTION_ROW_HEIGHT_PX = 32;
-const hintKeyLabels = {
-  navigate: 'Up/Down',
-  expand: 'Tab',
-  open: 'Enter',
-  reveal: 'Ctrl+Enter',
-  close: 'Escape',
-};
-
 const { t } = useI18n();
 const shortcutsStore = useShortcutsStore();
 const platformStore = usePlatformStore();
+const hintKeyLabels = computed(() => ({
+  navigate: 'Up/Down',
+  expand: 'Tab',
+  open: 'Enter',
+  reveal: platformStore.isMacOS ? '⌘Enter' : 'Ctrl+Enter',
+  close: 'Escape',
+}));
 const userPathsStore = useUserPathsStore();
 const userStatsStore = useUserStatsStore();
 const { userDirectories, refresh: refreshUserDirectories } = useUserDirectories();
@@ -173,7 +173,7 @@ const dialogOpen = computed({
   },
 });
 
-const inputPlaceholder = computed(() => t('settings.addressBar.enterValidPath'));
+const inputPlaceholder = computed(() => t('addressBar.enterValidPath'));
 
 function getUserDirectorySuggestionDisplayName(directory: UserDirectory): string {
   const customTitle = directory.customTitle?.trim();
@@ -191,12 +191,12 @@ function getUserDirectorySuggestionDisplayName(directory: UserDirectory): string
 
 const entryModeGroups = computed(() => {
   const groups: AddressBarSuggestionGroup[] = [
-    createLocationsSuggestionGroup(t('locations')),
+    createLocationsSuggestionGroup(t('drives.locationsTitle')),
   ];
 
   const recentGroup = createRecentSuggestionGroup(
     userStatsStore.sortedHistory,
-    t('settings.addressBar.recent'),
+    t('addressBar.recent'),
     RECENT_ENTRY_LIMIT,
   );
 
@@ -213,7 +213,7 @@ const entryModeGroups = computed(() => {
     groups.push(
       createUserDirectoriesSuggestionGroup(
         userDirectoryRows,
-        t('settings.addressBar.userLocations'),
+        t('addressBar.userLocations'),
       ),
     );
   }
@@ -222,7 +222,7 @@ const entryModeGroups = computed(() => {
     groups.push(
       createSystemDrivesSuggestionGroup(
         stableDriveListSnapshot.value,
-        platformStore.isWindows ? t('drives') : t('locations'),
+        platformStore.isWindows ? t('drives.title') : t('drives.locationsTitle'),
       ),
     );
   }
@@ -231,7 +231,7 @@ const entryModeGroups = computed(() => {
     ...createTaggedSuggestionGroups(
       userStatsStore.taggedItems,
       userStatsStore.tags,
-      t('quickAccess.unknownTagGroup'),
+      t('tags.unknownTag'),
     ),
   );
 
@@ -435,8 +435,8 @@ async function applyEditorQueryWithoutDebouncedWatch(nextQueryExact: string): Pr
   suppressDebouncedSuggestionsOnQueryMutation.value = true;
   query.value = nextQueryExact;
   suppressDebouncedSuggestionsOnQueryMutation.value = false;
-  await refreshSuggestions(nextQueryExact);
   await moveAddressBarInputCaretToEndAfterPaint(nextQueryExact);
+  await refreshSuggestions(nextQueryExact);
 }
 
 function addressBarHistoryStepListsDirectory(step: string): boolean {
@@ -649,9 +649,9 @@ async function refreshSuggestions(
     queryAlreadyExpanded: true,
     mode: modeForResolve,
     currentPath: props.currentPath,
-    directoryGroupLabel: t('settings.addressBar.directoryEntries'),
-    exactGroupLabel: t('settings.addressBar.exactMatch'),
-    resultsGroupLabel: t('settings.addressBar.results'),
+    directoryGroupLabel: t('addressBar.directoryEntries'),
+    exactGroupLabel: t('addressBar.exactMatch'),
+    resultsGroupLabel: t('addressBar.results'),
     entryModeGroups: entryModeGroups.value,
     lastDirectoryEntries: lastDirectoryEntries.value,
     lookup: {
@@ -852,6 +852,35 @@ function getActiveEntry(): DirEntry | null {
   return suggestionState.value.exactEntry;
 }
 
+async function resolveTypedQueryEntry(typedQuery: string): Promise<DirEntry | null> {
+  const expandedQuery = expandLeadingTilde(
+    normalizePath(typedQuery).trim(),
+    userPathsStore.userPaths.homeDir,
+  );
+
+  if (!addressBarTrimmedQueryLooksLikeFilesystemPath(expandedQuery)) {
+    return null;
+  }
+
+  return resolveDirEntry(resolveAddressBarPathForBrowse(resolveDotSegments(expandedQuery)), PATH_LOOKUP_TIMEOUT_MS);
+}
+
+async function resolveEnterTargetEntry(): Promise<DirEntry | null> {
+  if (selectedIndex.value >= 0) {
+    return getActiveEntry();
+  }
+
+  const typedQuery = query.value;
+  const typedEntry = await resolveTypedQueryEntry(typedQuery);
+
+  if (typedEntry) {
+    return typedEntry;
+  }
+
+  await refreshSuggestions(typedQuery);
+  return getActiveEntry();
+}
+
 function moveSelection(offset: number): void {
   const rowTotal = flatNavigableRowCount.value;
 
@@ -966,23 +995,23 @@ async function openActiveEntry(): Promise<void> {
     return;
   }
 
-  const entry = getActiveEntry();
+  const entry = await resolveEnterTargetEntry();
 
-  if (!entry) {
+  if (!entry || !isOpen.value) {
     return;
   }
 
   await openEntry(entry);
 }
 
-function revealActiveEntry(): void {
+async function revealActiveEntry(): Promise<void> {
   if (isCollapsibleGroupHeaderSelected()) {
     return;
   }
 
-  const entry = getActiveEntry();
+  const entry = await resolveEnterTargetEntry();
 
-  if (!entry) {
+  if (!entry || !isOpen.value) {
     return;
   }
 
@@ -1115,7 +1144,7 @@ async function handleInputKeydown(event: KeyboardEvent): Promise<void> {
     event.stopPropagation();
 
     if (event.ctrlKey || event.metaKey) {
-      revealActiveEntry();
+      await revealActiveEntry();
       return;
     }
 
@@ -1181,7 +1210,7 @@ async function open(modeToOpen: AddressBarEditorMode): Promise<void> {
     directoryPath: null,
   };
 
-  await nextTick();
+  await moveAddressBarInputCaretToEndAfterPaint(initialQuery);
   await refreshSuggestions(query.value);
 
   void hydrateStableDriveListSnapshotFromRust().then(async () => {
@@ -1250,8 +1279,8 @@ defineExpose({
     command-ignore-filter
     :command-reset-search-term-on-blur="false"
     :command-reset-search-term-on-select="false"
-    :accessible-title="t('settings.addressBar.editAddress')"
-    :accessible-description="t('settings.addressBar.dialogAccessibleDescription')"
+    :accessible-title="t('addressBar.editAddress')"
+    :accessible-description="t('addressBar.dialogAccessibleDescription')"
   >
     <div ref="addressBarCommandInputMountReference">
       <CommandInput
@@ -1276,7 +1305,7 @@ defineExpose({
           v-if="flatNavigableRowCount === 0"
           class="address-bar-editor__empty"
         >
-          {{ t('settings.addressBar.noMatchingEntries') }}
+          {{ t('addressBar.noMatchingEntries') }}
         </div>
         <div
           v-else
@@ -1338,7 +1367,7 @@ defineExpose({
                 :item-index="virtualRow.item.navigationIndex"
                 :shows-path-beside-name="showsPathBesideSuggestionName"
                 :selected="virtualRow.item.navigationIndex === selectedIndex"
-                :recent-entry-remove-label="virtualRow.item.groupId === 'recent' ? t('settings.addressBar.removeRecentEntry') : undefined"
+                :recent-entry-remove-label="virtualRow.item.groupId === 'recent' ? t('addressBar.removeRecentEntry') : undefined"
                 @activate="openEntry(virtualRow.item.suggestion.entry)"
                 @remove-recent-entry="removeRecentHistoryRow(
                   virtualRow.item.suggestion,
@@ -1357,35 +1386,35 @@ defineExpose({
     <div class="address-bar-editor__hints">
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ hintKeyLabels.navigate }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.navigate') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.navigate') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ hintKeyLabels.expand }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.expand') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.expand') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ hintKeyLabels.open }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.open') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.open') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ hintKeyLabels.reveal }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.reveal') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.reveal') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ addressBarNavigatorShortcutHintLabels.navigateHistoryBack }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.historyBack') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.historyBack') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ addressBarNavigatorShortcutHintLabels.navigateHistoryForward }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.historyForward') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.historyForward') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ addressBarNavigatorShortcutHintLabels.goUpDirectory }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.goUp') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.goUp') }}</span>
       </div>
       <div class="address-bar-editor__hint-block">
         <span class="address-bar-editor__hint-key">{{ hintKeyLabels.close }}</span>
-        <span class="address-bar-editor__hint-label">{{ t('settings.addressBar.hints.close') }}</span>
+        <span class="address-bar-editor__hint-label">{{ t('addressBar.hints.close') }}</span>
       </div>
     </div>
   </CommandDialog>

@@ -28,7 +28,16 @@ import {
 } from '../external-clipboard-context';
 
 const invokeMock = vi.hoisted(() => vi.fn());
+const areAllOnShelfMock = vi.hoisted(() => vi.fn<(entries: DirEntry[]) => boolean>(() => false));
+const addEntriesWithToastMock = vi.hoisted(() => vi.fn());
 const convertFileSrcMock = vi.hoisted(() => vi.fn((path: string) => `asset://${path}`));
+
+vi.mock('@/stores/runtime/shelf', () => ({
+  useShelfStore: () => ({
+    areAllOnShelf: areAllOnShelfMock,
+    addEntriesWithToast: addEntriesWithToastMock,
+  }),
+}));
 
 vi.mock('@/stores/storage/user-settings', () => ({
   useUserSettingsStore: () => ({
@@ -62,7 +71,7 @@ vi.mock('@crabnebula/tauri-plugin-drag', () => ({
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string) => (key === 'image' ? 'Image' : key),
+    t: (key: string) => (key === 'common.image' ? 'Image' : key),
   }),
 }));
 
@@ -210,11 +219,28 @@ describe('external clipboard items popover', () => {
 
     expect(cards).toHaveLength(2);
     expect(cards[0].find('.external-clipboard-card__name').text()).toBe('infusion-demo.mp4');
-    expect(cards[0].find('.external-clipboard-card__details').text()).toBe('Videos · 100 B');
+    expect(cards[0].find('.external-clipboard-card__details').text()).toBe('Videos · \u2066100 B\u2069');
     expect(cards[0].attributes('title')).toBeUndefined();
-    expect(cards[0].findAll('button')).toHaveLength(1);
-    expect(cards[0].find('button').text()).toBe('fileBrowser.actions.paste');
-    expect(wrapper.text()).not.toContain('fileBrowser.removeFromClipboard');
+    expect(cards[0].findAll('.external-clipboard-paste-button')).toHaveLength(1);
+    expect(cards[0].find('.external-clipboard-paste-button').text()).toBe('fileBrowser.actions.paste');
+    expect(wrapper.text()).not.toContain('clipboard.remove');
+  });
+
+  it('puts one file on the shelf and leaves the clipboard as it was', async () => {
+    const entries = [createDirEntry(), createDirEntry({
+      name: 'shelved.txt',
+      path: 'C:/Source/shelved.txt',
+    })];
+    areAllOnShelfMock.mockImplementation(([entry]) => entry.name === 'shelved.txt');
+    const clipboardStore = await setExternalFileClipboard(entries);
+    const wrapper = mountPopover(createContext(singlePaneTargets));
+    await flushPromises();
+    const shelfButtons = wrapper.findAll('.external-clipboard-card__shelf');
+
+    expect(shelfButtons.map(button => button.attributes('disabled') !== undefined)).toEqual([false, true]);
+    await shelfButtons[0].trigger('click');
+    expect(addEntriesWithToastMock).toHaveBeenCalledWith([entries[0]]);
+    expect(clipboardStore.clipboardItems).toHaveLength(2);
   });
 
   it('pastes one card into the active pane without removing it from the list', async () => {
@@ -314,7 +340,7 @@ describe('external clipboard items popover', () => {
     const wrapper = mountPopover(context);
 
     expect(wrapper.find('.external-clipboard-card__name').text()).toBe('Image');
-    expect(wrapper.find('.external-clipboard-card__details').text()).toBe('252 x 358 · 7.5 MB');
+    expect(wrapper.find('.external-clipboard-card__details').text()).toBe('252 x 358 · \u20667.5 MB\u2069');
     expect(wrapper.find('.external-clipboard-card__preview-image').attributes('src')).toBe('asset://C:/Temp/clipboard-image.png?v=42');
 
     await wrapper.find('.external-clipboard-paste-button').trigger('click');
@@ -344,7 +370,7 @@ describe('external clipboard items popover', () => {
     const wrapper = mountPopover(createContext(singlePaneTargets));
 
     expect(wrapper.find('.external-clipboard-card__source-icon').attributes('src')).toBe('data:image/png;base64,chrome');
-    expect(wrapper.find('.external-clipboard-card__details').text()).toBe('Chrome\u00A0· 252 x 358 · 7.5 MB');
+    expect(wrapper.find('.external-clipboard-card__details').text()).toBe('Chrome\u00A0· 252 x 358 · \u20667.5 MB\u2069');
   });
 
   it('saves a new clipboard image preview while the popover stays open', async () => {
@@ -386,7 +412,7 @@ describe('external clipboard items popover', () => {
     await flushPromises();
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.find('.external-clipboard-card__details').text()).toBe('252 x 358 · 7.5 MB');
+    expect(wrapper.find('.external-clipboard-card__details').text()).toBe('252 x 358 · \u20667.5 MB\u2069');
     expect(wrapper.find('.external-clipboard-card__preview-image').attributes('src')).toContain(
       'asset://C:/Temp/clipboard-image.png',
     );

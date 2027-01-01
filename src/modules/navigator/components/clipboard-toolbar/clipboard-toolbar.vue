@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -77,10 +78,10 @@ const canPasteToPane2 = computed(() => {
 
 const toolbarTitle = computed(() => {
   if (clipboardStore.isCopyOperation || clipboardStore.hasImageContent) {
-    return t('fileBrowser.preparedForCopying');
+    return t('clipboard.preparedForCopying');
   }
 
-  return t('fileBrowser.preparedForMoving');
+  return t('clipboard.preparedForMoving');
 });
 
 function openClipboardItemsFromCollapsedMenu() {
@@ -114,7 +115,10 @@ watch(() => clipboardStore.itemCount, (count) => {
 </script>
 
 <template>
-  <Transition name="clipboard-slide">
+  <Transition
+    name="clipboard-slide"
+    :css="!!motion.standard"
+  >
     <div
       v-if="clipboardStore.showClipboardToolbar"
       class="clipboard-toolbar-container"
@@ -148,7 +152,7 @@ watch(() => clipboardStore.itemCount, (count) => {
                   {{ toolbarTitle }}
                 </span>
                 <span class="clipboard-toolbar__count-tag">
-                  {{ t('fileBrowser.itemsPrepared', { count: clipboardStore.itemCount }) }}
+                  {{ t('common.itemCount', { count: clipboardStore.itemCount }) }}
                 </span>
               </div>
             </div>
@@ -157,12 +161,11 @@ watch(() => clipboardStore.itemCount, (count) => {
               <PopoverTrigger as-child>
                 <Button
                   variant="ghost"
-                  size="sm"
                   class="clipboard-toolbar__button"
                   :aria-expanded="clipboardItemsPopoverOpen"
                 >
                   <EyeIcon :size="14" />
-                  <span class="clipboard-toolbar__button-text">{{ t('showItems') }}</span>
+                  <span class="clipboard-toolbar__button-text">{{ t('common.showItems') }}</span>
                 </Button>
               </PopoverTrigger>
 
@@ -171,7 +174,6 @@ watch(() => clipboardStore.itemCount, (count) => {
                   <TooltipTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="sm"
                       class="clipboard-toolbar__button"
                       :class="{ 'clipboard-toolbar__button--disabled': !canPasteToPane1 }"
                       :disabled="!canPasteToPane1"
@@ -193,7 +195,6 @@ watch(() => clipboardStore.itemCount, (count) => {
                   <TooltipTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="sm"
                       class="clipboard-toolbar__button"
                       :class="{ 'clipboard-toolbar__button--disabled': !canPasteToPane2 }"
                       :disabled="!canPasteToPane2"
@@ -218,7 +219,6 @@ watch(() => clipboardStore.itemCount, (count) => {
                 <TooltipTrigger as-child>
                   <Button
                     variant="ghost"
-                    size="sm"
                     class="clipboard-toolbar__button"
                     :class="{ 'clipboard-toolbar__button--disabled': !canPaste }"
                     :disabled="!canPaste"
@@ -238,12 +238,11 @@ watch(() => clipboardStore.itemCount, (count) => {
 
               <Button
                 variant="ghost"
-                size="sm"
                 class="clipboard-toolbar__button clipboard-toolbar__button--discard"
                 @click="clipboardStore.discardClipboard()"
               >
                 <XIcon :size="14" />
-                <span class="clipboard-toolbar__button-text">{{ t('fileBrowser.discardClipboard') }}</span>
+                <span class="clipboard-toolbar__button-text">{{ t('clipboard.discard') }}</span>
               </Button>
             </div>
 
@@ -252,7 +251,6 @@ watch(() => clipboardStore.itemCount, (count) => {
                 <DropdownMenuTrigger as-child>
                   <Button
                     variant="ghost"
-                    size="sm"
                     class="clipboard-toolbar__button"
                   >
                     <EllipsisVerticalIcon :size="16" />
@@ -271,7 +269,7 @@ watch(() => clipboardStore.itemCount, (count) => {
                 >
                   <DropdownMenuItem @click="openClipboardItemsFromCollapsedMenu">
                     <EyeIcon :size="14" />
-                    {{ t('showItems') }}
+                    {{ t('common.showItems') }}
                   </DropdownMenuItem>
                   <template v-if="isSplitView">
                     <DropdownMenuItem
@@ -302,7 +300,7 @@ watch(() => clipboardStore.itemCount, (count) => {
                     @click="clipboardStore.discardClipboard()"
                   >
                     <XIcon :size="14" />
-                    {{ t('fileBrowser.discardClipboard') }}
+                    {{ t('clipboard.discard') }}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -359,14 +357,14 @@ watch(() => clipboardStore.itemCount, (count) => {
 
 .clipboard-slide-enter-active {
   transition:
-    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.2s ease-out;
+    transform var(--motion-standard) var(--motion-ease),
+    opacity var(--motion-standard) var(--motion-ease);
 }
 
 .clipboard-slide-leave-active {
   transition:
-    transform 0.2s cubic-bezier(0.4, 0, 1, 1),
-    opacity 0.15s ease-in;
+    transform var(--motion-standard) var(--motion-ease),
+    opacity var(--motion-quick) ease-in;
 }
 
 .clipboard-slide-enter-from {
@@ -453,8 +451,8 @@ watch(() => clipboardStore.itemCount, (count) => {
   font-weight: 500;
   gap: 6px;
   transition:
-    background-color 0.15s ease,
-    transform 0.1s ease;
+    background-color var(--motion-quick) var(--motion-ease),
+    transform var(--motion-quick) var(--motion-ease);
 }
 
 .clipboard-toolbar__button:not(:disabled, .clipboard-toolbar__button--disabled):hover {

@@ -16,7 +16,6 @@ import { useI18n } from 'vue-i18n';
 import {
   ChevronDownIcon, HardDriveIcon, LoaderCircleIcon, SearchIcon, SettingsIcon, SlidersHorizontalIcon, UsbIcon, XIcon,
 } from '@lucide/vue';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -34,6 +33,13 @@ import type { DirEntry } from '@/types/dir-entry';
 import type { DriveInfo } from '@/types/drive-info';
 import FileBrowser from '@/modules/navigator/components/file-browser/file-browser.vue';
 import { SEARCH_CONSTANTS } from '@/constants';
+import SearchFilterChips from '@/components/search-filters/search-filter-chips.vue';
+import SearchFilterHint from '@/components/search-filters/search-filter-hint.vue';
+import { isolateLeftToRight } from '@/utils/bidi';
+import { getSearchKindAliases } from '@/utils/search-filter-labels';
+import { getHiddenSearchFilterType, parseSearchQuery } from '@/utils/search-filters';
+import SearchQueryInput from './components/search-query-input.vue';
+import { createGlobalSearchMatchRank } from './global-search-match-rank';
 
 type FileBrowserInstance = InstanceType<typeof FileBrowser>;
 
@@ -48,7 +54,8 @@ const globalSearchStore = useGlobalSearchStore();
 const userSettingsStore = useUserSettingsStore();
 const { t } = useI18n();
 
-const inputRef = ref<InstanceType<typeof Input> | null>(null);
+const inputRef = ref<InstanceType<typeof SearchQueryInput> | null>(null);
+const isSuggestingFilters = ref(false);
 const showOptions = ref(false);
 
 const resultLimit = computed(() => userSettingsStore.userSettings.globalSearch.resultLimit);
@@ -106,7 +113,7 @@ const isCommitting = computed(() => globalSearchStore.scanPhase === 'committing'
 const isCanceling = computed(() => globalSearchStore.scanPhase === 'canceling');
 const scanStatusText = computed(() => {
   if (isCommitting.value) return t('globalSearch.indexStatus.committing');
-  if (isCanceling.value) return t('statusCenter.cancelling');
+  if (isCanceling.value) return t('statusCenter.operationStatusShort.cancelling');
   return globalSearchStore.isParallelScan ? t('globalSearch.scanningInParallel') : t('globalSearch.driveScanInProgress');
 });
 
@@ -118,17 +125,19 @@ function formatRelativeTime(timestamp: number): string {
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
 
-  if (seconds < 60) return t('globalSearch.relativeTime.justNow');
-  if (minutes < 60) return t('globalSearch.relativeTime.minutesAgo', minutes);
-  if (hours < 24) return t('globalSearch.relativeTime.hoursAgo', hours);
-  if (days < 7) return t('globalSearch.relativeTime.daysAgo', days);
+  if (seconds < 60) return t('relativeTime.justNow');
+  if (minutes < 60) return t('relativeTime.minutesAgo', minutes);
+  if (hours < 24) return t('relativeTime.hoursAgo', hours);
+  if (days < 7) return t('relativeTime.daysAgo', days);
 
   return new Date(timestamp).toLocaleDateString();
 }
 
-const lastScanRelative = computed(() => {
+const lastScanLabel = computed(() => {
   if (!globalSearchStore.lastScanTime) return null;
-  return formatRelativeTime(globalSearchStore.lastScanTime);
+
+  const label = t('globalSearch.searchStats.indexed', { time: formatRelativeTime(globalSearchStore.lastScanTime) });
+  return label.charAt(0).toLowerCase() + label.slice(1);
 });
 
 type GroupedResults = {
@@ -151,18 +160,16 @@ function getDriveRoot(path: string): string {
   return '/';
 }
 
-const filteredResults = computed(() => {
-  return globalSearchStore.results.filter((entry) => {
-    if (entry.is_file && !includeFiles.value) return false;
-    if (entry.is_dir && !includeDirectories.value) return false;
-    return true;
-  });
-});
+const getEntryMatchRank = computed(() => createGlobalSearchMatchRank(
+  globalSearchStore.results,
+  userSettingsStore.userSettings.navigator.listSortColumn,
+  parseSearchQuery(globalSearchStore.resultsQuery, getSearchKindAliases()).text === '',
+));
 
 const groupedResults = computed<GroupedResults[]>(() => {
   const groups = new Map<string, DirEntry[]>();
 
-  for (const entry of filteredResults.value) {
+  for (const entry of globalSearchStore.results) {
     const driveRoot = getDriveRoot(entry.path);
     const existing = groups.get(driveRoot);
 
@@ -174,19 +181,80 @@ const groupedResults = computed<GroupedResults[]>(() => {
     }
   }
 
+  const getEntryRank = getEntryMatchRank.value;
+
   return Array.from(groups.entries())
-    .sort(([driveRootA], [driveRootB]) => driveRootA.localeCompare(driveRootB))
     .map(([driveRoot, entries]) => ({
+      driveRoot,
+      entries,
+      bestRank: Math.min(...entries.map(getEntryRank)),
+    }))
+    .sort((groupA, groupB) => groupA.bestRank - groupB.bestRank || groupA.driveRoot.localeCompare(groupB.driveRoot))
+    .map(({ driveRoot, entries }) => ({
       driveRoot,
       driveInfo: getDriveByPath(driveRoot),
       entries,
     }));
 });
 
-const totalResultsCount = computed(() => filteredResults.value.length);
+const FILTER_EXAMPLES = [
+  {
+    query: 'kind:image',
+    labelKey: 'searchFilters.examples.kind',
+  },
+  {
+    query: 'ext:pdf',
+    labelKey: 'searchFilters.examples.extension',
+  },
+  {
+    query: '-ext:tmp',
+    labelKey: 'searchFilters.examples.exclude',
+  },
+];
 
-watch([exactMatch, typoTolerance, resultLimit], () => {
-  if (globalSearchStore.query.trim()) {
+const activeFilters = computed(() => {
+  const { filters } = globalSearchStore.parsedQuery;
+  const usableFilters = filters.filter(filter => filter.values.some(({ value }) => value !== null));
+  // The word joiner keeps the minus on the same line as the filter it belongs to.
+  return usableFilters
+    .map(filter => globalSearchStore.query.slice(filter.start, filter.end).replace(/^-/, '-\u2060'))
+    .join('  ');
+});
+
+/** The option that hides everything the filters ask for, such as folders for `kind:folder`. */
+const hiddenFilterType = computed(() => getHiddenSearchFilterType(globalSearchStore.filterRules, {
+  files: includeFiles.value,
+  directories: includeDirectories.value,
+}));
+
+const emptyDescription = computed(() => {
+  if (hiddenFilterType.value) {
+    return hiddenFilterType.value === 'files' ? t('searchFilters.filesHidden') : t('searchFilters.foldersHidden');
+  }
+
+  return activeFilters.value
+    ? t('searchFilters.activeFilters', { filters: isolateLeftToRight(activeFilters.value) })
+    : undefined;
+});
+
+function showHiddenFilterType() {
+  if (hiddenFilterType.value === 'files') setIncludeFiles(true);
+  else setIncludeDirectories(true);
+}
+
+function updateQuery(query: string) {
+  globalSearchStore.setQuery(query);
+  focusInput();
+}
+
+function removeFilters() {
+  updateQuery(globalSearchStore.parsedQuery.text);
+}
+
+const totalResultsCount = computed(() => globalSearchStore.results.length);
+
+watch([exactMatch, typoTolerance, resultLimit, includeFiles, includeDirectories], () => {
+  if (globalSearchStore.hasSearchTerms) {
     globalSearchStore.search();
   }
 });
@@ -251,9 +319,63 @@ function clearSelections() {
   activeSearchDriveRoot.value = null;
 }
 
+type ResultNavigationMethod = 'navigateUp' | 'navigateDown' | 'navigateLeft' | 'navigateRight';
+
+function getVisibleFileBrowsers(): FileBrowserInstance[] {
+  return groupedResults.value
+    .map(group => searchFileBrowserRefs.value.get(group.driveRoot))
+    .filter(fileBrowser => fileBrowser !== undefined);
+}
+
+function navigateResults(method: ResultNavigationMethod, extendSelection = false) {
+  const activeFileBrowser = getActiveFileBrowser();
+
+  if (!activeFileBrowser) return;
+
+  const isForward = method === 'navigateDown' || method === 'navigateRight';
+  const { entries, selectedEntries } = activeFileBrowser;
+  const edgeEntry = isForward ? entries[entries.length - 1] : entries[0];
+  const isAtEdge = selectedEntries.length === 1 && selectedEntries[0].path === edgeEntry?.path;
+
+  if (!isAtEdge || extendSelection) {
+    activeFileBrowser[method](extendSelection);
+    return;
+  }
+
+  const fileBrowsers = getVisibleFileBrowsers();
+  const nextFileBrowser = fileBrowsers[fileBrowsers.indexOf(activeFileBrowser) + (isForward ? 1 : -1)];
+
+  if (nextFileBrowser) {
+    nextFileBrowser[method]();
+  }
+  else if (!isForward) {
+    clearSelections();
+    emit('update:selectedEntries', []);
+    focusInput();
+  }
+}
+
+function handleInputKeydown(event: KeyboardEvent) {
+  const [firstFileBrowser] = getVisibleFileBrowsers();
+  const areResultsCurrent = globalSearchStore.resultsQuery === globalSearchStore.query.trim();
+
+  if (!firstFileBrowser || !areResultsCurrent) return;
+
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    clearSelections();
+    firstFileBrowser.navigateDown();
+  }
+  else if (event.key === 'Enter') {
+    event.preventDefault();
+    handleSearchEntryOpen(firstFileBrowser.entries[0]);
+  }
+}
+
 defineExpose({
   getActiveFileBrowser,
   clearSelections,
+  navigateResults,
 });
 
 function handleSearchEntryOpen(entry: DirEntry) {
@@ -266,12 +388,12 @@ function handleClose() {
 
 function clearQuery() {
   globalSearchStore.clearQuery();
-  inputRef.value?.$el?.focus();
+  inputRef.value?.focus();
 }
 
 function focusInput() {
   setTimeout(() => {
-    inputRef.value?.$el?.focus();
+    inputRef.value?.focus();
   }, 0);
 }
 
@@ -318,19 +440,21 @@ onMounted(() => {
           :size="18"
           class="global-search-view__search-icon global-search-view__search-icon--loading"
         />
-        <Input
+        <SearchQueryInput
           ref="inputRef"
-          :model-value="globalSearchStore.query"
-          :placeholder="t('globalSearch.globalSearch')"
-          class="global-search-view__input"
+          :query="globalSearchStore.query"
+          :placeholder="t('globalSearch.title')"
           :disabled="!hasIndexData && globalSearchStore.scanPhase === 'idle'"
-          @update:model-value="globalSearchStore.setQuery(String($event ?? ''))"
+          @update:query="globalSearchStore.setQuery"
+          @update:suggesting="isSuggestingFilters = $event"
+          @keydown="handleInputKeydown"
         />
         <Button
           v-if="globalSearchStore.query"
           variant="ghost"
           size="icon"
           class="global-search-view__clear-button"
+          :aria-label="t('globalSearch.clearSearchField')"
           @click="clearQuery"
         >
           <XIcon :size="16" />
@@ -358,11 +482,26 @@ onMounted(() => {
     </div>
 
     <div
+      v-if="hasIndexData"
+      class="global-search-view__filters"
+    >
+      <SearchFilterChips
+        :query="globalSearchStore.query"
+        @update:query="updateQuery"
+      />
+      <SearchFilterHint
+        v-if="!isSuggestingFilters"
+        :query="globalSearchStore.query"
+        @update:query="updateQuery"
+      />
+    </div>
+
+    <div
       v-if="showOptions"
       class="global-search-view__options"
     >
       <div class="global-search-view__options-group">
-        <span class="global-search-view__options-group-title">{{ t('results') }}</span>
+        <span class="global-search-view__options-group-title">{{ t('globalSearch.results') }}</span>
         <div class="global-search-view__options-row">
           <Checkbox
             id="include-files"
@@ -392,7 +531,7 @@ onMounted(() => {
       </div>
 
       <div class="global-search-view__options-group">
-        <span class="global-search-view__options-group-title">{{ t('options') }}</span>
+        <span class="global-search-view__options-group-title">{{ t('common.options') }}</span>
         <div class="global-search-view__options-row">
           <Checkbox
             id="exact-match"
@@ -471,7 +610,7 @@ onMounted(() => {
         v-if="globalSearchStore.results.length > 0"
         class="global-search-view__results-header"
       >
-        {{ t('globalSearch.searchStats.foundOnDrives', { n: totalResultsCount, drives: groupedResults.length }) }}
+        {{ t('globalSearch.searchStats.foundOnDrives', { items: t('common.itemCount', totalResultsCount), count: groupedResults.length }) }}
       </div>
 
       <ScrollArea class="global-search-view__results">
@@ -485,7 +624,7 @@ onMounted(() => {
           />
 
           <div
-            v-else-if="!globalSearchStore.query.trim()"
+            v-else-if="!globalSearchStore.hasSearchTerms"
             class="global-search-view__empty"
           >
             <SearchIcon
@@ -493,15 +632,27 @@ onMounted(() => {
               class="global-search-view__empty-icon"
             />
             <span class="global-search-view__empty-title">
-              {{ t('globalSearch.globalSearch') }}
+              {{ t('globalSearch.title') }}
             </span>
             <span class="global-search-view__empty-description">
-              {{ t('globalSearch.searchStats.searched', { n: globalSearchStore.indexedItemCount.toLocaleString() }) }}
-              ({{ t('globalSearch.searchStats.searchingLevelsDeep', { n: scanDepth }) }}<template v-if="lastScanRelative">, {{ t('globalSearch.searchStats.indexed', { time: lastScanRelative }).toLowerCase() }}</template>)
+              {{ t('globalSearch.searchStats.itemsIndexed', { count: globalSearchStore.indexedItemCount.toLocaleString() }, globalSearchStore.indexedItemCount) }}
+              ({{ t('globalSearch.searchStats.searchingLevelsDeep', scanDepth) }}<template v-if="lastScanLabel">, {{ lastScanLabel }}</template>)
             </span>
+            <div class="global-search-view__examples">
+              <span class="global-search-view__empty-description">{{ t('searchFilters.examples.title') }}</span>
+              <button
+                v-for="example in FILTER_EXAMPLES"
+                :key="example.query"
+                type="button"
+                class="global-search-view__example"
+                @click="updateQuery(`${example.query} `)"
+              >
+                <bdi class="global-search-view__example-query">{{ example.query }}</bdi>
+                {{ t(example.labelKey) }}
+              </button>
+            </div>
             <Button
               variant="outline"
-              size="sm"
               class="global-search-view__settings-button"
               @click="openSearchSettings"
             >
@@ -514,18 +665,36 @@ onMounted(() => {
             v-else-if="globalSearchStore.results.length === 0 && !globalSearchStore.isSearching"
             :icon="SearchIcon"
             :title="t('globalSearch.searchStats.nothingFound')"
+            :description="emptyDescription"
             :bordered="false"
           >
             <template #footer>
-              <Button
-                variant="outline"
-                size="sm"
-                class="global-search-view__settings-button"
-                @click="openSearchSettings"
-              >
-                <SettingsIcon :size="14" />
-                {{ t('globalSearch.showSearchSettings') }}
-              </Button>
+              <div class="global-search-view__empty-actions">
+                <Button
+                  v-if="hiddenFilterType"
+                  class="global-search-view__settings-button"
+                  @click="showHiddenFilterType"
+                >
+                  {{ hiddenFilterType === 'files' ? t('globalSearch.showFiles') : t('globalSearch.showDirectories') }}
+                </Button>
+                <Button
+                  v-if="activeFilters"
+                  variant="outline"
+                  class="global-search-view__settings-button"
+                  @click="removeFilters"
+                >
+                  <XIcon :size="14" />
+                  {{ t('searchFilters.removeAll') }}
+                </Button>
+                <Button
+                  variant="outline"
+                  class="global-search-view__settings-button"
+                  @click="openSearchSettings"
+                >
+                  <SettingsIcon :size="14" />
+                  {{ t('globalSearch.showSearchSettings') }}
+                </Button>
+              </div>
             </template>
           </EmptyState>
 
@@ -548,7 +717,7 @@ onMounted(() => {
                   {{ group.driveInfo?.name || group.driveRoot }}
                 </span>
                 <span class="global-search-view__drive-count">
-                  {{ t('item', group.entries.length) }}
+                  {{ t('common.itemCount', group.entries.length) }}
                 </span>
                 <ChevronDownIcon
                   :size="16"
@@ -570,6 +739,7 @@ onMounted(() => {
                   :hide-status-bar="true"
                   :track-relative-time="false"
                   :entry-description="getEntryDescription"
+                  :entry-rank="getEntryMatchRank"
                   @open-entry="handleSearchEntryOpen"
                   @update:selected-entries="(entries: DirEntry[]) => handleSearchSelectionChange(entries, group.driveRoot)"
                 />
@@ -610,8 +780,9 @@ onMounted(() => {
 
 .global-search-view__search-icon {
   position: absolute;
-  left: 12px;
+  z-index: 1;
   color: hsl(var(--muted-foreground));
+  inset-inline-start: 12px;
   pointer-events: none;
 }
 
@@ -629,17 +800,18 @@ onMounted(() => {
   }
 }
 
-.global-search-view__input {
-  flex: 1;
-  padding-right: 40px;
-  padding-left: 40px;
-}
-
 .global-search-view__clear-button {
   position: absolute;
-  right: 4px;
   width: 32px;
   height: 32px;
+  inset-inline-end: 4px;
+}
+
+.global-search-view__filters {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 8px 0;
+  gap: 8px;
 }
 
 .global-search-view__content {
@@ -750,6 +922,53 @@ onMounted(() => {
 .global-search-view__empty-description {
   color: hsl(var(--muted-foreground));
   font-size: 13px;
+}
+
+.global-search-view__examples {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 8px;
+  gap: 4px;
+}
+
+.global-search-view__example {
+  display: flex;
+  align-items: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+  font-size: 13px;
+  gap: 10px;
+  padding-block: 6px;
+  padding-inline: 10px;
+}
+
+.global-search-view__example:hover {
+  background-color: hsl(var(--secondary));
+}
+
+.global-search-view__example:focus-visible {
+  outline: 2px solid hsl(var(--ring) / 50%);
+}
+
+.global-search-view__example-query {
+  border-radius: var(--radius-xs);
+  background-color: hsl(var(--primary) / 12%);
+  color: hsl(var(--foreground));
+  font-weight: 500;
+  padding-block: 2px;
+  padding-inline: 6px;
+}
+
+.global-search-view__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 8px;
 }
 
 .global-search-view__settings-button {
@@ -868,7 +1087,7 @@ onMounted(() => {
 .global-search-view__drive-chevron {
   flex-shrink: 0;
   color: hsl(var(--muted-foreground));
-  transition: transform 0.15s ease-out;
+  transition: transform var(--motion-quick) var(--motion-ease);
 }
 
 .global-search-view__drive-chevron--collapsed {

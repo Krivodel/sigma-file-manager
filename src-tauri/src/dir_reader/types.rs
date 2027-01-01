@@ -37,11 +37,28 @@ pub struct DirEntry {
     pub is_dir: bool,
     pub is_symlink: bool,
     pub is_hidden: bool,
+    #[serde(default)]
     pub is_system: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_online_only: bool,
     pub link_type: Option<DirEntryLinkType>,
     pub link_target: Option<String>,
     pub link_status: Option<DirEntryLinkStatus>,
     pub hard_link_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trash_metadata: Option<TrashMetadata>,
+}
+
+/// Set for an item in the recycle bin. Its entry has the original name and the path where the bin
+/// keeps the item.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TrashMetadata {
+    pub id: String,
+    pub original_path: Option<String>,
+    pub original_folder: Option<String>,
+    pub deleted_at: u64,
+    /// Unknown for folders on systems that don't store it.
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -59,6 +76,15 @@ pub struct DirEntryItemCount {
     pub item_count: u32,
 }
 
+/// An item that already has the name that a copied or moved item would get.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExistingTransferTarget {
+    pub source_path: String,
+    pub destination_path: String,
+    pub name: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct OpenedDirectoryTimes {
     pub modified_time: u64,
@@ -74,6 +100,9 @@ pub struct DirContents {
     pub dir_count: usize,
     pub file_count: usize,
     pub opened_directory_times: OpenedDirectoryTimes,
+    /// Set when the folder is inside of an archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<crate::archive::ArchiveLocation>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -99,6 +128,7 @@ pub struct MountableDevice {
     pub device_path: String,
     pub file_system: String,
     pub size: u64,
+    pub is_removable: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -109,5 +139,6 @@ pub struct NetworkShareParams {
     pub username: Option<String>,
     pub password: Option<String>,
     pub remote_path: String,
-    pub mount_name: String,
+    #[serde(default)]
+    pub mount_name: Option<String>,
 }

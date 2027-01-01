@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { CopyIcon, FolderInputIcon } from '@lucide/vue';
@@ -13,7 +14,7 @@ const props = defineProps<{
   isActive: boolean;
   itemCount: number;
   operationType: DragOperationType;
-  isUrlDrop: boolean;
+  isCopyOnly: boolean;
   currentDirLocked: boolean;
   targetingEntry: boolean;
 }>();
@@ -21,7 +22,7 @@ const props = defineProps<{
 const { t } = useI18n();
 
 const description = computed(() => {
-  if (props.isUrlDrop || props.operationType === 'copy') {
+  if (props.isCopyOnly || props.operationType === 'copy') {
     return t('drag.dropToCopyItems', props.itemCount);
   }
 
@@ -30,7 +31,10 @@ const description = computed(() => {
 </script>
 
 <template>
-  <Transition name="inbound-drag-overlay">
+  <Transition
+    name="inbound-drag-overlay"
+    :css="!!motion.standard"
+  >
     <div
       v-if="isActive && (currentDirLocked || !targetingEntry)"
       class="inbound-drag-overlay"
@@ -40,13 +44,13 @@ const description = computed(() => {
         <div class="inbound-drag-overlay__content">
           <span class="inbound-drag-overlay__description">{{ description }}</span>
           <component
-            :is="props.isUrlDrop || props.operationType === 'copy' ? CopyIcon : FolderInputIcon"
+            :is="props.isCopyOnly || props.operationType === 'copy' ? CopyIcon : FolderInputIcon"
             :size="16"
             class="inbound-drag-overlay__icon"
           />
         </div>
         <div
-          v-if="!props.isUrlDrop"
+          v-if="!props.isCopyOnly"
           class="inbound-drag-overlay__hint"
         >
           {{ t('drag.holdShiftToChangeMode') }}
@@ -115,14 +119,14 @@ const description = computed(() => {
 
 .inbound-drag-overlay-enter-active {
   transition:
-    opacity 0.15s ease-out,
-    transform 0.15s ease-out;
+    opacity var(--motion-quick) var(--motion-ease),
+    transform var(--motion-quick) var(--motion-ease);
 }
 
 .inbound-drag-overlay-leave-active {
   transition:
-    opacity 0.2s ease-in,
-    transform 0.2s ease-in;
+    opacity var(--motion-quick) ease-in,
+    transform var(--motion-quick) ease-in;
 }
 
 .inbound-drag-overlay-enter-from {

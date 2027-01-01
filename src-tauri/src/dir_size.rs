@@ -2,6 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+mod saved;
 mod walk;
 
 #[cfg(test)]
@@ -10,6 +11,7 @@ mod tests;
 use crate::utils::normalize_path;
 use lru::LruCache;
 use once_cell::sync::Lazy;
+pub use saved::{save as save_measured_sizes, start_saving as start_saving_measured_sizes};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -26,9 +28,13 @@ use windows::Win32::System::Threading::{
 
 const CACHE_SIZE: usize = 2000;
 const CACHE_TTL_SECONDS: u64 = 300;
+const MAX_CACHE_TTL_SECONDS: u64 = 3600;
+// A folder that takes a minute to measure is measured again after 20 minutes at the earliest.
+const CACHE_TTL_PER_MEASURED_SECOND: u64 = 20;
 const DIR_SIZE_POOL_THREADS: usize = 2;
 const FULL_SCAN_POOL_THREADS: usize = 2;
 const NETWORK_SCAN_POOL_THREADS: usize = 2;
+const REFRESH_POOL_THREADS: usize = 1;
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
 #[cfg(target_os = "linux")]
 const DIR_SIZE_THREAD_NICE: i32 = 10;
@@ -54,6 +60,9 @@ pub struct DirSizeResult {
     pub error: Option<String>,
     #[serde(default)]
     pub skipped_count: u64,
+    /// Set for a result that was measured earlier.
+    #[serde(default)]
+    pub calculated_at: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,7 +74,15 @@ struct CacheEntry {
     status: SizeStatus,
     partial_timeout: Option<Duration>,
     calculated_at: u64,
+    measured_in: Duration,
     dir_mtime: u64,
+}
+
+impl CacheEntry {
+    fn lifetime_seconds(&self) -> u64 {
+        (self.measured_in.as_secs() * CACHE_TTL_PER_MEASURED_SECOND)
+            .clamp(CACHE_TTL_SECONDS, MAX_CACHE_TTL_SECONDS)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +112,7 @@ struct OwnedJob {
     id: u64,
     cancel: Arc<AtomicBool>,
     timeout: Option<Duration>,
+    is_background_refresh: bool,
     progress: Option<CalculationProgress>,
     shared: Arc<JobShared>,
     emit: Option<ResultEmitter>,
@@ -165,6 +183,9 @@ static FULL_SCAN_POOL: Lazy<rayon::ThreadPool> =
 static NETWORK_SCAN_POOL: Lazy<rayon::ThreadPool> =
     Lazy::new(|| build_dir_size_pool(NETWORK_SCAN_POOL_THREADS, "dir-size-network"));
 
+static REFRESH_POOL: Lazy<rayon::ThreadPool> =
+    Lazy::new(|| build_dir_size_pool(REFRESH_POOL_THREADS, "dir-size-refresh"));
+
 static PROGRESS_JOB_STARTED: Condvar = Condvar::new();
 
 static PROGRESS_TICKER: OnceLock<()> = OnceLock::new();
@@ -185,29 +206,30 @@ fn lock_mutex<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
+/// A job that was started before a rename still uses the old path.
 fn canonical_cache_path(path: &str) -> String {
-    let mut current = normalize_path(path);
-    let aliases = lock_mutex(&PATH_ALIASES);
-
-    for _ in 0..8 {
-        match aliases.get(&current) {
-            Some(next) if next != &current => current = next.clone(),
-            _ => break,
-        }
-    }
-
-    current
+    let path = normalize_path(path);
+    lock_mutex(&PATH_ALIASES)
+        .get(&path)
+        .cloned()
+        .unwrap_or(path)
 }
 
 fn remember_path_aliases(moved: &[(String, String)]) {
+    let moved: HashMap<&String, &String> = moved.iter().map(|(from, to)| (from, to)).collect();
+    let new_paths: std::collections::HashSet<&&String> = moved.values().collect();
     let mut aliases = lock_mutex(&PATH_ALIASES);
 
-    for (from, to) in moved {
-        let from = normalize_path(from);
-        let to = normalize_path(to);
+    for alias in aliases.values_mut() {
+        if let Some(new_path) = moved.get(alias) {
+            *alias = (*new_path).clone();
+        }
+    }
+    aliases.retain(|path, _| !new_paths.contains(&path));
 
-        if from != to {
-            aliases.insert(from, to);
+    for (from, to) in &moved {
+        if !new_paths.contains(from) {
+            aliases.insert((*from).clone(), (*to).clone());
         }
     }
 }
@@ -250,7 +272,7 @@ fn spawn_dir_size_thread(thread: rayon::ThreadBuilder) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn lower_current_thread_priority() {
+pub(crate) fn lower_current_thread_priority() {
     unsafe {
         let thread_id = libc::gettid();
         if thread_id > 0 {
@@ -264,21 +286,21 @@ fn lower_current_thread_priority() {
 }
 
 #[cfg(target_os = "macos")]
-fn lower_current_thread_priority() {
+pub(crate) fn lower_current_thread_priority() {
     unsafe {
         let _ = libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
     }
 }
 
 #[cfg(windows)]
-fn lower_current_thread_priority() {
+pub(crate) fn lower_current_thread_priority() {
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn lower_current_thread_priority() {}
+pub(crate) fn lower_current_thread_priority() {}
 
 fn assert_not_on_listing_pool() {
     #[cfg(test)]
@@ -308,6 +330,7 @@ fn dir_size_result(
         dir_count,
         error,
         skipped_count: 0,
+        calculated_at: None,
     }
 }
 
@@ -366,12 +389,16 @@ fn get_current_timestamp() -> u64 {
         .unwrap_or(0)
 }
 
+fn get_current_timestamp_ms() -> u64 {
+    crate::utils::system_time_unix_ms(Ok(SystemTime::now()))
+}
+
 fn get_cached_size(path: &str) -> Option<CacheEntry> {
     let normalized = normalize_path(path);
     let entry = lock_mutex(&SIZE_CACHE).get(&normalized)?.clone();
 
     let now = get_current_timestamp();
-    if now.saturating_sub(entry.calculated_at) > CACHE_TTL_SECONDS {
+    if now.saturating_sub(entry.calculated_at) > entry.lifetime_seconds() {
         return None;
     }
 
@@ -410,6 +437,7 @@ fn cached_dir_size_result(path: &str, timeout: Option<Duration>) -> Option<DirSi
         None,
     );
     result.skipped_count = cached.skipped_count;
+    result.calculated_at = Some(cached.calculated_at * 1000);
     Some(result)
 }
 
@@ -727,6 +755,7 @@ fn claim_job(path: &str, request: &JobRequest) -> Claim {
         id: job_id,
         cancel,
         timeout: request.timeout,
+        is_background_refresh: request.timeout.is_none() && request.require_pin,
         progress,
         shared,
         emit: request.emit.clone(),
@@ -739,6 +768,8 @@ where
 {
     let pool = if crate::dir_reader::path_is_on_network_volume(&owned.path) {
         &NETWORK_SCAN_POOL
+    } else if owned.is_background_refresh {
+        &REFRESH_POOL
     } else if owned.timeout.is_none() {
         &FULL_SCAN_POOL
     } else {
@@ -774,6 +805,11 @@ fn calculate_work(
             if let Some(cached) = cached_dir_size_result(&path, timeout) {
                 return cached;
             }
+        }
+        // Nobody asked for this scan, so it doesn't walk a whole network share.
+        let is_background_refresh = timeout.is_none() && progress.is_none();
+        if is_background_refresh && crate::dir_reader::path_is_on_network_volume(&path) {
+            return cancelled_result(&path);
         }
         walk::calculate_dir_size(Path::new(&path), timeout, &cancel, progress.as_ref())
     }
@@ -997,6 +1033,15 @@ pub fn unpin_dir_sizes(paths: Vec<String>) {
     }
 }
 
+/// The last known sizes, which can be outdated.
+#[tauri::command]
+pub async fn get_saved_dir_sizes(paths: Vec<String>) -> Vec<saved::SavedDirSize> {
+    tokio::task::spawn_blocking(move || paths.iter().filter_map(|path| saved::find(path)).collect())
+        .await
+        .unwrap_or_default()
+}
+
+/// Without a timeout this is a background refresh, which only one thread works on.
 #[tauri::command]
 pub async fn get_dir_sizes_batch(
     app: AppHandle,
@@ -1007,13 +1052,9 @@ pub async fn get_dir_sizes_batch(
 ) -> Vec<DirSizeResult> {
     let emit = result_emitter(app);
     tokio::task::spawn_blocking(move || {
-        let timeout = match timeout_ms {
-            None => Duration::from_secs(60 * 60 * 24 * 365),
-            Some(milliseconds) => Duration::from_millis(milliseconds),
-        };
         run_dir_sizes(
             paths,
-            Some(timeout),
+            timeout_ms.map(Duration::from_millis),
             use_cache.unwrap_or(true),
             require_pin.unwrap_or(false),
             false,
@@ -1024,93 +1065,100 @@ pub async fn get_dir_sizes_batch(
     .unwrap_or_default()
 }
 
-fn cached_paths_match(left: &str, right: &str, case_insensitive: bool) -> bool {
-    left == right
-        || (case_insensitive
-            && (left.eq_ignore_ascii_case(right) || left.to_lowercase() == right.to_lowercase()))
+#[derive(Debug, Clone, Deserialize)]
+pub struct PathRename {
+    pub from: String,
+    pub to: String,
 }
 
-fn remap_cached_path(
-    path: &str,
-    old_path: &str,
-    new_path: &str,
-    case_insensitive: bool,
-) -> Option<String> {
-    let path = normalize_path(path);
-    let old_path = normalize_path(old_path).trim_end_matches('/').to_string();
-    let new_path = normalize_path(new_path).trim_end_matches('/').to_string();
-
-    if old_path.is_empty() || path.is_empty() {
-        return None;
-    }
-
-    if cached_paths_match(&path, &old_path, case_insensitive) {
-        return Some(new_path);
-    }
-
-    let old_len = old_path.len();
-
-    if path.len() <= old_len || !path.is_char_boundary(old_len) {
-        return None;
-    }
-
-    let (prefix, suffix) = path.split_at(old_len);
-
-    if suffix.starts_with('/') && cached_paths_match(prefix, &old_path, case_insensitive) {
-        return Some(format!("{new_path}{suffix}"));
-    }
-
-    None
+/// Renames that happened at the same time, so two paths can trade places.
+struct PathRenames {
+    new_paths: HashMap<String, String>,
+    ignores_case: bool,
 }
 
-fn remap_size_cache_keys(
-    old_path: &str,
-    new_path: &str,
-    case_insensitive: bool,
-) -> Vec<(String, String)> {
-    let mut cache = lock_mutex(&SIZE_CACHE);
-    let keys: Vec<String> = cache.iter().map(|(key, _)| key.clone()).collect();
-    let mut moved = Vec::new();
-
-    for key in keys {
-        let Some(remapped) = remap_cached_path(&key, old_path, new_path, case_insensitive) else {
-            continue;
+impl PathRenames {
+    fn new(renames: &[PathRename], ignores_case: bool) -> Self {
+        let trimmed = |path: &str| normalize_path(path).trim_end_matches('/').to_string();
+        let mut paths = Self {
+            new_paths: HashMap::with_capacity(renames.len()),
+            ignores_case,
         };
 
-        if remapped == key {
-            continue;
+        for rename in renames {
+            let old_path = trimmed(&rename.from);
+            if !old_path.is_empty() {
+                let key = paths.key(&old_path);
+                paths.new_paths.insert(key, trimmed(&rename.to));
+            }
         }
 
-        if let Some(entry) = cache.pop(&key) {
-            cache.put(remapped.clone(), entry);
-            moved.push((key, remapped));
+        paths
+    }
+
+    fn key(&self, path: &str) -> String {
+        if self.ignores_case {
+            path.to_lowercase()
+        } else {
+            path.to_owned()
+        }
+    }
+
+    /// The new path of a renamed folder or of anything in it.
+    fn find(&self, path: &str) -> Option<String> {
+        let path = normalize_path(path);
+        let mut end = path.len();
+
+        while end > 0 {
+            if let Some(new_path) = self.new_paths.get(&self.key(&path[..end])) {
+                return Some(format!("{new_path}{}", &path[end..]));
+            }
+            end = path[..end].rfind('/')?;
+        }
+
+        None
+    }
+
+    fn moved_keys<'keys>(
+        &self,
+        keys: impl Iterator<Item = &'keys String>,
+    ) -> Vec<(String, String)> {
+        keys.filter_map(|key| {
+            let new_path = self.find(key)?;
+            (new_path != *key).then(|| (key.clone(), new_path))
+        })
+        .collect()
+    }
+}
+
+fn remap_size_cache_keys(renames: &PathRenames) -> Vec<(String, String)> {
+    let mut cache = lock_mutex(&SIZE_CACHE);
+    let moved = renames.moved_keys(cache.iter().map(|(key, _)| key));
+    let entries: Vec<_> = moved.iter().map(|(key, _)| cache.pop(key)).collect();
+
+    for ((_, new_path), entry) in moved.iter().zip(entries) {
+        if let Some(entry) = entry {
+            cache.put(new_path.clone(), entry);
         }
     }
 
     moved
 }
 
-fn remap_hash_map_keys<T>(
-    map: &mut HashMap<String, T>,
-    old_path: &str,
-    new_path: &str,
-    case_insensitive: bool,
-) -> Vec<(String, String)> {
-    let keys: Vec<String> = map.keys().cloned().collect();
-    let mut moved = Vec::new();
+/// A job goes on under the new path. When another folder has its old path now, the measurement
+/// would be saved for the wrong one, so it stops.
+fn remap_jobs(renames: &PathRenames) -> Vec<(String, String)> {
+    let mut jobs = lock_mutex(&JOBS);
+    let moved = renames.moved_keys(jobs.keys());
+    let new_paths: std::collections::HashSet<&String> = moved.iter().map(|(_, to)| to).collect();
+    let entries: Vec<_> = moved.iter().map(|(key, _)| jobs.remove(key)).collect();
 
-    for key in keys {
-        let Some(remapped) = remap_cached_path(&key, old_path, new_path, case_insensitive) else {
-            continue;
-        };
-
-        if remapped == key {
-            continue;
-        }
-
-        if let Some(value) = map.remove(&key) {
-            map.insert(remapped.clone(), value);
-            moved.push((key, remapped));
+    for ((old_path, new_path), job) in moved.iter().zip(entries) {
+        if let Some(job) = job {
+            if new_paths.contains(old_path) {
+                job.cancel.store(true, Ordering::SeqCst);
+            }
+            jobs.insert(new_path.clone(), job);
         }
     }
 
@@ -1118,57 +1166,74 @@ fn remap_hash_map_keys<T>(
 }
 
 #[tauri::command]
-pub async fn remap_dir_size_cache(old_path: String, new_path: String) -> Result<(), String> {
-    crate::blocking_command::run(move || remap_dir_size_cache_blocking(old_path, new_path)).await
+pub async fn remap_dir_size_cache(renames: Vec<PathRename>) -> Result<(), String> {
+    crate::blocking_command::run(move || remap_dir_size_cache_blocking(renames)).await
 }
 
-fn remap_dir_size_cache_blocking(old_path: String, new_path: String) {
-    let case_insensitive = match crate::dir_reader::resolve_path_volume_case_sensitive(&old_path)
-    {
+fn remap_dir_size_cache_blocking(renames: Vec<PathRename>) {
+    let Some(first) = renames.first() else {
+        return;
+    };
+    let ignores_case = match crate::dir_reader::resolve_path_volume_case_sensitive(&first.from) {
         Ok(is_case_sensitive) => !is_case_sensitive,
         Err(_) => cfg!(windows) || cfg!(target_os = "macos"),
     };
+    let renames = PathRenames::new(&renames, ignores_case);
 
-    let mut moved = remap_size_cache_keys(&old_path, &new_path, case_insensitive);
-    {
-        let mut jobs = lock_mutex(&JOBS);
-        moved.extend(remap_hash_map_keys(
-            &mut *jobs,
-            &old_path,
-            &new_path,
-            case_insensitive,
-        ));
-    }
-
+    saved::rename(&renames);
+    let mut moved = remap_size_cache_keys(&renames);
+    moved.extend(remap_jobs(&renames));
     remember_path_aliases(&moved);
+}
+
+/// Makes the next request measure the folder and the folders around it again.
+pub(crate) fn forget_folder_and_parents(path: &str) {
+    let path = normalize_path(path);
+    let mut cache = lock_mutex(&SIZE_CACHE);
+
+    for ancestor in Path::new(&path).ancestors() {
+        cache.pop(ancestor.to_string_lossy().as_ref());
+    }
 }
 
 #[tauri::command]
 pub fn invalidate_dir_size_cache(paths: Vec<String>) {
-    let mut cache = lock_mutex(&SIZE_CACHE);
-    for path in paths {
-        let normalized = normalize_path(&path);
-        cache.pop(&normalized);
-
-        let path_with_slash = if normalized.ends_with('/') {
-            normalized.clone()
-        } else {
-            format!("{normalized}/")
-        };
-
-        let keys_to_remove: Vec<String> = cache
-            .iter()
-            .filter(|(key, _)| key.starts_with(&path_with_slash))
-            .map(|(key, _)| key.clone())
-            .collect();
-
-        for key in keys_to_remove {
-            cache.pop(&key);
+    let roots: std::collections::HashSet<_> =
+        paths.iter().map(|path| normalize_path(path)).collect();
+    {
+        let jobs = lock_mutex(&JOBS);
+        if !jobs.is_empty() {
+            for path in &roots {
+                if let Some(job) = job_key(&jobs, path).and_then(|key| jobs.get(&key)) {
+                    job.cancel.store(true, Ordering::SeqCst);
+                }
+            }
         }
+    }
+
+    for path in &roots {
+        forget_folder_and_parents(path);
+    }
+
+    let mut cache = lock_mutex(&SIZE_CACHE);
+    let expired: Vec<_> = cache
+        .iter()
+        .filter(|(path, _)| {
+            roots.contains(path.as_str())
+                || path.match_indices('/').any(|(index, _)| {
+                    roots.contains(&path[..index]) || roots.contains(&path[..=index])
+                })
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+
+    for key in expired {
+        cache.pop(&key);
     }
 }
 
 #[tauri::command]
 pub fn clear_dir_size_cache() {
     lock_mutex(&SIZE_CACHE).clear();
+    saved::clear();
 }

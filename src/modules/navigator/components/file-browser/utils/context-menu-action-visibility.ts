@@ -6,11 +6,13 @@ import type { DirEntry } from '@/types/dir-entry';
 import type { ContextMenuAction, ContextMenuItemConfig, EntryType, SelectionType } from '@/modules/navigator/components/file-browser/types';
 import { isActionBlockedByEntryPolicy } from '@/utils/entry-action-policy';
 import { canDisconnectDriveEntry } from '@/utils/drive-disconnect-policy';
+import { isTrashedEntry } from '@/utils/trash-entry';
+import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
 
 const CONTEXT_MENU_ITEMS: ContextMenuItemConfig[] = [
   {
     action: 'rename',
-    selectionTypes: ['single'],
+    selectionTypes: ['single', 'multiple'],
     entryTypes: ['file', 'directory'],
   },
   {
@@ -69,7 +71,17 @@ const CONTEXT_MENU_ITEMS: ContextMenuItemConfig[] = [
     entryTypes: ['directory'],
   },
   {
+    action: 'toggle-pin',
+    selectionTypes: ['single', 'multiple'],
+    entryTypes: ['file', 'directory'],
+  },
+  {
     action: 'toggle-favorite',
+    selectionTypes: ['single', 'multiple'],
+    entryTypes: ['file', 'directory'],
+  },
+  {
+    action: 'toggle-shelf',
     selectionTypes: ['single', 'multiple'],
     entryTypes: ['file', 'directory'],
   },
@@ -80,6 +92,11 @@ const CONTEXT_MENU_ITEMS: ContextMenuItemConfig[] = [
   },
   {
     action: 'copy-path',
+    selectionTypes: ['single', 'multiple'],
+    entryTypes: ['file', 'directory'],
+  },
+  {
+    action: 'unlock',
     selectionTypes: ['single', 'multiple'],
     entryTypes: ['file', 'directory'],
   },
@@ -110,6 +127,7 @@ export function isContextMenuActionVisible(
   options?: {
     platform?: string | null;
     disableDestructiveActions?: boolean;
+    canOpenTabs?: boolean;
   },
 ): boolean {
   if (entries.length === 0) {
@@ -118,6 +136,22 @@ export function isContextMenuActionVisible(
 
   if (action === 'delete-permanently') {
     return isContextMenuActionVisible('delete', entries, options);
+  }
+
+  if (action === 'open-in-new-tab' && options?.canOpenTabs === false) {
+    return false;
+  }
+
+  if (action === 'restore') {
+    return entries.every(isTrashedEntry);
+  }
+
+  if (action === 'open-original-location') {
+    return entries.length === 1 && !!entries[0].trash_metadata?.original_folder && options?.canOpenTabs !== false;
+  }
+
+  if (action === 'empty-recycle-bin') {
+    return entries.length === 1 && isRecycleBinVirtualPath(entries[0].path);
   }
 
   if (action === 'disconnect') {

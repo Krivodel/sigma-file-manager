@@ -4,23 +4,26 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTimeoutFn, useEventListener } from '@vueuse/core';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { Tab } from '@/types/workspaces';
+import type { Component } from 'vue';
 import {
   CopyPlusIcon,
   Layers,
+  SearchIcon,
+  Trash2Icon,
   UngroupIcon,
   XIcon,
   XLineTopIcon,
 } from '@lucide/vue';
-import {
-  getPathDisplayName,
-  getPathDisplayValue,
-} from '@/utils/normalize-path';
+import { getPathDisplayName, getPathDisplayValue } from '@/utils/normalize-path';
+import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
+import { getDirectoryIconComponent, type UserDirectory } from '@/modules/home/composables/use-user-directories';
 import {
   Tooltip,
   TooltipContent,
@@ -39,6 +42,7 @@ import { useFileBrowserDragSession } from '@/modules/navigator/components/file-b
 interface Props {
   tabGroup: Tab[];
   previewEnabled: boolean;
+  userDirectories: UserDirectory[];
 }
 
 interface Emits {
@@ -59,7 +63,7 @@ const dragSession = useFileBrowserDragSession();
 const activeFileBrowserDragState = dragSession.dragState;
 
 const showTabPreview = true;
-const NAVIGATOR_TAB_WIDTH = 100;
+const NAVIGATOR_TAB_WIDTH = 120;
 const LONG_PRESS_DELAY = 500;
 const LONG_PRESS_MOVE_THRESHOLD = 10;
 const TAB_DRAG_HOVER_OPEN_DELAY = 500;
@@ -129,7 +133,7 @@ const { start: startDragHoverOpenTimer, stop: stopDragHoverOpenTimer } = useTime
     return;
   }
 
-  workspacesStore.openTabGroup(props.tabGroup);
+  workspacesStore.openTabGroup(props.tabGroup, { preload: false });
 }, TAB_DRAG_HOVER_OPEN_DELAY, { immediate: false });
 
 function getTabDisplayName(tab: Tab | undefined): string {
@@ -140,16 +144,19 @@ function getTabDisplayName(tab: Tab | undefined): string {
   return getPathDisplayName(tab.path, t) || getPathDisplayName(tab.name, t) || tab.name || tab.path;
 }
 
-const tabName = computed(() => {
-  const firstTab = props.tabGroup?.[0];
-  const secondTab = props.tabGroup?.[1];
-
-  if (props.tabGroup?.length === 2 && secondTab) {
-    return `${getTabDisplayName(firstTab)} | ${getTabDisplayName(secondTab)}`;
+function getTabIcon(tab: Tab): Component {
+  if (tab.type === 'search') {
+    return SearchIcon;
   }
 
-  return getTabDisplayName(firstTab);
-});
+  if (isRecycleBinVirtualPath(tab.path)) {
+    return Trash2Icon;
+  }
+
+  return getDirectoryIconComponent(tab.path, props.userDirectories);
+}
+
+const tabIcons = computed(() => props.tabGroup.map(getTabIcon));
 
 function tabOnClick(tabGroup: Tab[]) {
   if (isLongPressing.value) {
@@ -157,7 +164,7 @@ function tabOnClick(tabGroup: Tab[]) {
     return;
   }
 
-  workspacesStore.openTabGroup(tabGroup);
+  workspacesStore.openTabGroup(tabGroup, { preload: false });
 }
 
 function handleContextMenu(event: MouseEvent) {
@@ -254,7 +261,7 @@ onBeforeUnmount(() => {
           <div
             v-if="tabGroup.length"
             ref="tabRef"
-            v-wave
+            v-wave="{ disabled: !motion.layout, duration: motion.layout / 1000, dissolveDuration: motion.quick / 1000 }"
             class="tab"
             :class="{ 'tab--active-title-bold': userSettingsStore.userSettings.navigator.boldActiveTabTitle }"
             :style="{
@@ -270,9 +277,25 @@ onBeforeUnmount(() => {
             @mouseenter="handleTabMouseEnter"
             @mouseleave="handleTabMouseLeave"
           >
-            <div class="tab__title">
-              <span>{{ tabName }}</span>
-            </div>
+            <template
+              v-for="(tab, index) in props.tabGroup"
+              :key="tab.id"
+            >
+              <span
+                v-if="index > 0"
+                class="tab__divider"
+              />
+              <div class="tab__segment">
+                <component
+                  :is="tabIcons[index]"
+                  :size="14"
+                  class="tab__icon"
+                />
+                <span class="tab__title">
+                  {{ getTabDisplayName(tab) }}
+                </span>
+              </div>
+            </template>
 
             <button
               class="tab__close-button"
@@ -369,7 +392,8 @@ onBeforeUnmount(() => {
   height: var(--tab-height);
   align-items: center;
   padding: 0 10px;
-  padding-right: 4px;
+  padding-right: 28px;
+  gap: 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   -webkit-app-region: no-drag;
@@ -386,42 +410,38 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.tab[is-active="true"].tab--active-title-bold .tab__title {
-  font-weight: 700;
+.tab[is-active="true"].tab--active-title-bold .tab__segment {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
 }
 
-.tab::after {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 92%;
-  height: 1px;
-  background-color: hsl(var(--background-2) / 0%);
-  box-shadow: 0 0 6px hsl(var(--background-2) / 0%);
-  content: "";
-  transform: translateX(-50%);
+.tab__icon {
+  flex-shrink: 0;
+  opacity: 0.9;
 }
 
-.tab[is-active="true"]::after {
-  background-color: hsl(var(--primary) / 40%);
-  box-shadow: 0 0 8px hsl(var(--primary) / 90%);
+.tab__divider {
+  --tab-divider-color: hsl(var(--foreground) / 38%);
+
+  width: 11px;
+  height: 24px;
+  flex-shrink: 0;
+  background-color: var(--tab-divider-color);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 24'%3E%3Cdefs%3E%3ClinearGradient id='top' x2='0' y2='1'%3E%3Cstop offset='0' stop-opacity='0'/%3E%3Cstop offset='1'/%3E%3C/linearGradient%3E%3ClinearGradient id='bottom' x2='0' y2='1'%3E%3Cstop offset='0'/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='5' y='0' width='1' height='7' fill='url(%23top)'/%3E%3Crect x='5' y='17' width='1' height='7' fill='url(%23bottom)'/%3E%3Cpath d='M5.5 7.5 10 12 5.5 16.5 1 12Z' fill='none' stroke='%23000'/%3E%3Cpath d='M5.5 10.5 7 12 5.5 13.5 4 12Z'/%3E%3C/svg%3E") center / 11px 24px no-repeat;
 }
 
-.tab:hover {
-  background-color: hsl(var(--background-2) / 70%)
-}
-
-.tab[data-drag-over] {
-  background-color: var(--drop-target-background);
-  outline: var(--drop-target-outline);
-  outline-offset: var(--drop-target-outline-offset);
+.tab[is-active="true"] .tab__divider {
+  --tab-divider-color: var(--tab-accent);
 }
 
 .tab__title {
   overflow: hidden;
-  width: calc(100% - 24px);
+  min-width: 0;
   font-size: 12px;
-  text-overflow: clip;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

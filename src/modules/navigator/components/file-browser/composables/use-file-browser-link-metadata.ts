@@ -7,6 +7,7 @@ import {
 } from 'vue';
 import type { DirEntry, ReadDirOptions } from '@/types/dir-entry';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
+import { getUncServerName } from '@/utils/virtual-path-constants';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { FileBrowserVirtualRow } from './use-file-browser-virtual-layout';
 import { getVirtualRowEntries } from '../utils/file-browser-virtual-rows';
@@ -14,7 +15,9 @@ import {
   getNavigatorSortSettingsForLayout,
   isLinkMetadataSortColumn,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { getFileBrowserListColumnSettings } from '../utils/file-browser-list-column-settings';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { isArchiveLocation } from '@/utils/archive-paths';
 
 interface UseFileBrowserLinkMetadataOptions {
   enabled: boolean;
@@ -40,7 +43,10 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
     options.currentPath.value,
   ));
   const metadataOptions = computed<ReadDirOptions>(() => {
-    const columnVisibility = userSettingsStore.userSettings.navigator.listColumnVisibility;
+    const columnVisibility = getFileBrowserListColumnSettings(
+      userSettingsStore.userSettings.navigator,
+      options.currentPath.value,
+    ).visibility;
     const activeSortColumn = getNavigatorSortSettingsForLayout(
       appliedFolderSettings.value,
       options.layout(),
@@ -60,7 +66,14 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
   });
 
   const shouldLoadVisibleMetadata = computed(() => {
-    const columnVisibility = userSettingsStore.userSettings.navigator.listColumnVisibility;
+    if (getUncServerName(options.currentPath.value) || isArchiveLocation(options.currentPath.value)) {
+      return false;
+    }
+
+    const columnVisibility = getFileBrowserListColumnSettings(
+      userSettingsStore.userSettings.navigator,
+      options.currentPath.value,
+    ).visibility;
 
     return (
       columnVisibility.kind
@@ -70,6 +83,10 @@ export function useFileBrowserLinkMetadata(options: UseFileBrowserLinkMetadataOp
     );
   });
   const shouldHydrateDirectoryMetadata = computed(() => {
+    if (getUncServerName(options.currentPath.value) || isArchiveLocation(options.currentPath.value)) {
+      return false;
+    }
+
     const activeSortColumn = getNavigatorSortSettingsForLayout(
       appliedFolderSettings.value,
       options.layout(),

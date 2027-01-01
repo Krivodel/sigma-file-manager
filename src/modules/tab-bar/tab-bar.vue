@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import {
   ref, onBeforeUnmount, onMounted, computed, watch, nextTick,
 } from 'vue';
@@ -18,6 +19,7 @@ import {
 import { ContextMenuShortcut } from '@/components/ui/context-menu';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
+import { useUserDirectories } from '@/modules/home/composables/use-user-directories';
 import { useHorizontalScrollFade } from '@/composables/use-horizontal-scroll-fade';
 import { getScrollLeftToRevealInFadedContainer } from '@/composables/get-scroll-left-to-reveal-in-faded-container';
 import type { Tab as TabType, TabGroup } from '@/types/workspaces';
@@ -35,6 +37,7 @@ const props = withDefaults(defineProps<{
 
 const workspacesStore = useWorkspacesStore();
 const shortcutsStore = useShortcutsStore();
+const { userDirectories } = useUserDirectories();
 
 const tabGroupCount = computed(() => workspacesStore.currentWorkspace?.tabGroups?.length ?? 0);
 const lastTabId = computed(() => workspacesStore.currentWorkspace?.tabGroups?.at(-1)?.at(-1)?.id);
@@ -106,7 +109,7 @@ function scrollTabBarToEnd() {
 
     container.scrollTo({
       left: container.scrollWidth - container.clientWidth,
-      behavior: 'smooth',
+      behavior: motion.value.layout ? 'smooth' : 'instant',
     });
 
     updateScrollFade();
@@ -186,6 +189,7 @@ onBeforeUnmount(() => {
               <Tab
                 :tab-group="(item as TabType[])"
                 :preview-enabled="previewEnabled"
+                :user-directories="userDirectories"
                 @close-tab="closeTabGroup($event)"
               />
             </template>
@@ -198,7 +202,7 @@ onBeforeUnmount(() => {
           <Button
             class="tab-bar__add-tab-button"
             variant="ghost"
-            size="xs"
+            size="sm"
             @click="openNewTabGroup()"
           >
             <PlusIcon :size="14" />

@@ -12,6 +12,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import {
   getTopLevelNameConflicts,
+  haveDuplicateNames,
   splitTopLevelSamePathSources,
 } from '@/utils/top-level-name-conflicts';
 
@@ -26,46 +27,16 @@ describe('getTopLevelNameConflicts', () => {
     invokeMock.mockReset();
   });
 
-  it('returns conflicts for existing destination child paths only', async () => {
-    invokeMock.mockImplementation(async (commandName, args) => {
-      const pathArgument = (args as { path?: string } | undefined)?.path;
-      return commandName === 'path_exists' && pathArgument === 'C:/Target/images';
-    });
-
-    await expect(getTopLevelNameConflicts([
-      'C:/Source/images',
-      'C:/Source/readme.txt',
-    ], 'C:/Target')).resolves.toEqual([
-      {
-        sourcePath: 'C:/Source/images',
-        destinationPath: 'C:/Target/images',
-        name: 'images',
-      },
-    ]);
-
-    expect(invokeMock).toHaveBeenCalledWith('path_exists', {
-      path: 'C:/Target/images',
-    });
-    expect(invokeMock).toHaveBeenCalledWith('path_exists', {
-      path: 'C:/Target/readme.txt',
-    });
+  it('does not silently treat an inaccessible destination as empty', async () => {
+    invokeMock.mockRejectedValue(new Error('access denied'));
+    await expect(getTopLevelNameConflicts(['/from/report'], '/protected')).rejects.toThrow('access denied');
   });
+});
 
-  it('does not silently treat an unavailable destination as conflict free', async () => {
-    invokeMock.mockRejectedValue(new Error('unavailable'));
-    await expect(getTopLevelNameConflicts(['C:/source/a.txt'], 'D:/target')).rejects.toThrow('unavailable');
-  });
-
-  it('handles root destinations without adding a duplicate separator', async () => {
-    invokeMock.mockResolvedValue(true);
-
-    await expect(getTopLevelNameConflicts(['/tmp/file.txt'], '/')).resolves.toEqual([
-      {
-        sourcePath: '/tmp/file.txt',
-        destinationPath: '/file.txt',
-        name: 'file.txt',
-      },
-    ]);
+describe('haveDuplicateNames', () => {
+  it('finds items from different folders that would end up with one name', () => {
+    expect(haveDuplicateNames(['C:/first/Report.pdf', 'D:/second/report.pdf'])).toBe(true);
+    expect(haveDuplicateNames(['C:/first/report.pdf', 'D:/second/report.txt'])).toBe(false);
   });
 });
 

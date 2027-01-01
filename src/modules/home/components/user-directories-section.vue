@@ -71,20 +71,20 @@ async function handleDeleteDirectory(directoryId: string) {
   <section class="user-directories-section">
     <div class="user-directories-section__header">
       <h2 class="user-directories-section__title">
-        {{ t('userDirectories') }}
+        {{ t('userDirs.title') }}
       </h2>
       <Tooltip>
         <TooltipTrigger as-child>
           <Button
             class="user-directories-section__add-button"
             variant="outline"
-            size="xs"
+            size="sm"
             @click="handleAddDirectory"
           >
             <PlusIcon :size="14" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{{ t('add') }}</TooltipContent>
+        <TooltipContent>{{ t('common.add') }}</TooltipContent>
       </Tooltip>
     </div>
 
@@ -93,7 +93,7 @@ async function handleDeleteDirectory(directoryId: string) {
       class="user-directories-section__loading"
     >
       <div class="user-directories-section__spinner" />
-      <span>{{ t('loadingDots') }}</span>
+      <span>{{ t('common.loading') }}</span>
     </div>
 
     <div
@@ -103,10 +103,9 @@ async function handleDeleteDirectory(directoryId: string) {
       <span>{{ error }}</span>
       <Button
         variant="outline"
-        size="sm"
         @click="refresh"
       >
-        {{ t('navigator.reloadCurrentDirectory') }}
+        {{ t('common.refresh') }}
       </Button>
     </div>
 
@@ -114,7 +113,7 @@ async function handleDeleteDirectory(directoryId: string) {
       v-else-if="isEmpty"
       class="user-directories-section__empty"
     >
-      {{ t('placeholders.noUserDirectoriesFound') }}
+      {{ t('userDirs.noUserDirectoriesFound') }}
     </div>
 
     <div
@@ -132,14 +131,14 @@ async function handleDeleteDirectory(directoryId: string) {
             <TooltipTrigger as-child>
               <Button
                 variant="ghost"
-                size="xs"
+                size="sm"
                 @click="handleEditDirectory(directory)"
               >
                 <Settings2Icon :size="16" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {{ t('contextMenus.dirItem.editCard') }}
+              {{ t('userDirs.editCard') }}
             </TooltipContent>
           </Tooltip>
         </template>

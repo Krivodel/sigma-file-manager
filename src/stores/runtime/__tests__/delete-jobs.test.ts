@@ -2,80 +2,58 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import {
-  beforeEach, describe, expect, it, vi,
-} from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { flushPromises } from '@vue/test-utils';
-import { useDeleteJobsStore } from '../delete-jobs';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
+import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
+import { useStatusCenterStore } from '@/stores/runtime/status-center';
 
-const { invokeMock, listenMock, showToastMock, statusCenter } = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  listenMock: vi.fn(),
-  showToastMock: vi.fn(),
-  statusCenter: {
-    getOperation: vi.fn(),
-    addOperation: vi.fn(),
-    completeOperation: vi.fn(),
-    removeOperation: vi.fn(),
-    updateOperation: vi.fn(),
-  },
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+vi.mock('@/localization', () => ({ i18n: { global: { t: (key: string) => key } } }));
+vi.mock('@/utils/operation-toast', () => ({
+  showOperationToast: vi.fn(),
+  showOperationErrorToast: vi.fn(),
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
-vi.mock('@/utils/operation-toast', () => ({ showOperationToast: showToastMock }));
-vi.mock('@/localization', () => ({ i18n: { global: { t: (key: string) => key } } }));
-vi.mock('../status-center', () => ({ useStatusCenterStore: () => statusCenter }));
+describe('trash check', () => {
+  let finishCheck: (unavailablePaths: string[]) => void;
 
-async function completeTrashJob(action: () => Promise<void>) {
-  const store = useDeleteJobsStore();
-  const paths = ['D:/Work/notes.txt'];
-  const getUndo = vi.fn(() => action);
-  const result = store.startJob(paths, true, {
-    label: 'Trash',
-    displayPath: 'Work',
-    getUndo,
-  });
-  await flushPromises();
-  const jobId = invokeMock.mock.calls.at(-1)![1].jobId as string;
-  const finished = listenMock.mock.calls.find(([event]) => event === 'delete-job-finished')![1];
-  finished({
-    payload: {
-      jobId,
-      success: true,
-      cancelled: false,
-      useTrash: true,
-      error: null,
-      deletedPaths: paths,
-    },
-  });
-  await result;
-  expect(getUndo).toHaveBeenCalledWith(paths);
-  return {
-    store,
-    paths,
-    toastUndo: showToastMock.mock.calls.at(-1)![0].undo as () => Promise<void>,
-  };
-}
-
-describe('trash undo integration', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     setActivePinia(createPinia());
-    vi.clearAllMocks();
-    invokeMock.mockResolvedValue(undefined);
-    listenMock.mockResolvedValue(() => {});
+    vi.mocked(invoke).mockReturnValue(new Promise((resolve) => {
+      finishCheck = resolve;
+    }));
   });
 
-  it('passes the native trash undo action and paths to the shared notification history', async () => {
-    const action = vi.fn(async () => {});
-    const { paths, toastUndo } = await completeTrashJob(action);
-    await toastUndo();
-    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
-      paths: { sources: paths },
-      undo: expect.any(Function),
-    }));
-    expect(action).toHaveBeenCalledOnce();
-    expect(invokeMock).toHaveBeenCalledTimes(1);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows a slow check as pending until it ends', async () => {
+    const statusCenterStore = useStatusCenterStore();
+    const result = useDeleteJobsStore().checkTrash(['C:/large']);
+
+    expect(statusCenterStore.activeOperations).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(statusCenterStore.activeOperations).toHaveLength(1);
+
+    finishCheck(['C:/large']);
+    expect(await result).toEqual(['C:/large']);
+    expect(statusCenterStore.activeOperations).toEqual([]);
+  });
+
+  it('stops the delete when the check is cancelled', async () => {
+    const deleteJobsStore = useDeleteJobsStore();
+    const result = deleteJobsStore.checkTrash(['C:/large']);
+    vi.advanceTimersByTime(1000);
+    const [operation] = useStatusCenterStore().activeOperations;
+
+    expect(await deleteJobsStore.cancelJob(operation.id)).toBe(true);
+    finishCheck([]);
+    expect(await result).toBeNull();
   });
 });

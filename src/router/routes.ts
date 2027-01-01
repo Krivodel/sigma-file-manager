@@ -2,7 +2,6 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import HomePage from '@/modules/home/pages/home.vue';
 import {
   BlocksIcon, FolderClosedIcon, HomeIcon, BookmarkIcon, SettingsIcon, XIcon,
 } from '@lucide/vue';
@@ -26,6 +25,13 @@ export const printViewRoute: RouteRecordRaw = {
   meta: { layout: 'quick-view' },
 };
 
+export const fileDialogRoute: RouteRecordRaw = {
+  path: '/file-dialog',
+  name: 'file-dialog',
+  component: () => import('@/modules/file-dialog/pages/file-dialog.vue'),
+  meta: { layout: 'file-dialog' },
+};
+
 export const extensionPageRoute: RouteRecordRaw = {
   path: '/extension/:fullPageId',
   name: 'extension-page',
@@ -38,7 +44,7 @@ export const routes: Array<RouteRecordRaw & { icon: typeof XIcon }> = [
     path: '/',
     name: 'home',
     icon: HomeIcon,
-    component: HomePage,
+    component: () => import('@/modules/home/pages/home.vue'),
   },
   {
     path: '/navigator',

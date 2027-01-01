@@ -11,7 +11,7 @@ import {
   type CheckboxRootProps,
   useForwardPropsEmits,
 } from 'reka-ui';
-import { CheckIcon } from '@lucide/vue';
+import { CheckIcon, MinusIcon } from '@lucide/vue';
 
 const props = defineProps<CheckboxRootProps>();
 
@@ -26,7 +26,14 @@ const forwarded = useForwardPropsEmits(props, emits);
     class="sigma-ui-checkbox"
   >
     <CheckboxIndicator class="sigma-ui-checkbox__indicator">
-      <CheckIcon class="sigma-ui-checkbox__icon" />
+      <MinusIcon
+        v-if="props.modelValue === 'indeterminate'"
+        class="sigma-ui-checkbox__icon"
+      />
+      <CheckIcon
+        v-else
+        class="sigma-ui-checkbox__icon"
+      />
     </CheckboxIndicator>
   </CheckboxRoot>
 </template>
@@ -42,9 +49,9 @@ const forwarded = useForwardPropsEmits(props, emits);
   border: 1px solid hsl(var(--primary));
   border-radius: var(--radius-xs);
   cursor: pointer;
-  transition-duration: 150ms;
+  transition-duration: var(--motion-quick);
   transition-property: color, background-color, border-color;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: var(--motion-ease);
 }
 
 .sigma-ui-checkbox:focus-visible {
@@ -57,7 +64,8 @@ const forwarded = useForwardPropsEmits(props, emits);
   opacity: 0.5;
 }
 
-.sigma-ui-checkbox[data-state="checked"] {
+.sigma-ui-checkbox[data-state="checked"],
+.sigma-ui-checkbox[data-state="indeterminate"] {
   background-color: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
 }

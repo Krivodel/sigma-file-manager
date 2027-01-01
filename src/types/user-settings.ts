@@ -118,6 +118,8 @@ export type ShortcutId
     | 'switchToDashboardPage'
     | 'switchToSettingsPage'
     | 'switchToExtensionsPage'
+    | 'openRecycleBin'
+    | 'toggleShelf'
     | 'navigatePageBack'
     | 'navigatePageForward'
     | 'toggleFilter'
@@ -135,10 +137,12 @@ export type ShortcutId
     | 'copy'
     | 'cut'
     | 'paste'
+    | 'addToShelf'
     | 'selectAll'
     | 'delete'
     | 'deletePermanently'
-    | 'undoDelete'
+    | 'undo'
+    | 'redo'
     | 'rename'
     | 'escape'
     | 'quickView'
@@ -177,6 +181,7 @@ export type UserGlobalShortcuts = Partial<Record<GlobalShortcutId, string>>;
 
 export type AppUpdatesSettings = {
   autoCheck: boolean;
+  autoDownload: boolean;
   lastCheckTimestamp: number;
 };
 
@@ -210,10 +215,22 @@ export type ClipboardSettings = {
 
 export type QuickAccessSectionId = 'favorites' | 'tagged';
 
+export type TransferSettings = {
+  isQueueEnabled: boolean;
+  isSpeedLimited: boolean;
+  /** In megabytes per second. */
+  speedLimit: number;
+};
+
+export type QuickViewSettings = {
+  showFileStrip: boolean;
+};
+
 export type UserSettings = {
   notifications: NotificationSettings;
   language: LocalizationLanguage;
   theme: Theme;
+  animations: AnimationMode;
   text: TextSettings;
   transparentToolbars: boolean;
   dateTime: DateTime;
@@ -243,8 +260,12 @@ export type UserSettings = {
   launchAtStartup: boolean;
   launchAtStartupHidden: boolean;
   startupPage: StartupPage;
+  startupTabs: StartupTabs;
+  windowCloseBehavior: WindowCloseBehavior;
   lastRoute: LastRoute;
+  transfers: TransferSettings;
   performance: PerformanceSettings;
+  quickView: QuickViewSettings;
   appUpdates: AppUpdatesSettings;
   changelog: ChangelogSettings;
   terminal: DefaultTerminalSettings;
@@ -254,6 +275,7 @@ export type UserSettingsGlobalSearch = {
   scanDepth: number;
   autoScanPeriodMinutes: number;
   autoReindexWhenIdle: boolean;
+  watchUserFolders: boolean;
   ignoredPaths: string[];
   selectedDriveRoots: string[];
   parallelScan: boolean;
@@ -280,6 +302,7 @@ export type LocalizationLanguage = {
 };
 
 export type BuiltinThemeId = 'light' | 'dark' | 'system';
+export type AnimationMode = 'none' | 'short' | 'long';
 export type Theme = BuiltinThemeId | `extension:${string}:${string}`;
 export type NavigatorIconTheme = string;
 
@@ -308,7 +331,9 @@ export type ListColumnVisibility = {
   modified: boolean;
   created: boolean;
   tags: boolean;
-};
+  originalLocation?: boolean;
+  deletedAt?: boolean;
+} & Partial<Record<MediaListColumnId, boolean>>;
 
 export type ListColumnWidths = {
   name?: number;
@@ -320,7 +345,9 @@ export type ListColumnWidths = {
   kind?: number;
   links?: number;
   linkStatus?: number;
-};
+  originalLocation?: number;
+  deletedAt?: number;
+} & Partial<Record<MediaListColumnId, number>>;
 
 export type ListColumnFlexWeights = {
   name?: number;
@@ -332,7 +359,18 @@ export type ListColumnFlexWeights = {
   kind?: number;
   links?: number;
   linkStatus?: number;
-};
+  originalLocation?: number;
+  deletedAt?: number;
+} & Partial<Record<MediaListColumnId, number>>;
+
+/** Columns with details that are read from the files themselves. */
+export type MediaListColumnId = 'dimensions' | 'duration' | 'dateTaken' | 'camera' | 'artist' | 'album' | 'bitrate';
+
+/** Columns that exist only in the recycle bin. */
+export type RecycleBinColumnId = 'originalLocation' | 'deletedAt';
+
+/** Every column the recycle bin can show next to the name. */
+export type RecycleBinListColumnId = RecycleBinColumnId | 'size' | 'kind';
 
 export type ListReorderableColumnId
   = | 'items'
@@ -342,17 +380,23 @@ export type ListReorderableColumnId
     | 'tags'
     | 'kind'
     | 'links'
-    | 'linkStatus';
+    | 'linkStatus'
+    | MediaListColumnId
+    | RecycleBinColumnId;
 
 export type ListColumnOrder = ListReorderableColumnId[];
 
-export type ListSortColumn = 'name' | 'kind' | 'links' | 'items' | 'size' | 'modified' | 'created' | 'linkStatus' | 'tags';
+export type ListSortColumn = 'name' | 'kind' | 'links' | 'items' | 'size' | 'modified' | 'created' | 'linkStatus' | 'tags' | MediaListColumnId | RecycleBinColumnId;
 
 export type ListSortDirection = 'asc' | 'desc';
 
 export type LastTabCloseBehavior = 'createDefaultTab' | 'closeWindow' | 'navigateToHomePage';
 
 export type StartupPage = 'last' | 'home' | 'dashboard' | 'navigator';
+
+export type StartupTabs = 'previousTabs' | 'defaultTab';
+
+export type WindowCloseBehavior = 'keepRunning' | 'quitApp';
 
 export type RestorableRouteName
   = 'home'
@@ -406,6 +450,7 @@ export type UserSettingsNavigator = {
   navigationPanel: UserSettingsNavigatorNavigationPanel;
   showHiddenFiles: boolean;
   showSystemFiles?: boolean;
+  browseArchives: boolean;
   splitViewMode: SplitViewMode;
   folderSettings: NavigatorFolderSettingsMap;
   folderIconTheme: NavigatorIconTheme;
@@ -415,15 +460,26 @@ export type UserSettingsNavigator = {
   listColumnWidths: ListColumnWidths;
   listColumnFlexWeights: ListColumnFlexWeights;
   listColumnOrder: ListColumnOrder;
+  recycleBinColumnVisibility: Record<RecycleBinListColumnId, boolean>;
+  recycleBinColumnOrder: RecycleBinListColumnId[];
   listSortColumn: ListSortColumn | null;
   listSortDirection: ListSortDirection;
   gridSortColumn: ListSortColumn | null;
   gridSortDirection: ListSortDirection;
   enableBoxSelection: boolean;
+  pinFavorites: boolean;
   increaseFileViewGaps: boolean;
   listRowHeight?: number;
   showPrintInContextMenu: boolean;
+  gridThumbnailFit: MediaFit;
   grouping: NavigatorGrouping;
+  skippedShellExtensions: SkippedShellExtension[];
+};
+
+export type SkippedShellExtension = {
+  id: string;
+  name: string;
+  hangCount: number;
 };
 
 export type UserSettingsNavigatorNavigationPanel = {
@@ -439,9 +495,12 @@ export type UserSettingsNavigatorInfoPanel = {
   showFullSizeImagePreview: boolean;
   muteVideoPreviewByDefault: boolean;
   autoplayVideoPreview: boolean;
+  mediaFit: MediaFit;
   autoPreviewFileTypes: InfoPanelAutoPreviewFileTypes;
   autoPreviewMaxSizeMb: number;
 };
+
+export type MediaFit = 'cover' | 'contain';
 
 export type InfoPanelPreviewFileType = 'image' | 'video' | 'audio' | 'pdf' | 'text';
 

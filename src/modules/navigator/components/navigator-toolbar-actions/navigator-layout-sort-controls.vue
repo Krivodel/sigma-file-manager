@@ -21,13 +21,12 @@ import {
 } from '@/components/ui/tooltip';
 import { ArrowUpIcon, ArrowDownIcon } from '@lucide/vue';
 import {
-  FILE_BROWSER_SORT_COLUMNS,
   getFileBrowserListColumnLabel,
+  getFileBrowserSortColumns,
   getNavigatorSortColumnChangePatch,
   getNavigatorSortSettingsForLayout,
   getNextNavigatorSortDirection,
   getResolvedNavigatorSortColumn,
-  isListSortColumn,
   type NavigatorSortSource,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
 import type { NavigatorFolderSettingsPatch } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
@@ -35,6 +34,7 @@ import type { NavigatorFolderSettingsPatch } from '@/modules/navigator/utils/res
 const props = defineProps<{
   sortLayout: 'list' | 'grid';
   sortSource: NavigatorSortSource;
+  path?: string;
 }>();
 
 const emit = defineEmits<{
@@ -43,6 +43,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
+const sortColumns = computed(() => getFileBrowserSortColumns(props.path ?? ''));
 const sortSettings = computed(() => getNavigatorSortSettingsForLayout(
   props.sortSource,
   props.sortLayout,
@@ -54,14 +55,16 @@ const activeSortColumn = computed(() => getResolvedNavigatorSortColumn(
 const activeSortDirection = computed(() => sortSettings.value.direction);
 
 function handleSortColumnChange(value: unknown) {
-  if (typeof value !== 'string' || !isListSortColumn(value)) {
+  const column = sortColumns.value.find(sortColumn => sortColumn === value);
+
+  if (!column) {
     return;
   }
 
   emit('persist', getNavigatorSortColumnChangePatch(
     props.sortSource,
     props.sortLayout,
-    value,
+    column,
   ));
 }
 
@@ -80,12 +83,15 @@ function toggleSortDirection() {
       :model-value="activeSortColumn"
       @update:model-value="handleSortColumnChange"
     >
-      <SelectTrigger class="navigator-layout-sort-controls__select">
+      <SelectTrigger
+        class="navigator-options-popover__select navigator-layout-sort-controls__select"
+        :aria-label="t('navigator.sorting')"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         <SelectItem
-          v-for="column in FILE_BROWSER_SORT_COLUMNS"
+          v-for="column in sortColumns"
           :key="column"
           :value="column"
         >
@@ -99,8 +105,8 @@ function toggleSortDirection() {
           type="button"
           class="navigator-layout-sort-controls__direction"
           :aria-label="activeSortDirection === 'asc'
-            ? t('settings.navigator.sortAscending')
-            : t('settings.navigator.sortDescending')"
+            ? t('navigator.sortAscending')
+            : t('navigator.sortDescending')"
           @click="toggleSortDirection"
         >
           <ArrowUpIcon
@@ -116,8 +122,8 @@ function toggleSortDirection() {
       <TooltipContent>
         {{
           activeSortDirection === 'asc'
-            ? t('settings.navigator.sortAscending')
-            : t('settings.navigator.sortDescending')
+            ? t('navigator.sortAscending')
+            : t('navigator.sortDescending')
         }}
       </TooltipContent>
     </Tooltip>
@@ -133,17 +139,7 @@ function toggleSortDirection() {
 }
 
 .navigator-layout-sort-controls__select.sigma-ui-select-trigger {
-  width: 7.5rem;
-  height: 28px;
-  flex: 0 0 auto;
-  border: none;
-  border-radius: var(--radius-sm);
-  background-color: hsl(var(--secondary) / 60%);
-  font-size: 12px;
-}
-
-.navigator-layout-sort-controls__select.sigma-ui-select-trigger:hover {
-  background-color: hsl(var(--secondary));
+  flex: 1;
 }
 
 .navigator-layout-sort-controls__direction {
@@ -158,7 +154,7 @@ function toggleSortDirection() {
   background-color: hsl(var(--secondary) / 60%);
   color: hsl(var(--foreground));
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color var(--motion-quick) var(--motion-ease), color var(--motion-quick) var(--motion-ease);
 }
 
 .navigator-layout-sort-controls__direction:hover {

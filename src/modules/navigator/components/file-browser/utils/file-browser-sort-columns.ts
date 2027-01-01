@@ -7,6 +7,8 @@ import type {
   ListSortColumn,
   ListSortDirection,
 } from '@/types/user-settings';
+import { MEDIA_LIST_COLUMN_IDS } from '@/utils/media-details';
+import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
 
 export const FILE_BROWSER_SORT_COLUMNS: readonly ListSortColumn[] = [
   'name',
@@ -18,18 +20,36 @@ export const FILE_BROWSER_SORT_COLUMNS: readonly ListSortColumn[] = [
   'kind',
   'links',
   'linkStatus',
+  ...MEDIA_LIST_COLUMN_IDS,
+];
+
+const RECYCLE_BIN_SORT_COLUMNS: readonly ListSortColumn[] = [
+  'name',
+  'originalLocation',
+  'deletedAt',
+  'size',
+  'kind',
 ];
 
 export const FILE_BROWSER_SORT_COLUMN_LABEL_KEYS: Record<ListSortColumn, string> = {
-  name: 'fileBrowser.name',
-  items: 'fileBrowser.items',
-  size: 'fileBrowser.size',
-  modified: 'fileBrowser.modified',
-  created: 'created',
-  tags: 'fileBrowser.tags',
-  kind: 'fileBrowser.kind',
-  links: 'fileBrowser.links',
-  linkStatus: 'fileBrowser.linkStatus',
+  name: 'fileProperties.name',
+  items: 'fileProperties.items',
+  size: 'fileProperties.size',
+  modified: 'fileProperties.modified',
+  created: 'fileProperties.created',
+  tags: 'fileProperties.tags',
+  kind: 'fileProperties.kind',
+  links: 'fileProperties.links',
+  linkStatus: 'fileProperties.linkStatus',
+  dimensions: 'mediaDetails.dimensions',
+  duration: 'mediaDetails.duration',
+  dateTaken: 'mediaDetails.dateTaken',
+  camera: 'mediaDetails.camera',
+  artist: 'mediaDetails.artist',
+  album: 'mediaDetails.album',
+  bitrate: 'mediaDetails.bitrate',
+  originalLocation: 'recycleBin.originalLocation',
+  deletedAt: 'recycleBin.dateDeleted',
 };
 
 export type FileBrowserListColumnLabelId = ListSortColumn | 'linkTarget';
@@ -61,6 +81,10 @@ export type NavigatorSortSettingsPatch = {
   gridSortDirection?: ListSortDirection;
 };
 
+export function getFileBrowserSortColumns(path: string): readonly ListSortColumn[] {
+  return isRecycleBinVirtualPath(path) ? RECYCLE_BIN_SORT_COLUMNS : FILE_BROWSER_SORT_COLUMNS;
+}
+
 export function isListSortColumn(value: string): value is ListSortColumn {
   return FILE_BROWSER_SORT_COLUMNS.includes(value as ListSortColumn);
 }
@@ -71,7 +95,7 @@ export function isLinkMetadataSortColumn(column: ListSortColumn | null): boolean
 
 export function getFileBrowserListColumnLabelKey(columnId: FileBrowserListColumnLabelId): string {
   if (columnId === 'linkTarget') {
-    return 'fileBrowser.linkTarget';
+    return 'fileProperties.linkTarget';
   }
 
   return FILE_BROWSER_SORT_COLUMN_LABEL_KEYS[columnId];
@@ -134,6 +158,18 @@ export function getNavigatorSortSettingKeys(layout: NavigatorSortLayout): Naviga
     column: 'navigator.listSortColumn',
     direction: 'navigator.listSortDirection',
   };
+}
+
+export function getAriaSort(
+  column: ListSortColumn,
+  sortColumn: ListSortColumn | null,
+  direction: ListSortDirection,
+): 'ascending' | 'descending' | 'none' {
+  if (column !== sortColumn) {
+    return 'none';
+  }
+
+  return direction === 'asc' ? 'ascending' : 'descending';
 }
 
 export function getNextNavigatorSortDirection(direction: ListSortDirection): ListSortDirection {

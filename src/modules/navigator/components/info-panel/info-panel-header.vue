@@ -123,7 +123,7 @@ const rootProps = computed<Record<string, unknown>>(() => {
       ref="nameInput"
       v-model="editedName"
       class="info-panel-header__name-input"
-      :aria-label="t('dialogs.renameDirItemDialog.newName')"
+      :aria-label="t('fileBrowser.renameDialog.newName')"
       @keydown.enter.prevent="finishEditing"
       @keydown.esc.stop.prevent="cancelEditing"
       @blur="finishEditing"
@@ -132,7 +132,7 @@ const rootProps = computed<Record<string, unknown>>(() => {
       v-else-if="selectedEntry && !isCurrentDir"
       type="button"
       class="info-panel-header__name info-panel-header__name-button"
-      :aria-label="t('dialogs.renameDirItemDialog.renameItem')"
+      :aria-label="t('fileBrowser.renameDialog.title')"
       @click="startEditing"
     >
       <span class="info-panel-header__name-text">{{ selectedEntry.name }}</span>
@@ -145,7 +145,7 @@ const rootProps = computed<Record<string, unknown>>(() => {
       v-else
       class="info-panel-header__name"
     >
-      {{ selectedEntry?.name || t('noData') }}
+      {{ selectedEntry?.name || t('common.noData') }}
     </span>
     <div
       v-if="props.showResetButton && hasCustomPanelSizes"
@@ -154,9 +154,9 @@ const rootProps = computed<Record<string, unknown>>(() => {
       <Tooltip>
         <TooltipTrigger as-child>
           <Button
-            size="xs"
+            size="sm"
             variant="ghost"
-            class="info-panel-header__reset-btn animate-fade-in"
+            class="info-panel-header__reset-btn"
             @click="emit('reset-layout')"
           >
             <Minimize2Icon :size="14" />
@@ -253,7 +253,6 @@ const rootProps = computed<Record<string, unknown>>(() => {
 
 .info-panel-header__reset-btn {
   flex-shrink: 0;
-  animation: none;
   color: hsl(var(--muted-foreground));
   opacity: 0;
   pointer-events: none;
@@ -265,7 +264,6 @@ const rootProps = computed<Record<string, unknown>>(() => {
 .info-panel-hover-reveal:hover .info-panel-header__reset-btn,
 .info-panel-hover-reveal:focus-within .info-panel-header__reset-btn,
 .info-panel-header__reset-btn:focus-visible {
-  animation: sigma-ui-fade-in var(--animate-fade-in-duration, 0.5s) ease;
   opacity: 1;
   pointer-events: auto;
   transition: opacity var(--hover-transition-duration-in);

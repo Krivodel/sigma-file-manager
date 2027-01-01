@@ -16,7 +16,6 @@ import { usePageDropZone } from '@/composables/use-page-drop-zone';
 import { useFileDropOperation } from '@/composables/use-file-drop-operation';
 import FileBrowserConflictDialog from '@/modules/navigator/components/file-browser/file-browser-conflict-dialog.vue';
 import FileBrowserTopLevelConflictDialog from '@/modules/navigator/components/file-browser/file-browser-top-level-conflict-dialog.vue';
-import { getStaggerSlideUpBinding } from '@/utils/stagger-animation';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 
 const dropContainerRef = ref<HTMLElement | null>(null);
@@ -37,7 +36,7 @@ const {
 
 usePageDropZone({
   containerRef: dropContainerRef,
-  onDrop: performDrop,
+  onDrop: (sourcePaths, targetPath, operation) => performDrop(sourcePaths, targetPath, operation),
 });
 </script>
 
@@ -59,8 +58,8 @@ usePageDropZone({
         </h1>
       </header>
 
-      <UserDirectoriesSection v-bind="getStaggerSlideUpBinding(0, {initialDelayMs: 0, stepMs: 150})" />
-      <DrivesSection v-bind="getStaggerSlideUpBinding(1, {initialDelayMs: 0, stepMs: 150})" />
+      <UserDirectoriesSection />
+      <DrivesSection />
     </div>
 
     <FileBrowserConflictDialog
@@ -83,6 +82,11 @@ usePageDropZone({
 </template>
 
 <style>
+.home-page__content .animate-stagger-slide-up {
+  animation-delay: calc(var(--stagger-index, 0) * var(--motion-stagger) / 2);
+  animation-duration: calc(var(--motion-standard) / 2);
+}
+
 .home-page__content {
   display: flex;
   flex-direction: column;

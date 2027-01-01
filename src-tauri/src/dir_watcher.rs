@@ -2,6 +2,8 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+use crate::device_removal::{self, FolderHolder};
+use crate::recycle_bin::{self, RecycleBinWatcher, RECYCLE_BIN_PATH};
 use crate::utils::normalize_path;
 use notify::{event::ModifyKind, Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use once_cell::sync::Lazy;
@@ -9,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -25,6 +27,8 @@ struct WatcherHandle {
     id: u64,
     ref_count: usize,
     stop_signal: Arc<AtomicBool>,
+    /// The bin consists of several folders, so it has a watcher of its own instead of a loop.
+    recycle_bin_watcher: Option<RecycleBinWatcher>,
 }
 
 fn retain_existing_watcher(watchers: &mut HashMap<String, WatcherHandle>, path: &str) -> bool {
@@ -49,6 +53,7 @@ fn insert_watcher(
             id,
             ref_count: 1,
             stop_signal: Arc::clone(&stop_signal),
+            recycle_bin_watcher: None,
         },
     );
     (id, stop_signal)
@@ -125,6 +130,74 @@ impl VolumeMonitor {
     }
 }
 
+/// The watcher keeps the folder open, which would block ejecting its drive.
+struct FolderWatch {
+    path: PathBuf,
+    state: Mutex<FolderWatchState>,
+}
+
+struct FolderWatchState {
+    watcher: RecommendedWatcher,
+    is_released: bool,
+    /// Changes were missed while the folder was released.
+    must_check: bool,
+}
+
+impl FolderWatch {
+    fn new(path: PathBuf, watcher: RecommendedWatcher) -> Self {
+        Self {
+            path,
+            state: Mutex::new(FolderWatchState {
+                watcher,
+                is_released: false,
+                must_check: false,
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FolderWatchState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns whether the folder should be shown again, because its drive changed.
+    fn check_volume(&self, volume_monitor: &mut VolumeMonitor) -> bool {
+        let mut state = self.lock();
+
+        if state.is_released || !(state.must_check || volume_monitor.is_check_due()) {
+            return false;
+        }
+
+        let has_changed = volume_monitor.check_changed();
+
+        if !std::mem::take(&mut state.must_check) && !has_changed {
+            return false;
+        }
+
+        let _ = state.watcher.unwatch(&self.path);
+
+        if volume_monitor.is_available() {
+            if let Err(error) = state.watcher.watch(&self.path, RecursiveMode::NonRecursive) {
+                log::warn!("Failed to watch {} again: {error}", self.path.display());
+            }
+        }
+
+        true
+    }
+}
+
+impl FolderHolder for FolderWatch {
+    fn release(&self) {
+        let mut state = self.lock();
+        state.is_released = true;
+        crate::utils::close_watched_folder(&mut state.watcher, &self.path);
+    }
+
+    fn resume(&self) {
+        let mut state = self.lock();
+        state.must_check |= std::mem::take(&mut state.is_released);
+    }
+}
+
 fn is_relevant_event(kind: &EventKind) -> bool {
     matches!(
         kind,
@@ -172,7 +245,7 @@ fn run_watcher_loop(
     app_handle: AppHandle,
     watched_path: String,
     watcher_id: u64,
-    mut watcher: RecommendedWatcher,
+    folder_watch: Arc<FolderWatch>,
     mut volume_monitor: VolumeMonitor,
     events: Receiver<notify::Event>,
     stop_signal: Arc<AtomicBool>,
@@ -180,16 +253,17 @@ fn run_watcher_loop(
     let debounce_duration = Duration::from_millis(300);
     let mut last_emit_time: Option<Instant> = None;
     let mut pending_emit = false;
+    let mut removal_subscription =
+        device_removal::subscribe(&folder_watch.path, folder_watch.clone());
 
     while !stop_signal.load(Ordering::Relaxed) {
-        if volume_monitor.is_check_due() && volume_monitor.check_changed() {
-            let _ = watcher.unwatch(&volume_monitor.path);
+        if folder_watch.check_volume(&mut volume_monitor) {
+            // The drive that came back is a new device, so the old subscription is dropped first.
+            drop(removal_subscription.take());
 
             if volume_monitor.is_available() {
-                if let Err(error) = watcher.watch(&volume_monitor.path, RecursiveMode::NonRecursive)
-                {
-                    log::warn!("Failed to watch {} again: {}", watched_path, error);
-                }
+                removal_subscription =
+                    device_removal::subscribe(&folder_watch.path, folder_watch.clone());
             }
 
             emit_dir_change(&app_handle, &watched_path, String::new(), "change");
@@ -202,6 +276,9 @@ fn run_watcher_loop(
                 if !is_relevant_event(&event.kind) {
                     continue;
                 }
+
+                crate::global_search::queue_viewed_folder_sync(&volume_monitor.path);
+                crate::dir_size::forget_folder_and_parents(&watched_path);
 
                 let now = Instant::now();
                 let should_emit = last_emit_time
@@ -245,7 +322,8 @@ fn run_watcher_loop(
         }
     }
 
-    drop(watcher);
+    drop(removal_subscription);
+    drop(folder_watch);
 
     if let Ok(mut watchers) = ACTIVE_WATCHERS.lock() {
         remove_finished_watcher(&mut watchers, &watched_path, watcher_id);
@@ -257,9 +335,33 @@ fn run_watcher_loop(
     );
 }
 
+fn watch_recycle_bin(app: AppHandle) -> Result<(), String> {
+    let mut watchers = ACTIVE_WATCHERS.lock().map_err(|error| error.to_string())?;
+
+    if retain_existing_watcher(&mut watchers, RECYCLE_BIN_PATH) {
+        return Ok(());
+    }
+
+    let recycle_bin_watcher = recycle_bin::watch(move || {
+        emit_dir_change(&app, RECYCLE_BIN_PATH, String::new(), "change");
+    })?;
+    insert_watcher(&mut watchers, RECYCLE_BIN_PATH);
+
+    if let Some(handle) = watchers.get_mut(RECYCLE_BIN_PATH) {
+        handle.recycle_bin_watcher = Some(recycle_bin_watcher);
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn watch_directory(app: AppHandle, path: String) -> Result<(), String> {
     let normalized_path = normalize_path(&path);
+
+    if normalized_path == RECYCLE_BIN_PATH {
+        return watch_recycle_bin(app);
+    }
+
     let watch_path = PathBuf::from(&path);
 
     if !watch_path.exists() {
@@ -297,7 +399,8 @@ pub async fn watch_directory(app: AppHandle, path: String) -> Result<(), String>
 
     let (watcher_id, stop_signal) = insert_watcher(&mut watchers, &normalized_path);
     drop(watchers);
-    let volume_monitor = VolumeMonitor::new(watch_path);
+    let volume_monitor = VolumeMonitor::new(watch_path.clone());
+    let folder_watch = Arc::new(FolderWatch::new(watch_path, watcher));
 
     dir_watcher_diag!(
         "[dir-watcher-diag] watch_directory started path={} id={}",
@@ -310,7 +413,7 @@ pub async fn watch_directory(app: AppHandle, path: String) -> Result<(), String>
             app,
             normalized_path,
             watcher_id,
-            watcher,
+            folder_watch,
             volume_monitor,
             event_receiver,
             stop_signal,

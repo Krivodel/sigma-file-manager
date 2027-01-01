@@ -6,12 +6,13 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ImageIcon, SearchIcon, XIcon } from '@lucide/vue';
+import { ImageIcon, InboxIcon, SearchIcon, XIcon } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PopoverContent } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useClipboardStore } from '@/stores/runtime/clipboard';
+import { useShelfStore } from '@/stores/runtime/shelf';
 import {
   canTransferClipboardItemTo,
   filterClipboardToolbarItems,
@@ -39,6 +40,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const clipboardStore = useClipboardStore();
+const shelfStore = useShelfStore();
 const externalClipboardContext = useExternalClipboardContext();
 const filterQuery = ref('');
 
@@ -76,15 +78,15 @@ function formatItemCardDetails(item: ClipboardToolbarItem): string {
 
 const footerNote = computed(() => {
   if (filterQuery.value) {
-    return t('fileBrowser.matchedNOfItems', {
+    return t('fileBrowser.matchedItemCount', {
       matched: filteredClipboardItems.value.length,
-      total: clipboardToolbarItems.value.length,
+      count: clipboardToolbarItems.value.length,
     });
   }
 
   if (hiddenClipboardItemCount.value > 0) {
-    return t('fileBrowser.showingNOfItems', {
-      total: clipboardToolbarItems.value.length,
+    return t('fileBrowser.itemCountWithHidden', {
+      count: clipboardToolbarItems.value.length,
       hidden: hiddenClipboardItemCount.value,
     });
   }
@@ -152,7 +154,7 @@ watch(() => props.open, (isOpen) => {
       />
       <Input
         v-model="filterQuery"
-        :placeholder="t('filter.filter')"
+        :placeholder="t('filter.placeholder')"
         class="external-clipboard-items-popover__filter-input"
       />
       <Button
@@ -214,6 +216,18 @@ watch(() => props.open, (isOpen) => {
               <span class="external-clipboard-card__meta">{{ formatItemCardDetails(item) }}</span>
             </span>
           </span>
+          <Button
+            v-if="item.entry"
+            variant="ghost"
+            size="icon"
+            class="external-clipboard-card__shelf"
+            :title="t('shelf.addToShelf')"
+            :aria-label="t('shelf.addToShelf')"
+            :disabled="shelfStore.areAllOnShelf([item.entry])"
+            @click="shelfStore.addEntriesWithToast([item.entry])"
+          >
+            <InboxIcon :size="14" />
+          </Button>
           <ExternalClipboardPasteButton
             size="small"
             :targets="pasteTargets"
@@ -226,7 +240,7 @@ watch(() => props.open, (isOpen) => {
         v-else
         class="external-clipboard-items-popover__empty"
       >
-        {{ t('fileBrowser.noMatchingItems') }}
+        {{ t('common.noMatchingItems') }}
       </div>
       <div
         v-if="footerNote"
@@ -245,7 +259,7 @@ watch(() => props.open, (isOpen) => {
   width: 380px;
   max-width: calc(100vw - 24px);
   padding: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .sigma-ui-popover-content.external-clipboard-items-popover--move {
@@ -254,6 +268,10 @@ watch(() => props.open, (isOpen) => {
 
 .external-clipboard-items-popover--dragging {
   opacity: 0.35;
+}
+
+.external-clipboard-items-popover--dragging,
+[data-reka-popper-content-wrapper]:has(> .external-clipboard-items-popover--dragging) {
   pointer-events: none;
 }
 
@@ -322,8 +340,8 @@ watch(() => props.open, (isOpen) => {
   cursor: grab;
   gap: 10px;
   transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease;
+    border-color var(--motion-quick) var(--motion-ease),
+    background-color var(--motion-quick) var(--motion-ease);
   user-select: none;
 }
 
@@ -397,6 +415,13 @@ watch(() => props.open, (isOpen) => {
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
+}
+
+.external-clipboard-card__shelf {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  margin-inline-end: -6px;
 }
 
 .external-clipboard-items-popover__empty {

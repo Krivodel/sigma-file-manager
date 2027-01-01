@@ -10,6 +10,7 @@ import type { ListSortColumn, ListSortDirection } from '@/types/user-settings';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
+import { useMediaDetailsStore } from '@/stores/runtime/media-details';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import {
   sortFileBrowserEntries,
@@ -20,6 +21,7 @@ import {
   createFileBrowserQuickSearchCache,
   createFileBrowserQuickSearchMatcher,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-entry-quick-search';
+import { isMediaListColumnId } from '@/utils/media-details';
 import { isAlwaysHiddenWindowsSystemEntry } from '@/utils/is-always-hidden-windows-system-entry';
 
 type DirectoryContents = {
@@ -38,6 +40,7 @@ export function useFileBrowserEntries(
   const dirSizesStore = useDirSizesStore();
   const itemCountsStore = useItemCountsStore();
   const linkMetadataStore = useLinkMetadataStore();
+  const mediaDetailsStore = useMediaDetailsStore();
   const userStatsStore = useUserStatsStore();
   const quickSearchCache = shallowRef(createFileBrowserQuickSearchCache());
 
@@ -51,48 +54,56 @@ export function useFileBrowserEntries(
 
   const entries = computed(() => {
     if (!dirContents.value) return [];
-    let items = dirContents.value.entries;
+    const includeHidden = showHiddenFiles.value;
+    const query = filterQuery.value;
+    const matchesSearch = query.trim()
+      ? createFileBrowserQuickSearchMatcher(query, dirSizesStore, quickSearchCache.value)
+      : null;
 
-    if (!showSystemFiles.value) {
-      items = items.filter(item => (
-        !item.is_system && !isAlwaysHiddenWindowsSystemEntry(item.path, item.name)
-      ));
-    }
-
-    if (!showHiddenFiles.value) {
-      items = items.filter(item => !isHiddenFile(item));
-    }
-
-    if (filterQuery.value.trim()) {
-      const matchesQuickSearch = createFileBrowserQuickSearchMatcher(
-        filterQuery.value,
-        dirSizesStore,
-        quickSearchCache.value,
-      );
-
-      items = items.filter(matchesQuickSearch);
-    }
+    let items = dirContents.value.entries.filter((entry) => {
+      if (!includeHidden && isHiddenFile(entry)) return false;
+      if (!showSystemFiles.value && (entry.is_system || isAlwaysHiddenWindowsSystemEntry(entry.path, entry.name))) return false;
+      return !matchesSearch || matchesSearch(entry);
+    });
 
     if (applySort.value) {
       const column = sortColumn.value ?? 'name';
-      let entriesForSort = items;
-      const sortContext: FileBrowserEntrySortTagContext = {
-        tags: userStatsStore.tags,
-        taggedItems: userStatsStore.taggedItems,
-        getDirectorySize: path => dirSizesStore.getSizeValue(path),
-      };
+      let sortContext: FileBrowserEntrySortTagContext | undefined;
 
-      if (column === 'items') {
-        void itemCountsStore.sortRevision;
-        entriesForSort = items.map(entry => itemCountsStore.mergeEntry(entry));
+      if (column === 'size') {
+        sortContext = {
+          tags: [],
+          taggedItems: [],
+          getDirectorySize: path => dirSizesStore.getSizeValue(path),
+        };
       }
-
-      if (isLinkMetadataSortColumn(column) && linkMetadataStore.sortRevision >= 0) {
-        sortContext.getLinkSortFields = entry => linkMetadataStore.getSortFields(entry);
+      else if (column === 'tags') {
+        sortContext = {
+          tags: userStatsStore.tags,
+          taggedItems: userStatsStore.taggedItems,
+        };
+      }
+      else if (column === 'items') {
+        void itemCountsStore.sortRevision;
+        items = items.map(entry => itemCountsStore.mergeEntry(entry, includeHidden));
+      }
+      else if (isLinkMetadataSortColumn(column) && linkMetadataStore.sortRevision >= 0) {
+        sortContext = {
+          tags: [],
+          taggedItems: [],
+          getLinkSortFields: entry => linkMetadataStore.getSortFields(entry),
+        };
+      }
+      else if (isMediaListColumnId(column) && mediaDetailsStore.sortRevision >= 0) {
+        sortContext = {
+          tags: [],
+          taggedItems: [],
+          getMediaDetails: mediaDetailsStore.getDetailsForSorting,
+        };
       }
 
       items = sortFileBrowserEntries(
-        entriesForSort,
+        items,
         column,
         sortDirection.value,
         sortContext,

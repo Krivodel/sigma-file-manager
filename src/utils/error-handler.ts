@@ -49,6 +49,7 @@ export function handleError(
       isError: true,
       componentProps: {
         data: {
+          type: mergedOptions.severity,
           title: message,
           description: errorMessage || '',
         },

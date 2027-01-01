@@ -17,6 +17,14 @@ export interface DirContents {
   dir_count: number;
   file_count: number;
   opened_directory_times: OpenedDirectoryTimes;
+  /** Set when the folder is an archive or inside of one. */
+  archive?: ArchiveLocation | null;
+}
+
+export interface ArchiveLocation {
+  archivePath: string;
+  innerPath: string;
+  needsPassword: boolean;
 }
 
 export interface ReadDirOptions {
@@ -48,11 +56,23 @@ export type DirEntry = {
   is_symlink: boolean;
   is_hidden: boolean;
   is_system?: boolean;
+  /** The content is only in the cloud. Reading it makes the sync provider download the file. */
+  is_online_only?: boolean;
   drive_metadata?: DriveEntryMetadata | null;
   link_type?: DirEntryLinkType | null;
   link_target?: string | null;
   link_status?: DirEntryLinkStatus | null;
   hard_link_count?: number | null;
+  trash_metadata?: TrashMetadata | null;
+};
+
+/** Set for an item in the recycle bin. Its `path` is where the bin keeps the item. */
+export type TrashMetadata = {
+  id: string;
+  original_path: string | null;
+  original_folder: string | null;
+  deleted_at: number;
+  size: number | null;
 };
 
 export type DirEntryLinkMetadata = {

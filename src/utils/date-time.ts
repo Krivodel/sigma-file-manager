@@ -12,6 +12,7 @@ import 'dayjs/locale/es';
 import 'dayjs/locale/de';
 import 'dayjs/locale/fr';
 import 'dayjs/locale/he';
+import 'dayjs/locale/hu';
 import 'dayjs/locale/hy-am';
 import 'dayjs/locale/it';
 import 'dayjs/locale/pt';
@@ -70,6 +71,46 @@ function isValidLocale(locale: string): boolean {
 
   localeValidity.set(locale, isValid);
   return isValid;
+}
+
+export function getNumberFormatLocale(appLocale: string): string {
+  const intlLocale = toIntlLocale(appLocale);
+  return isValidLocale(intlLocale) ? intlLocale : 'en';
+}
+
+export function formatDuration(durationMs: number, appLocale: string): string {
+  const locale = getNumberFormatLocale(appLocale);
+
+  function formatUnit(value: number, unit: 'hour' | 'minute' | 'second') {
+    return new Intl.NumberFormat(locale, {
+      style: 'unit',
+      unit,
+      unitDisplay: 'short',
+      numberingSystem: 'latn',
+    }).format(value);
+  }
+
+  const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds % 3600 / 60);
+  const seconds = totalSeconds % 60;
+
+  return [
+    hours > 0 ? formatUnit(hours, 'hour') : '',
+    minutes > 0 ? formatUnit(minutes, 'minute') : '',
+    seconds > 0 && hours === 0 ? formatUnit(seconds, 'second') : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** Rounds the time so that the shown estimate does not change with every update. */
+export function formatRemainingTime(remainingSeconds: number, appLocale: string): string {
+  let step = 5;
+
+  if (remainingSeconds > 10 * 3600) step = 3600;
+  else if (remainingSeconds > 3600) step = 5 * 60;
+  else if (remainingSeconds > 55) step = 60;
+
+  return formatDuration(Math.max(step, Math.ceil(remainingSeconds / step) * step) * 1000, appLocale);
 }
 
 function resolveFormattingLocale(options: DateTime, appLocale: string): string | undefined {

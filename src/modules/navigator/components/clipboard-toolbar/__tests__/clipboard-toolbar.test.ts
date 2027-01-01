@@ -44,11 +44,11 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string, values?: Record<string, unknown>) => {
-      if (key === 'fileBrowser.itemsPrepared') {
+      if (key === 'common.itemCount') {
         return `${values?.count ?? 0} items`;
       }
 
-      if (key === 'image') {
+      if (key === 'common.image') {
         return 'Image';
       }
 
@@ -61,7 +61,7 @@ vi.mock('@/localization', () => ({
   i18n: {
     global: {
       t: (key: string, values?: Record<string, unknown>) => {
-        if (key === 'fileBrowser.itemsPrepared') {
+        if (key === 'common.itemCount') {
           return `${values?.count ?? 0} items`;
         }
 
@@ -173,7 +173,7 @@ describe('clipboard toolbar', () => {
 
     expect(wrapper.find('.clipboard-items-popover__item-name').text()).toBe('infusion-demo.mp4');
     expect(wrapper.find('.clipboard-items-popover__item-path').text()).toBe('C:/Users/aleks/Videos');
-    expect(wrapper.find('.clipboard-items-popover__item-size').text()).toBe('100 B');
+    expect(wrapper.find('.clipboard-items-popover__item-size').text()).toBe('\u2066100 B\u2069');
     expect(wrapper.find('.clipboard-items-popover__item-path').attributes('title')).toBe(
       'C:/Users/aleks/Videos/infusion-demo.mp4',
     );
@@ -204,7 +204,7 @@ describe('clipboard toolbar', () => {
 
     const wrapper = mountToolbar();
 
-    expect(wrapper.find('.clipboard-items-popover__item-size').text()).toBe('1.0 MB');
+    expect(wrapper.find('.clipboard-items-popover__item-size').text()).toBe('\u20661.0 MB\u2069');
     expect(invokeMock).not.toHaveBeenCalledWith('get_dir_size', expect.anything());
     expect(invokeMock).not.toHaveBeenCalledWith('get_dir_sizes_batch', expect.anything());
   });

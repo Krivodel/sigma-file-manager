@@ -30,18 +30,14 @@ import { useRestoredActiveTab, useRestoredChoice } from '@/composables/use-resto
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { getPathDisplayName } from '@/utils/normalize-path';
 import { haveSameKeyOrder, reorderMatchingItems } from '@/utils/reorder-matching-items';
-import {
-  DASHBOARD_CARD_ENTRANCE,
-  getDashboardContentEntranceBinding,
-  getStaggerSlideUpBinding,
-} from '@/utils/stagger-animation';
+import { getStaggerSlideUpBinding } from '@/utils/stagger-animation';
 import { pickRandomTagColor } from '@/utils/tag-colors';
 import { TAGGED_ITEM_SORT_MODES, sortTaggedItems } from '@/utils/tagged-item-sort';
 import { TAGGED_ITEM_TYPE_FILTERS, filterTaggedItemsByType } from '@/utils/tagged-item-type-filter';
 import { getDashboardTagSections, resolveSelectedTagId } from '@/utils/tagged-sections';
 import type { TaggedItem } from '@/types/user-stats';
 import DashboardActionBar from '@/modules/dashboard/components/dashboard-action-bar.vue';
-import DashboardConfirmDialog from '@/modules/dashboard/components/dashboard-confirm-dialog.vue';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import DashboardEmptyState from '@/modules/dashboard/components/dashboard-empty-state.vue';
 import DashboardTagSidebar from '@/modules/dashboard/components/dashboard-tag-sidebar.vue';
 import DashboardTaggedItemMeta from '@/modules/dashboard/components/dashboard-tagged-item-meta.vue';
@@ -53,7 +49,6 @@ import { useDashboardItemSizes } from '@/modules/dashboard/composables/use-dashb
 const ITEM_LAYOUTS = ['list', 'grid'] as const;
 
 const { t } = useI18n();
-const dashboardContentEntrance = getDashboardContentEntranceBinding();
 const route = useRoute();
 const router = useRouter();
 const userStatsStore = useUserStatsStore();
@@ -72,7 +67,7 @@ const sections = computed(() => {
   return getDashboardTagSections(
     tags.value,
     taggedItems.value,
-    t('quickAccess.unknownTagGroup'),
+    t('tags.unknownTag'),
   );
 });
 const selectedTagId = computed(() => {
@@ -194,14 +189,14 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
           <TabsTrigger
             value="list"
             class="dashboard-tagged-view__layout-trigger"
-            :aria-label="t('listLayout')"
+            :aria-label="t('common.listLayout')"
           >
             <ListIcon :size="16" />
           </TabsTrigger>
           <TabsTrigger
             value="grid"
             class="dashboard-tagged-view__layout-trigger"
-            :aria-label="t('gridLayout')"
+            :aria-label="t('common.gridLayout')"
           >
             <LayoutGridIcon :size="16" />
           </TabsTrigger>
@@ -242,7 +237,7 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
   </DashboardActionBar>
   <DashboardEmptyState
     v-if="!hasAnyTaggedContent"
-    v-bind="dashboardContentEntrance"
+    class="animate-fade-in"
     type="tagged"
     :title="t('dashboard.emptyTagged')"
     :description="t('dashboard.emptyTaggedDescription')"
@@ -250,7 +245,6 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
     <template #footer>
       <Button
         variant="secondary"
-        size="sm"
         @click="openNavigatorToTagItems"
       >
         {{ t('dashboard.tagItems') }}
@@ -259,7 +253,6 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
   </DashboardEmptyState>
   <div
     v-else
-    v-bind="dashboardContentEntrance"
     class="dashboard-tagged-view"
   >
     <DashboardTagSidebar
@@ -279,7 +272,6 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
         <template #footer>
           <Button
             variant="secondary"
-            size="sm"
             @click="openNavigatorToTagItems"
           >
             {{ t('dashboard.tagItems') }}
@@ -289,12 +281,11 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
       <DashboardEmptyState
         v-else-if="visibleItems.length === 0"
         type="tagged"
-        :title="t('fileBrowser.noMatchingItems')"
+        :title="t('common.noMatchingItems')"
       >
         <template #footer>
           <Button
             variant="secondary"
-            size="sm"
             @click="typeFilter = 'all'"
           >
             {{ t('dashboard.typeFilter.showAll') }}
@@ -317,7 +308,7 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
             :is-file="item.isFile"
           >
             <EntryCard
-              v-bind="ghost ? {} : getStaggerSlideUpBinding(index, DASHBOARD_CARD_ENTRANCE)"
+              v-bind="ghost ? {} : getStaggerSlideUpBinding(index)"
               :path="item.path"
               :is-file="item.isFile"
               :size-label="getSizeLabel(item.path)"
@@ -349,10 +340,11 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
       </SortableList>
     </div>
   </div>
-  <DashboardConfirmDialog
+  <ConfirmDialog
     v-model:open="isClearAllConfirmOpen"
     :title="t('dashboard.actions.removeAllTagsConfirmTitle')"
     :description="t('dashboard.actions.removeAllTagsConfirmDescription')"
+    :confirm-label="t('dashboard.actions.confirmRemove')"
     @confirm="userStatsStore.clearAllTagged"
   />
 </template>
@@ -368,7 +360,6 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
 .dashboard-tagged-view__sort.sigma-ui-select-trigger {
   width: auto;
   min-width: 8rem;
-  height: 2.25rem;
   justify-content: flex-start;
   padding: 0 0.75rem;
   font-size: 0.8125rem;
@@ -388,15 +379,13 @@ async function handleCreateTagForItem(item: TaggedItem, name: string) {
 }
 
 .dashboard-tagged-view__layout-list.sigma-ui-tabs-list {
-  height: 2.25rem;
-  padding: 3px;
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius);
   gap: 2px;
 }
 
 .dashboard-tagged-view__layout-trigger.sigma-ui-tabs-trigger {
-  width: 2.25rem;
+  width: var(--control-height);
   flex: 0 0 auto;
   padding: 0;
 }

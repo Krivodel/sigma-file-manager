@@ -174,21 +174,21 @@ function openReleasesPage() {
               :size="16"
               class="settings-actions__links-menu-icon"
             />
-            {{ t('projectGithubButtons.projectPage') }}
+            {{ t('settings.actions.projectPage') }}
           </DropdownMenuItem>
           <DropdownMenuItem @click="openIssuesPage">
             <ExternalLinkIcon
               :size="16"
               class="settings-actions__links-menu-icon"
             />
-            {{ t('projectGithubButtons.requestsIssues') }}
+            {{ t('settings.actions.requestsIssues') }}
           </DropdownMenuItem>
           <DropdownMenuItem @click="openDiscussionsPage">
             <ExternalLinkIcon
               :size="16"
               class="settings-actions__links-menu-icon"
             />
-            {{ t('projectGithubButtons.discussions') }}
+            {{ t('settings.actions.discussions') }}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem @click="openChangelogPage">
@@ -219,7 +219,7 @@ function openReleasesPage() {
 
 .settings-actions-icon {
   stroke: hsl(var(--foreground) / 50%);
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .settings-actions-icon:hover {

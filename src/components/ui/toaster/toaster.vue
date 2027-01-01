@@ -4,43 +4,46 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script lang="ts" setup>
+import { computed } from 'vue';
 import { Toaster, type ToasterProps } from 'vue-sonner';
 import 'vue-sonner/style.css';
+import { useTextDirection } from '@/composables/use-text-direction';
+
+// Above dialogs and menus (50), below the infusion overlay (100) so that it tints notifications too
+const TOASTER_Z_INDEX = 60;
 
 const props = defineProps<ToasterProps>();
+const { isRtl, textDirection } = useTextDirection();
+const position = computed(() => props.position ?? (isRtl.value ? 'bottom-left' : 'bottom-right'));
 </script>
 
 <template>
-  <Toaster
-    v-bind="props"
-    :expand="true"
-    :gap="6"
-    :style="{ '--width': '300px' }"
-    :toast-options="{
-      ...props.toastOptions,
-      unstyled: true,
-      classes: {
-        toast: 'sigma-ui-toast-shell',
-      },
-    }"
-  />
+  <!-- Modal layers listen on the document and would close on a toast click as an outside click. -->
+  <div @pointerdown.stop>
+    <Toaster
+      v-bind="props"
+      :position="position"
+      :dir="textDirection"
+      :expand="true"
+      :gap="5"
+      :style="{ '--width': '320px', 'z-index': TOASTER_Z_INDEX }"
+      :toast-options="{
+        ...props.toastOptions,
+        unstyled: true,
+        classes: {
+          toast: 'sigma-ui-toast-shell',
+        },
+      }"
+    />
+  </div>
 </template>
 
 <style>
-.sigma-ui-toaster {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  max-width: 420px;
-  flex-direction: column;
-  gap: 6px;
-  pointer-events: auto;
-}
-
 [data-sonner-toaster] {
   display: flex;
   flex-direction: column;
   gap: var(--gap);
+  pointer-events: auto;
 }
 
 [data-sonner-toaster][data-y-position='bottom'] {

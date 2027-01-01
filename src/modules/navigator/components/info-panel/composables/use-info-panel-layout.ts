@@ -2,6 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+import { motion } from '@/utils/motion';
 import {
   computed, nextTick, onScopeDispose, ref, watch,
 } from 'vue';
@@ -291,7 +292,7 @@ export function useInfoPanelLayout() {
         return;
       }
 
-      if (panel.getSize() >= 1) {
+      if (motion.value.layout && panel.getSize() >= 1) {
         panel.resize(0);
       }
 
@@ -413,6 +414,15 @@ export function useInfoPanelLayout() {
     if (preview !== undefined) {
       await persistPreviewHeightPx(preview);
     }
+  }
+
+  async function setDynamicSize(enabled: boolean) {
+    if (!isInfoPanelWidthVisible()) {
+      await userSettingsStore.set('navigator.infoPanel.dynamicSize', enabled);
+      return;
+    }
+
+    await (enabled ? enableDynamicSize() : disableDynamicSize());
   }
 
   async function resetLayout() {
@@ -587,8 +597,7 @@ export function useInfoPanelLayout() {
     showInfoPanelAnimated,
     hideInfoPanelAnimated,
     savePreviewHeightAsStatic,
-    enableDynamicSize,
-    disableDynamicSize,
+    setDynamicSize,
     handleInfoPanelWidthHandleDragging,
     handlePreviewHeightHandleDragging,
     clearPanelRefs,

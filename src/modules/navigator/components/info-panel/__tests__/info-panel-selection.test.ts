@@ -78,14 +78,14 @@ describe('selection size panel', () => {
     expect(store.requestSizeForce.mock.calls).toEqual([['D:/one'], ['D:/two']]);
     expect(wrapper.get('[role="status"]').text()).toContain('600');
     expect(wrapper.get('[role="status"]').text()).not.toContain('+');
-    expect(wrapper.get('button').text()).toBe('recalculate');
+    expect(wrapper.get('button').text()).toBe('infoPanel.recalculate');
     wrapper.unmount();
   });
 
   it('cancels every running folder calculation in the selection', async () => {
     store.isFullScanRunning.mockReturnValue(true);
     const wrapper = mount(InfoPanelSelection, { props: { entries } });
-    expect(wrapper.get('button').text()).toBe('cancel');
+    expect(wrapper.get('button').text()).toBe('common.cancel');
     await wrapper.get('button').trigger('click');
     expect(store.cancelSize.mock.calls).toEqual([['D:/one'], ['D:/two']]);
     wrapper.unmount();

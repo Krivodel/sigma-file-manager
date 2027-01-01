@@ -92,7 +92,7 @@ const showRelativeDates = computed({
 
 <template>
   <SettingsItem
-    :title="t('settings.dateTime.dateTime')"
+    :title="t('settings.dateTime.title')"
     :icon="CalendarClockIcon"
   >
     <div class="date-time-settings__header-preview">
@@ -149,8 +149,8 @@ const showRelativeDates = computed({
             v-model="selectedRegionalLanguage"
             :options="languages"
             by="locale"
-            :search-placeholder="t('search')"
-            :empty-text="t('noData')"
+            :search-placeholder="t('common.search')"
+            :empty-text="t('common.noData')"
             trigger-width="250px"
             class="date-time-settings__combobox"
           />
@@ -249,7 +249,6 @@ const showRelativeDates = computed({
 
 .date-time-settings__tabs-list {
   width: 100%;
-  height: 2.25rem;
 }
 
 .date-time-settings__tab-trigger {

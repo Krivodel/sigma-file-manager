@@ -9,13 +9,16 @@ import type { DirEntry } from '@/types/dir-entry';
 import { i18n } from '@/localization';
 import {
   arePathsEquivalent,
+  createMovedPathResolver,
   getParentPath,
   getSharedSourceDirectory,
   isDestinationInsideAnySourceDirectory,
-  remapDirEntry,
+  relocateDirEntry,
+  type RenamedPath,
 } from '@/utils/file-operation-paths';
 import { getPathLeafName } from '@/utils/normalize-path';
-import { isVirtualLocationPath } from '@/utils/virtual-locations';
+import { isTrashedEntry } from '@/utils/trash-entry';
+import { isRecycleBinVirtualPath, isVirtualLocationPath } from '@/utils/virtual-locations';
 import { isTransientClipboardAccessError } from '@/utils/system-clipboard-errors';
 import {
   formatClipboardSourceAppName,
@@ -29,12 +32,14 @@ import {
   hasSameFileClipboardContent,
   type ClipboardOrigin,
 } from '@/stores/runtime/clipboard-visibility';
+import { isArchiveEntry, isArchiveLocation } from '@/utils/archive-paths';
 
 export type { ClipboardOrigin } from '@/stores/runtime/clipboard-visibility';
 export type ClipboardOperationType = 'copy' | 'move' | '';
 export type ConflictResolution = 'replace' | 'skip' | 'auto-rename';
 
 export interface PathResolutionEntry {
+  destination_version?: string | null;
   destination_path: string;
   resolution: ConflictResolution;
 }
@@ -49,8 +54,11 @@ export interface ClipboardState {
 }
 
 export type MovedPathPair = {
+  version?: string | null;
   from: string;
   to: string;
+  /** The original path of an item that was moved out of the recycle bin. */
+  displayFrom?: string;
 };
 
 export interface FileOperationResult {
@@ -58,11 +66,17 @@ export interface FileOperationResult {
   cancelled?: boolean;
   error?: string;
   copied_count?: number;
+  retained_copies?: number;
   failed_count?: number;
   skipped_count?: number;
-  moved_paths?: MovedPathPair[];
   destination_paths?: string[];
+  moved_paths?: MovedPathPair[];
   fromStatusCenterJob?: boolean;
+}
+
+export interface RecordedOperationResult extends FileOperationResult {
+  /** The record that undoes the operation. */
+  undo_id: number | null;
 }
 
 export interface SystemClipboardImagePasteResult extends FileOperationResult {
@@ -85,6 +99,8 @@ export interface SystemClipboardSavedImage {
 }
 
 export interface ConflictItem {
+  disableReplace?: boolean;
+  destination_version?: string | null;
   source_path: string;
   source_name: string;
   source_is_dir: boolean;
@@ -96,7 +112,6 @@ export interface ConflictItem {
   destination_modified_ms: number | null;
   relative_path: string;
   replace_removes_source: boolean;
-  disableReplace?: boolean;
 }
 
 export const useClipboardStore = defineStore('clipboard', () => {
@@ -111,6 +126,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
   let pendingSystemClipboardImageSave: Promise<SystemClipboardImageInfo | null> | null = null;
 
   const hasFileItems = computed(() => clipboardItems.value.length > 0);
+  const hasArchiveItems = computed(() => clipboardItems.value.some(isArchiveEntry));
   const hasImageContent = computed(() => clipboardImage.value !== null);
   const hasItems = computed(() => hasFileItems.value || hasImageContent.value);
   const clipboardUiKind = computed(() => getClipboardUiKind({
@@ -222,8 +238,20 @@ export const useClipboardStore = defineStore('clipboard', () => {
     }
   }
 
+  async function clearSystemClipboardFiles(): Promise<void> {
+    await trackSystemClipboardMutation((async () => {
+      try {
+        await invoke('clear_system_clipboard_files');
+      }
+      catch (error) {
+        console.error('Failed to clear system clipboard files:', error);
+      }
+    })());
+  }
+
   function discardClipboard() {
     clearClipboard();
+    void clearSystemClipboardFiles();
   }
 
   function snapshotClipboard(): {
@@ -274,6 +302,39 @@ export const useClipboardStore = defineStore('clipboard', () => {
     }
   }
 
+  async function readSystemClipboardFilesForPaste(): Promise<{
+    paths: string[];
+    operation: 'copy' | 'move';
+    isStaged?: boolean;
+  } | null> {
+    const systemClipboard = await readSystemClipboardFiles();
+
+    if (!systemClipboard || systemClipboard.paths.length > 0 || hasFileItems.value) {
+      return systemClipboard;
+    }
+
+    if (await readSystemClipboardImageInfo()) {
+      return systemClipboard;
+    }
+
+    try {
+      const virtualFilePaths = await invoke<string[]>('stage_system_clipboard_virtual_files');
+
+      if (virtualFilePaths.length > 0) {
+        return {
+          paths: virtualFilePaths,
+          operation: 'copy',
+          isStaged: true,
+        };
+      }
+    }
+    catch (error) {
+      console.error('Failed to read virtual files from the system clipboard:', error);
+    }
+
+    return systemClipboard;
+  }
+
   async function readSystemClipboardImageInfo(): Promise<SystemClipboardImageInfo | null> {
     try {
       return await invoke<SystemClipboardImageInfo | null>('read_system_clipboard_image_info');
@@ -316,6 +377,12 @@ export const useClipboardStore = defineStore('clipboard', () => {
       return;
     }
 
+    if (hasArchiveItems.value) {
+      // Other programs can't read these paths, and files from an earlier copy would be pasted instead.
+      await clearSystemClipboardFiles();
+      return;
+    }
+
     const paths = clipboardItems.value.map(item => item.path);
     const operation = clipboardType.value === 'move' ? 'move' : 'copy';
 
@@ -338,7 +405,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
     if (!savedImage?.tempPath) {
       return {
         success: false,
-        error: i18n.global.t('fileBrowser.noItemsInClipboard'),
+        error: i18n.global.t('clipboard.empty'),
         copied_count: 0,
         failed_count: 1,
         skipped_count: 0,
@@ -457,7 +524,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
     const sourcePaths = clipboardItems.value.map(item => item.path);
 
     if (isMoveOperation.value && await areClipboardSourcePathsMissing(sourcePaths)) {
-      clearClipboard();
+      discardClipboard();
       await refreshAfterExternalClipboardConsumption(sourcePaths);
       return true;
     }
@@ -475,6 +542,10 @@ export const useClipboardStore = defineStore('clipboard', () => {
         const sourceContext = await readClipboardSourceContext();
         setClipboardImage(getClipboardImageWithSavedFile(systemClipboardImage), 'external', sourceContext);
         return true;
+      }
+
+      if (hasArchiveItems.value) {
+        return false;
       }
 
       clearClipboard();
@@ -506,7 +577,10 @@ export const useClipboardStore = defineStore('clipboard', () => {
         return;
       }
 
-      clearClipboard();
+      if (!hasArchiveItems.value) {
+        clearClipboard();
+      }
+
       return;
     }
 
@@ -675,7 +749,11 @@ export const useClipboardStore = defineStore('clipboard', () => {
    * Checks if paste operation is allowed for the given destination
    */
   function canPasteTo(destinationPath: string): boolean {
-    if (isVirtualLocationPath(destinationPath)) {
+    if (isRecycleBinVirtualPath(destinationPath)) {
+      return isMoveOperation.value && clipboardItems.value.some(item => !isTrashedEntry(item));
+    }
+
+    if (isVirtualLocationPath(destinationPath) || isArchiveLocation(destinationPath)) {
       return false;
     }
 
@@ -717,7 +795,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
     if (!hasItems.value) {
       return {
         success: false,
-        error: i18n.global.t('fileBrowser.noItemsInClipboard'),
+        error: i18n.global.t('clipboard.empty'),
       };
     }
 
@@ -746,7 +824,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
       isOperationInProgress.value = false;
       return {
         success: false,
-        error: i18n.global.t('fileBrowser.invalidClipboardOperation'),
+        error: i18n.global.t('clipboard.invalidOperation'),
       };
     }
 
@@ -795,8 +873,9 @@ export const useClipboardStore = defineStore('clipboard', () => {
     }
   }
 
-  function remapPaths(oldPath: string, newPath: string): void {
-    const nextItems = clipboardItems.value.map(item => remapDirEntry(item, oldPath, newPath));
+  function remapPaths(renamedPaths: RenamedPath[]): void {
+    const resolvePath = createMovedPathResolver(renamedPaths);
+    const nextItems = clipboardItems.value.map(item => relocateDirEntry(item, resolvePath));
     const changed = nextItems.some((item, index) => item !== clipboardItems.value[index]);
 
     if (!changed) {
@@ -838,6 +917,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
     canPasteTo,
     pasteItems,
     readSystemClipboardFiles,
+    readSystemClipboardFilesForPaste,
     readSystemClipboardImageInfo,
     saveSystemClipboardImageToTemp,
     ensureSystemClipboardImageSaved,
@@ -848,5 +928,6 @@ export const useClipboardStore = defineStore('clipboard', () => {
     syncFromSystemClipboard,
     remapPaths,
     checkExternalClipboardConsumption,
+    clearSystemClipboardFiles,
   };
 });

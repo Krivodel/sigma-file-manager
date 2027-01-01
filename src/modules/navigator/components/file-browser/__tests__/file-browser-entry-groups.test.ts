@@ -2,7 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DirEntry } from '@/types/dir-entry';
 import {
   getFileBrowserEntryOrder,
@@ -154,6 +154,27 @@ describe('file browser entry groups', () => {
     ]);
   });
 
+  it('starts the week at local midnight even if the clocks change later in the week', () => {
+    vi.stubEnv('TZ', 'Asia/Jerusalem');
+
+    try {
+      // The offset changed from +02 to +03 on Friday, March 27.
+      const now = Date.parse('2026-03-28T12:00:00+03:00');
+      const monday = Date.parse('2026-03-23T00:00:00+02:00');
+      const sundayFile = createEntry('sunday', { modified_time: monday - 1 });
+      const mondayFile = createEntry('monday', { modified_time: monday });
+      const sections = getFileBrowserEntrySections([sundayFile, mondayFile], 'modified', { now });
+
+      expect(sections.map(section => [section.id, section.entries])).toEqual([
+        ['thisWeek', [mondayFile]],
+        ['thisMonth', [sundayFile]],
+      ]);
+    }
+    finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('puts directories first inside each modified section', () => {
     const now = new Date(2026, 5, 10, 15).getTime();
     const entries = [
@@ -178,7 +199,7 @@ describe('file browser entry groups', () => {
       createEntry('photo.png', { ext: 'png' }),
     ];
 
-    expect(getFileBrowserEntrySections(entries, 'modified', now).map(section => ({
+    expect(getFileBrowserEntrySections(entries, 'modified', { now }).map(section => ({
       id: section.id,
       names: section.entries.map(entry => entry.name),
     }))).toEqual([

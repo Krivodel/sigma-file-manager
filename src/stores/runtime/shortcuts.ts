@@ -20,6 +20,7 @@ import {
 } from '@/localization/shortcut-main-key-label';
 import { isDialogOpened, isInputFieldActive } from '@/utils/dom-interaction-state';
 import router from '@/router';
+import { usePlatformStore } from '@/stores/runtime/platform';
 
 export type { ShortcutId, ShortcutKeys, UserShortcuts };
 export type { UserShortcutStoredValue, ShortcutUserAlternateChordSlots } from '@/types/user-settings';
@@ -203,6 +204,34 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
     isReadOnly: false,
   })),
   {
+    id: 'openRecycleBin',
+    labelKey: 'shortcuts.openRecycleBin',
+    defaultKeys: {
+      alt: true,
+      key: '6',
+    },
+    scope: 'global',
+    conditions: {
+      inputFieldIsActive: false,
+      dialogIsOpened: false,
+    },
+    isReadOnly: false,
+  },
+  {
+    id: 'toggleShelf',
+    labelKey: 'shortcuts.toggleShelf',
+    defaultKeys: {
+      alt: true,
+      key: '7',
+    },
+    scope: 'global',
+    conditions: {
+      inputFieldIsActive: false,
+      dialogIsOpened: false,
+    },
+    isReadOnly: false,
+  },
+  {
     id: 'navigatePageBack',
     labelKey: 'shortcuts.navigatePageBack',
     defaultKeys: {
@@ -371,6 +400,20 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
     isReadOnly: false,
   },
   {
+    id: 'addToShelf',
+    labelKey: 'shortcuts.addToShelf',
+    defaultKeys: {
+      ctrl: true,
+      key: 'd',
+    },
+    scope: 'navigator',
+    conditions: {
+      inputFieldIsActive: false,
+      dialogIsOpened: false,
+    },
+    isReadOnly: false,
+  },
+  {
     id: 'selectAll',
     labelKey: 'shortcuts.selectAllItemsInCurrentDirectory',
     defaultKeys: {
@@ -398,8 +441,22 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
     isReadOnly: false,
   },
   {
-    id: 'undoDelete',
-    labelKey: 'notifications.undo',
+    id: 'deletePermanently',
+    labelKey: 'shortcuts.deleteSelectedItemsFromDrive',
+    defaultKeys: {
+      shift: true,
+      key: 'Delete',
+    },
+    scope: 'navigator',
+    conditions: {
+      inputFieldIsActive: false,
+      dialogIsOpened: false,
+    },
+    isReadOnly: false,
+  },
+  {
+    id: 'undo',
+    labelKey: 'shortcuts.undoLastFileOperation',
     defaultKeys: {
       ctrl: true,
       key: 'z',
@@ -412,11 +469,29 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
     isReadOnly: false,
   },
   {
-    id: 'deletePermanently',
-    labelKey: 'shortcuts.deleteSelectedItemsFromDrive',
+    id: 'redo',
+    bindingSlot: 0,
+    labelKey: 'shortcuts.redoLastFileOperation',
     defaultKeys: {
+      ctrl: true,
+      key: 'y',
+    },
+    scope: 'navigator',
+    conditions: {
+      inputFieldIsActive: false,
+      dialogIsOpened: false,
+    },
+    isReadOnly: false,
+  },
+  {
+    id: 'redo',
+    bindingSlot: 1,
+    alternateChordRow: true,
+    labelKey: 'shortcuts.redoLastFileOperation',
+    defaultKeys: {
+      ctrl: true,
       shift: true,
-      key: 'Delete',
+      key: 'z',
     },
     scope: 'navigator',
     conditions: {
@@ -1094,16 +1169,51 @@ function formatShortcutMainKeyForDisplay(rawKey: string): string {
   return keyDisplay;
 }
 
+function isMacShortcutDisplay(): boolean {
+  try {
+    return usePlatformStore().isMacOS;
+  }
+  catch {
+    return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+  }
+}
+
+function formatShortcutModifierLabels(
+  modifiers: {
+    ctrl?: boolean;
+    alt?: boolean;
+    meta?: boolean;
+    shift?: boolean;
+  },
+  options?: { macControlKey?: boolean },
+): string[] {
+  if (isMacShortcutDisplay()) {
+    const parts: string[] = [];
+    if (modifiers.ctrl && options?.macControlKey) parts.push('⌃');
+    if (modifiers.alt) parts.push('⌥');
+    if (modifiers.shift) parts.push('⇧');
+    if ((modifiers.ctrl && !options?.macControlKey) || modifiers.meta) parts.push('⌘');
+    return parts;
+  }
+
+  const parts: string[] = [];
+  if (modifiers.ctrl) parts.push('Ctrl');
+  if (modifiers.alt) parts.push('Alt');
+  if (modifiers.meta) parts.push('Win');
+  if (modifiers.shift) parts.push('Shift');
+  return parts;
+}
+
 export function formatCaptureChordLabel(
   pressedCodes: ReadonlySet<string>,
   modifierEvent: KeyboardEvent,
 ): string {
-  const parts: string[] = [];
-
-  if (modifierEvent.ctrlKey) parts.push('Ctrl');
-  if (modifierEvent.altKey) parts.push('Alt');
-  if (modifierEvent.metaKey) parts.push('Win');
-  if (modifierEvent.shiftKey) parts.push('Shift');
+  const parts = formatShortcutModifierLabels({
+    ctrl: modifierEvent.ctrlKey,
+    alt: modifierEvent.altKey,
+    meta: modifierEvent.metaKey,
+    shift: modifierEvent.shiftKey,
+  }, { macControlKey: true });
 
   const mainCodes = [...pressedCodes]
     .filter(code => !isModifierPhysicalKeyCode(code))
@@ -1117,7 +1227,7 @@ export function formatCaptureChordLabel(
     }
   }
 
-  return parts.join('+');
+  return isMacShortcutDisplay() ? parts.join('') : parts.join('+');
 }
 
 export function formatShortcutKeys(keys: ShortcutKeys): string {
@@ -1125,12 +1235,7 @@ export function formatShortcutKeys(keys: ShortcutKeys): string {
     return '';
   }
 
-  const parts: string[] = [];
-
-  if (keys.ctrl) parts.push('Ctrl');
-  if (keys.alt) parts.push('Alt');
-  if (keys.meta) parts.push('Win');
-  if (keys.shift) parts.push('Shift');
+  const parts = formatShortcutModifierLabels(keys);
 
   let mainKeyForDisplay = keys.key;
 
@@ -1140,7 +1245,7 @@ export function formatShortcutKeys(keys: ShortcutKeys): string {
 
   parts.push(formatShortcutMainKeyForDisplay(mainKeyForDisplay));
 
-  return parts.join('+');
+  return isMacShortcutDisplay() ? parts.join('') : parts.join('+');
 }
 
 export function parseShortcutString(shortcutString: string): ShortcutKeys | null {
@@ -1334,7 +1439,7 @@ export function getSelectedTextForCopy(): string | null {
   return text;
 }
 
-type ShortcutHandler = (
+export type ShortcutHandler = (
   event?: KeyboardEvent | MouseEvent,
 ) => void | boolean | Promise<void | boolean>;
 type ShortcutHandlerResult = ReturnType<ShortcutHandler>;
@@ -1690,7 +1795,7 @@ export const useShortcutsStore = defineStore('shortcuts', () => {
 
     switch (scope) {
       case 'navigator':
-        return routeName === 'navigator';
+        return routeName === 'navigator' || routeName === 'file-dialog';
       case 'settings':
         return routeName === 'settings';
 

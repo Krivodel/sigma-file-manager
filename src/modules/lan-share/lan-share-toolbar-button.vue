@@ -116,7 +116,7 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
                 <div class="lan-share-toolbar__address-group">
                   <div class="lan-share-toolbar__address-label-row">
                     <div class="lan-share-toolbar__address-label">
-                      {{ t('dialogs.localShareManagerDialog.localServerAddress') }}
+                      {{ t('lanShare.serverAddress') }}
                     </div>
                     <Tooltip>
                       <TooltipTrigger as-child>
@@ -179,8 +179,8 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
                 <div class="lan-share-toolbar__path-group">
                   <div class="lan-share-toolbar__path-label">
                     {{ activeSession.isFile
-                      ? t('dialogs.localShareManagerDialog.sharedFile')
-                      : t('dialogs.localShareManagerDialog.sharedDirectory')
+                      ? t('lanShare.sharedFile')
+                      : t('lanShare.sharedDirectory')
                     }}
                   </div>
                   <div class="lan-share-toolbar__path">
@@ -238,7 +238,7 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
             <div class="lan-share-toolbar__footer">
               <Button
                 variant="secondary"
-                size="xs"
+                size="sm"
                 @click="stopShare()"
               >
                 {{ t('lanShare.stopSharing') }}
@@ -261,7 +261,6 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
               <template #footer>
                 <div class="lan-share-toolbar__idle-actions">
                   <Button
-                    size="sm"
                     class="lan-share-toolbar__idle-btn"
                     :disabled="!canShareCurrentDirectory"
                     @click="startShareCurrentDirectory"
@@ -269,7 +268,6 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
                     {{ t('lanShare.shareCurrentDirectory') }}
                   </Button>
                   <Button
-                    size="sm"
                     variant="secondary"
                     class="lan-share-toolbar__idle-btn"
                     :disabled="!canShareSelectedItems"
@@ -437,7 +435,7 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
   border-radius: 50%;
   color: hsl(var(--muted-foreground));
   cursor: pointer;
-  transition: color 120ms, background 120ms;
+  transition: color var(--motion-quick) var(--motion-ease), background var(--motion-quick) var(--motion-ease);
 }
 
 .lan-share-toolbar__info-icon:hover {
@@ -505,7 +503,7 @@ const isHubSession = computed(() => (activeSession.value?.hubPaths?.length ?? 0)
   border-radius: var(--radius-md, 6px);
   cursor: pointer;
   gap: 0.625rem;
-  transition: background 120ms, border-color 120ms;
+  transition: background var(--motion-quick) var(--motion-ease), border-color var(--motion-quick) var(--motion-ease);
 }
 
 .lan-share-toolbar__mode-card:hover {

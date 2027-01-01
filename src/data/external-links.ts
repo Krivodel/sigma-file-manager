@@ -12,12 +12,12 @@ const githubRawApiUrl = 'https://raw.githubusercontent.com';
 const githubUserLink = `${githubBaseUrl}/${githubUser}`;
 const githubRepoLink = `${githubBaseUrl}/${githubFullRepoName}`;
 const githubRepoApiLink = `${githubBaseApiUrl}/${githubFullRepoName}`;
-const githubLicenseLink = `${githubRepoLink}/blob/${githubMainBranch}/LICENSE.md`;
+const githubRepoRawLink = `${githubRawApiUrl}/${githubFullRepoName}`;
 const githubChangelogLink = `${githubRepoLink}/blob/${githubMainBranch}/CHANGELOG.md`;
 const githubIssuesLink = `${githubRepoLink}/issues/`;
 const githubDiscussionsLink = `${githubRepoLink}/discussions/`;
-const githubIssueTemplateProblemReport = `${githubRepoLink}/issues/new?template=Problem_report.md`;
-const githubIssueTemplateFeatureRequest = `${githubRepoLink}/issues/new?template=Feature_request.md`;
+const githubIssueTemplateProblemReport = `${githubRepoLink}/issues/new?template=problem_report.yml`;
+const githubIssueTemplateFeatureRequest = `${githubRepoLink}/issues/new?template=feature_request.yml`;
 const githubAllReleases = `${githubRepoLink}/releases`;
 const githubLatestRelease = `${githubRepoLink}/releases/latest`;
 const githubReadmeSupportSectionLink = `${githubRepoLink}#supporters`;
@@ -29,7 +29,7 @@ const extensionsRegistryBaseUrl = `${githubRawApiUrl}/${extensionsRegistryFullRe
 const extensionsRegistryUrl = `${extensionsRegistryBaseUrl}/registry.json`;
 const extensionsSubmissionGuideUrl = `${githubBaseUrl}/${extensionsRegistryFullRepoName}#readme`;
 const extensionsDevelopmentWikiUrl = `${githubBaseUrl}/${extensionsRegistryFullRepoName}/wiki`;
-const extensionsApiBaseUrl = `${githubRawApiUrl}/${githubFullRepoName}/${githubMainBranch}/packages/api`;
+const extensionsApiBaseUrl = `${githubRepoRawLink}/${githubMainBranch}/packages/api`;
 const extensionsTypesUrl = `${extensionsApiBaseUrl}/index.d.ts`;
 const extensionsManifestSchemaUrl = `${extensionsApiBaseUrl}/manifest.schema.json`;
 
@@ -38,7 +38,7 @@ export default {
   githubUserLink,
   githubRepoLink,
   githubRepoApiLink,
-  githubLicenseLink,
+  githubRepoRawLink,
   githubChangelogLink,
   githubIssuesLink,
   githubDiscussionsLink,

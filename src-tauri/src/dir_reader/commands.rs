@@ -6,12 +6,27 @@ use super::drives;
 use super::mount;
 use super::mountable;
 use super::network_shares;
+use super::outdated_files::{self, ListedFile, ListedFileDetails};
 use super::path_helpers;
 use super::read::{self, DirItemCountOptions, ReadDirOptions};
 use super::types::{
-    DirContents, DirEntryItemCount, DirEntryLinkMetadata, DriveInfo, MountableDevice,
-    NetworkShareParams,
+    DirContents, DirEntryItemCount, DirEntryLinkMetadata, DriveInfo, ExistingTransferTarget,
+    MountableDevice, NetworkShareParams,
 };
+use crate::utils::normalize_path;
+
+#[tauri::command]
+pub async fn list_server_shares(host: String) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        super::server_shares::list(host).await
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = host;
+        Err("Browsing UNC servers is only supported on Windows".into())
+    }
+}
 
 #[tauri::command]
 pub async fn read_dir(
@@ -51,6 +66,15 @@ pub async fn get_link_metadata_batch(
 }
 
 #[tauri::command]
+pub async fn get_outdated_file_details(
+    files: Vec<ListedFile>,
+) -> Result<Vec<ListedFileDetails>, String> {
+    tauri::async_runtime::spawn_blocking(move || outdated_files::get_outdated_file_details(files))
+        .await
+        .map_err(|join_error| format!("Failed to read file details: {join_error}"))
+}
+
+#[tauri::command]
 pub async fn get_dir_item_counts_batch(
     paths: Vec<String>,
     options: Option<DirItemCountOptions>,
@@ -74,17 +98,16 @@ pub async fn get_system_drives() -> Result<Vec<DriveInfo>, String> {
 
 #[tauri::command]
 pub async fn get_mountable_devices() -> Result<Vec<MountableDevice>, String> {
-    crate::blocking_command::run(mountable::get_mountable_devices).await?
+    tauri::async_runtime::spawn_blocking(mountable::get_mountable_devices)
+        .await
+        .map_err(|join_error| format!("Failed to list mountable devices: {join_error}"))?
 }
 
 #[tauri::command]
 pub async fn mount_drive(device_path: String) -> Result<String, String> {
-    crate::blocking_command::run(move || mount::mount_drive(device_path)).await?
-}
-
-#[tauri::command]
-pub async fn unmount_drive(device_path: String, mount_point: String) -> Result<(), String> {
-    crate::blocking_command::run(move || mount::unmount_drive(device_path, mount_point)).await?
+    tauri::async_runtime::spawn_blocking(move || mount::mount_drive(device_path))
+        .await
+        .map_err(|join_error| format!("Failed to mount the device: {join_error}"))?
 }
 
 #[tauri::command]
@@ -93,15 +116,18 @@ pub async fn disconnect_drive(
     mount_point: String,
     drive_type: String,
 ) -> Result<(), String> {
-    crate::blocking_command::run(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         mount::disconnect_drive(device_path, mount_point, drive_type)
     })
-    .await?
+    .await
+    .map_err(|join_error| format!("Failed to disconnect the drive: {join_error}"))?
 }
 
 #[tauri::command]
 pub async fn mount_network_share(params: NetworkShareParams) -> Result<String, String> {
-    crate::blocking_command::run(move || network_shares::mount_network_share(params)).await?
+    tauri::async_runtime::spawn_blocking(move || network_shares::mount_network_share(params))
+        .await
+        .map_err(|join_error| format!("Failed to connect: {join_error}"))?
 }
 
 #[tauri::command]
@@ -110,8 +136,55 @@ pub fn get_parent_dir(path: String) -> Option<String> {
 }
 
 #[tauri::command]
+pub async fn directory_is_accessible(path: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::read_dir(&path).is_ok()
+            || crate::archive::is_archive_dir_accessible(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn existing_transfer_targets(
+    sources: Vec<String>,
+    destination: String,
+) -> Result<Vec<ExistingTransferTarget>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let destination = std::path::Path::new(&destination);
+        let mut existing = Vec::new();
+
+        for source_path in sources {
+            let source = std::path::Path::new(&source_path);
+            let Some(name) = crate::recycle_bin::transfer_name(source) else {
+                continue;
+            };
+            let target = destination.join(&name);
+            crate::file_operations::check_copy_destination(source, &target)?;
+
+            match std::fs::symlink_metadata(&target) {
+                Ok(_) => existing.push(ExistingTransferTarget {
+                    source_path,
+                    destination_path: normalize_path(&target.to_string_lossy()),
+                    name,
+                }),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("{}: {error}", target.display())),
+            }
+        }
+
+        Ok(existing)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Off the main thread: an unreachable network path takes many seconds to answer.
+#[tauri::command]
 pub async fn path_exists(path: String) -> Result<bool, String> {
-    crate::blocking_command::run(move || path_helpers::path_exists(path)).await
+    tauri::async_runtime::spawn_blocking(move || path_helpers::path_exists(path))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -126,7 +199,7 @@ pub async fn path_exists_with_timeout(path: String, timeout_ms: Option<u64>) -> 
 
 #[tauri::command]
 pub async fn paths_are_directories(paths: Vec<String>) -> Result<Vec<bool>, String> {
-    crate::blocking_command::run(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         paths
             .into_iter()
             .map(|path| {
@@ -138,14 +211,12 @@ pub async fn paths_are_directories(paths: Vec<String>) -> Result<Vec<bool>, Stri
             .collect()
     })
     .await
+    .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-pub async fn path_volume_is_case_sensitive(path: String) -> Result<bool, String> {
-    crate::blocking_command::run(move || {
-        super::path_volume::resolve_path_volume_case_sensitive(&path)
-    })
-    .await?
+#[tauri::command(async)]
+pub fn path_volume_is_case_sensitive(path: String) -> Result<bool, String> {
+    super::path_volume::resolve_path_volume_case_sensitive(&path)
 }
 
 #[tauri::command]

@@ -5,6 +5,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { computed, ref, type ComponentPublicInstance } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   ScrollAreaCorner,
   ScrollAreaRoot,
@@ -16,6 +17,7 @@ import FileBrowserContentBody from './file-browser-content-body.vue';
 import { useFileBrowserContext } from './composables/use-file-browser-context';
 import { provideFileBrowserListColumns } from './composables/use-file-browser-list-columns';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
+import { getPathDisplayName } from '@/utils/normalize-path';
 import {
   getFileBrowserGridGap,
   getFileBrowserListSideGutter,
@@ -31,6 +33,7 @@ const props = withDefaults(defineProps<{
 });
 
 const ctx = useFileBrowserContext();
+const { t } = useI18n();
 const userSettingsStore = useUserSettingsStore();
 const { listColumnsTemplate, setScrollViewportElement } = provideFileBrowserListColumns();
 const listColumnFillWidth = computed(() => {
@@ -48,6 +51,16 @@ const contentStyle = computed(() => {
     '--navigator-list-view-entry-height': `${userSettingsStore.userSettings.navigator.listRowHeight ?? 42}px`,
   };
 });
+const hasEntries = computed(() => !ctx.isLoading.value && !ctx.error.value && !ctx.isDirectoryEmpty.value);
+/** The header is outside of the scrolled list, so the grid starts here and not at the list. */
+const gridAttributes = computed(() => props.layout !== 'grid' && hasEntries.value
+  ? {
+      'role': 'grid',
+      'aria-label': getPathDisplayName(ctx.currentPath.value, t) || ctx.currentPath.value,
+      'aria-multiselectable': true,
+      'aria-rowcount': ctx.virtualRows.value.length + 1,
+    }
+  : {});
 const listHeaderRef = ref<InstanceType<typeof FileBrowserListHeader> | null>(null);
 const { handleWheel, handleScroll: handleSmoothWheelScroll } = useFileBrowserSmoothWheel();
 
@@ -72,6 +85,7 @@ function handleViewportScroll(event: Event) {
 
 <template>
   <div
+    v-bind="gridAttributes"
     class="file-browser__content"
     :class="{
       'file-browser__content--fill-column-width': listColumnFillWidth,
@@ -211,6 +225,10 @@ function handleViewportScroll(event: Event) {
 .file-browser__content:not(.file-browser__content--grid, .file-browser__content--increased-gaps) :deep(.file-browser__entries-container),
 .file-browser__content:not(.file-browser__content--grid, .file-browser__content--increased-gaps) .file-browser__content-inner--side-gutter {
   padding-inline-end: var(--file-browser-scrollbar-gutter);
+}
+
+.file-browser__content-scroll:has(> .sigma-ui-scroll-area-scrollbar[data-orientation="horizontal"]) .file-browser__content-inner {
+  padding-block-end: 1.25rem;
 }
 
 :deep(.file-browser-list-view .sigma-ui-scroll-area-scrollbar) {

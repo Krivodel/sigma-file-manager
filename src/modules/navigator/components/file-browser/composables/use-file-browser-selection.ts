@@ -3,34 +3,40 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import {
-  ref, markRaw, nextTick, watch, type Ref,
+  computed, ref, markRaw, nextTick, watch, type Ref,
 } from 'vue';
+import { CopyIcon, Link2Icon, StarIcon } from '@lucide/vue';
+import { onPathsMoved } from '@/composables/record-moved-paths';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
 import type { DirEntry } from '@/types/dir-entry';
 import type { ContextMenuAction } from '@/modules/navigator/components/file-browser/types';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
-import { useUserSettingsStore } from '@/stores/storage/user-settings';
-import {
-  useClipboardStore,
-  type FileOperationResult,
-} from '@/stores/runtime/clipboard';
+import { useBulkRenameStore } from '@/stores/runtime/bulk-rename';
+import { useClipboardStore } from '@/stores/runtime/clipboard';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
-import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
-import { toast, ToastProgress, ToastStatic } from '@/components/ui/toaster';
-import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
-import { createTrashUndo, rememberRenameUndo } from '@/composables/file-operation-undo';
+import { toast, ToastProgress, ToastStatic, type ToastType } from '@/components/ui/toaster';
+import { createEntry } from '@/composables/create-entry';
+import { renameEntry } from '@/composables/rename-entry';
+import { showOperationErrorToast } from '@/utils/operation-toast';
+import { useFileUnlockStore } from '@/stores/runtime/file-unlock';
+import { useRecycleBinStore } from '@/stores/runtime/recycle-bin';
+import { useShelfStore } from '@/stores/runtime/shelf';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
+import { copyTextWithToast } from '@/utils/copy-text-with-toast';
 import normalizePath, { getParentDirectory, joinPath } from '@/utils/normalize-path';
-import { isVirtualLocationPath } from '@/utils/virtual-locations';
+import { isRecycleBinVirtualPath, isVirtualLocationPath } from '@/utils/virtual-locations';
+import { isTrashedEntry } from '@/utils/trash-entry';
 import {
   arePathsEquivalent,
-  getSharedSourceDirectory,
+  createMovedPathResolver,
   isDestinationInsideAnySourceDirectory,
-  remapDirEntry,
+  normalizePathForComparison,
+  relocateDirEntry,
 } from '@/utils/file-operation-paths';
 import { getRenameConflictError } from '@/utils/rename-conflict';
 import { useFileBrowserClickSelection } from '@/modules/navigator/components/file-browser/composables/use-file-browser-click-selection';
@@ -38,22 +44,21 @@ import type { PendingFocusRequest } from '@/modules/navigator/components/file-br
 import { blurFocusedDirEntry } from '@/modules/navigator/utils/blur-focused-dir-entry';
 import type { ConflictItem } from '@/stores/runtime/clipboard';
 import { createIndexedFileName, safeFileNameFromUrl } from '@/utils/remote-file';
-import { basenameFromPath } from '@/utils/source-display-name';
-import { usePermanentDeleteConfirm } from '@/composables/use-permanent-delete-confirm';
-import { planDeleteJobs } from '@/utils/recycle-bin-delete';
+import { useDeleteItems } from '@/composables/use-delete-items';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { isContextMenuActionVisible } from '@/modules/navigator/components/file-browser/utils/context-menu-action-visibility';
 import { applyBackgroundContextMenu } from '@/modules/navigator/components/file-browser/utils/file-browser-background-context-menu';
+import { rejectArchiveDestination } from '@/utils/reject-archive-destination';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
-import type { NavigatorGrouping } from '@/types/user-settings';
 import type { CreateLinksResult, LinkCreationKind } from '@/utils/link-operations';
-import { getFileBrowserEntryOrder } from '../file-browser-entry-groups';
 import {
   applyRangeSelection,
   getEntriesInInclusiveRange,
 } from '../utils/file-browser-range-selection';
 import { disconnectDriveForEntry } from '@/utils/disconnect-drive';
 import { refreshDrives } from '@/modules/home/composables/use-drives';
+import { isValidFileName } from '@/utils/is-valid-file-name';
+import { discardStagedVirtualFiles } from '@/composables/use-virtual-files-drag';
 
 export const FILE_BROWSER_REVEAL_STALE_FOCUS_GUARD_MS = 500;
 
@@ -64,19 +69,19 @@ export function useFileBrowserSelection(
   onOpen: (entry: DirEntry) => void,
   onOpenProperties: (entries: DirEntry[]) => void,
   onRefresh: () => void,
-  grouping: () => NavigatorGrouping,
+  errorRef?: Ref<string | null>,
 ) {
   const { t } = useI18n();
+  const route = useRoute();
   const platformStore = usePlatformStore();
   const workspacesStore = useWorkspacesStore();
   const userStatsStore = useUserStatsStore();
-  const userSettingsStore = useUserSettingsStore();
   const clipboardStore = useClipboardStore();
   const dirSizesStore = useDirSizesStore();
   const linkMetadataStore = useLinkMetadataStore();
-  const deleteJobsStore = useDeleteJobsStore();
+  const recycleBinStore = useRecycleBinStore();
   const { startShare } = useLanShare();
-  const permanentDeleteConfirm = usePermanentDeleteConfirm();
+  const { deleteConfirm, deleteItems: confirmAndDeleteItems } = useDeleteItems();
   const {
     performCopyMoveWithConflicts,
     conflictDialogState,
@@ -89,6 +94,16 @@ export function useFileBrowserSelection(
     handleTopLevelNameConflictCancel,
   } = useCopyMoveWithConflicts();
   const selectedEntries = ref<DirEntry[]>([]);
+  const selectedPaths = computed(() => {
+    const paths = new Set<string>();
+
+    for (const entry of selectedEntries.value) {
+      paths.add(normalizePathForComparison(entry.path));
+    }
+
+    return paths;
+  });
+
   const lastSelectedEntry = ref<DirEntry | null>(null);
   const focusedEntry = ref<DirEntry | null>(null);
 
@@ -139,27 +154,40 @@ export function useFileBrowserSelection(
     };
   }
 
-  watch(() => workspacesStore.lastRenamedPath, (renamed) => {
-    if (!renamed) {
+  watch(() => workspacesStore.lastRenamedPaths, (renamedPaths) => {
+    if (!renamedPaths) {
       return;
     }
 
-    const nextEntries = selectedEntries.value.map(entry => remapDirEntry(entry, renamed.oldPath, renamed.newPath));
+    const resolvePath = createMovedPathResolver(renamedPaths);
+    const nextEntries = selectedEntries.value.map(entry => relocateDirEntry(entry, resolvePath));
     const selectionChanged = nextEntries.some((entry, index) => entry !== selectedEntries.value[index]);
 
     if (selectionChanged) {
       selectedEntries.value = nextEntries;
       lastSelectedEntry.value = lastSelectedEntry.value
-        ? remapDirEntry(lastSelectedEntry.value, renamed.oldPath, renamed.newPath)
+        ? relocateDirEntry(lastSelectedEntry.value, resolvePath)
         : null;
       focusedEntry.value = focusedEntry.value
-        ? remapDirEntry(focusedEntry.value, renamed.oldPath, renamed.newPath)
+        ? relocateDirEntry(focusedEntry.value, resolvePath)
         : null;
       onSelect(selectedEntries.value);
     }
 
-    if (arePathsEquivalent(getParentDirectory(renamed.oldPath), currentPathRef.value)) {
-      requestFocusEntryAfterRefresh(currentPathRef.value, renamed.newPath);
+    const visiblePath = renamedPaths.find(
+      ({ from }) => arePathsEquivalent(getParentDirectory(from), currentPathRef.value),
+    )?.to;
+
+    if (visiblePath && renamedPaths.length === 1) {
+      requestFocusEntryAfterRefresh(currentPathRef.value, visiblePath);
+    }
+    else if (visiblePath && selectionChanged) {
+      pendingFocusRequest.value = {
+        type: 'path',
+        targetPath: normalizePath(currentPathRef.value),
+        path: normalizePath(focusedEntry.value?.path ?? visiblePath),
+        keepsSelection: true,
+      };
     }
   }, { flush: 'sync' });
 
@@ -203,15 +231,11 @@ export function useFileBrowserSelection(
   }
 
   function isEntrySelected(entry: DirEntry): boolean {
-    return selectedEntries.value.some(selectedEntry => arePathsEquivalent(selectedEntry.path, entry.path));
-  }
-
-  function getOrderedEntries(): DirEntry[] {
-    return getFileBrowserEntryOrder(entriesRef.value, grouping());
+    return selectedPaths.value.size > 0 && selectedPaths.value.has(normalizePathForComparison(entry.path));
   }
 
   function selectRange(fromEntry: DirEntry, toEntry: DirEntry, additive = false) {
-    const rangeEntries = getEntriesInInclusiveRange(getOrderedEntries(), fromEntry, toEntry);
+    const rangeEntries = getEntriesInInclusiveRange(entriesRef.value, fromEntry, toEntry);
 
     if (rangeEntries.length === 0) {
       return;
@@ -236,23 +260,45 @@ export function useFileBrowserSelection(
     }
   }
 
-  function removeFromSelection(entry: DirEntry) {
-    selectedEntries.value = selectedEntries.value.filter(
-      selectedEntry => !arePathsEquivalent(selectedEntry.path, entry.path),
-    );
-
-    if (lastSelectedEntry.value && arePathsEquivalent(lastSelectedEntry.value.path, entry.path)) {
-      const lastEntry = selectedEntries.value.length > 0
-        ? selectedEntries.value[selectedEntries.value.length - 1]
-        : null;
-      lastSelectedEntry.value = lastEntry;
+  function deselectPaths(paths: Set<string>) {
+    function removed(entry: DirEntry) {
+      return paths.has(normalizePathForComparison(entry.path));
     }
 
-    if (focusedEntry.value && arePathsEquivalent(focusedEntry.value.path, entry.path)) {
+    const remaining = selectedEntries.value.filter(entry => !removed(entry));
+
+    if (remaining.length === selectedEntries.value.length) {
+      return;
+    }
+
+    if (remaining.length === 0) {
+      clearSelection();
+      return;
+    }
+
+    selectedEntries.value = remaining;
+
+    if (lastSelectedEntry.value && removed(lastSelectedEntry.value)) {
+      lastSelectedEntry.value = remaining[remaining.length - 1];
+    }
+
+    if (focusedEntry.value && removed(focusedEntry.value)) {
       focusedEntry.value = lastSelectedEntry.value;
     }
 
-    onSelect(selectedEntries.value);
+    onSelect(remaining);
+  }
+
+  onPathsMoved(deselectPaths);
+
+  watch(() => workspacesStore.lastDeletedPaths, (deletedPaths) => {
+    if (deletedPaths) {
+      deselectPaths(new Set(deletedPaths.map(normalizePathForComparison)));
+    }
+  }, { flush: 'sync' });
+
+  function removeFromSelection(entry: DirEntry) {
+    deselectPaths(new Set([normalizePathForComparison(entry.path)]));
   }
 
   function replaceSelection(entry: DirEntry) {
@@ -372,10 +418,14 @@ export function useFileBrowserSelection(
   }
 
   async function openEntriesInNewTabs(entries: DirEntry[]) {
-    for (const entry of entries) {
-      const navigableItemTarget = await resolveNavigableItemTarget(entry.path, entry.is_file);
+    if (entries.some(isTrashedEntry)) {
+      return;
+    }
 
-      if (!navigableItemTarget.opensAsFile) {
+    for (const entry of entries) {
+      const navigableItemTarget = await resolveNavigableItemTarget(entry.path, entry.is_file, { browseArchives: true });
+
+      if (navigableItemTarget && !navigableItemTarget.opensAsFile) {
         await workspacesStore.openNewTabGroup(navigableItemTarget.targetPath, { activate: false });
       }
     }
@@ -384,6 +434,7 @@ export function useFileBrowserSelection(
   function canPerformAction(action: ContextMenuAction, entries: DirEntry[]): boolean {
     return isContextMenuActionVisible(action, entries, {
       platform: platformStore.currentPlatform,
+      canOpenTabs: route.name !== 'file-dialog',
     });
   }
 
@@ -444,6 +495,7 @@ export function useFileBrowserSelection(
         isError: true,
         componentProps: {
           data: {
+            type: 'error',
             title: t('fileBrowser.createLinkFailed'),
             description: t('fileBrowser.cannotCreateLinkInsideItself'),
           },
@@ -501,6 +553,7 @@ export function useFileBrowserSelection(
         category: 'links',
         componentProps: {
           data: {
+            icon: Link2Icon,
             title: t('notifications.createdNLinks', result.createdPaths.length),
             description: '',
           },
@@ -517,9 +570,10 @@ export function useFileBrowserSelection(
         isError: true,
         componentProps: {
           data: {
+            type: 'warning',
             title: t('notifications.createdNOfNLinks', {
               created: result.createdPaths.length,
-              total: result.createdPaths.length + result.failedItems.length,
+              count: result.createdPaths.length + result.failedItems.length,
             }),
             description: t('notifications.linkCreationPartialFailureDescription', {
               count: result.failedItems.length,
@@ -538,6 +592,7 @@ export function useFileBrowserSelection(
       isError: true,
       componentProps: {
         data: {
+          type: 'error',
           title: t('fileBrowser.createLinkFailed'),
           description: firstError,
         },
@@ -550,11 +605,15 @@ export function useFileBrowserSelection(
   async function pasteItems(destinationPath?: string): Promise<boolean> {
     const targetPath = destinationPath || currentPathRef.value;
 
-    if (isVirtualLocationPath(targetPath)) {
+    if (errorRef?.value && (!destinationPath || destinationPath === currentPathRef.value)) {
       return false;
     }
 
-    const systemClipboard = await clipboardStore.readSystemClipboardFiles();
+    if ((isVirtualLocationPath(targetPath) && !isRecycleBinVirtualPath(targetPath)) || rejectArchiveDestination(targetPath)) {
+      return false;
+    }
+
+    const systemClipboard = await clipboardStore.readSystemClipboardFilesForPaste();
 
     if (!systemClipboard?.paths.length) {
       if (clipboardStore.hasFileItems) {
@@ -572,6 +631,15 @@ export function useFileBrowserSelection(
       return await pasteSystemClipboardImage(targetPath);
     }
 
+    if (systemClipboard.isStaged) {
+      try {
+        return await handleExternalDrop(systemClipboard.paths, targetPath, systemClipboard.operation);
+      }
+      finally {
+        await discardStagedVirtualFiles(systemClipboard.paths);
+      }
+    }
+
     const pasted = await handleExternalDrop(
       systemClipboard.paths,
       targetPath,
@@ -586,6 +654,10 @@ export function useFileBrowserSelection(
   }
 
   async function pasteSystemClipboardImage(targetPath: string): Promise<boolean> {
+    if (isVirtualLocationPath(targetPath) || rejectArchiveDestination(targetPath)) {
+      return false;
+    }
+
     const shouldFocusPaste = arePathsEquivalent(targetPath, currentPathRef.value);
     const previousPaths = shouldFocusPaste
       ? new Set(entriesRef.value.map(entry => entry.path))
@@ -627,8 +699,19 @@ export function useFileBrowserSelection(
     return true;
   }
 
+  async function moveToRecycleBin(sourcePaths: string[]): Promise<boolean> {
+    const sourceEntries = await Promise.all(sourcePaths.map(path => workspacesStore.getDirEntry({ path })));
+    const entries = sourceEntries.filter((entry): entry is DirEntry => entry !== null && !isTrashedEntry(entry));
+
+    return await deleteItems(entries, true);
+  }
+
   async function handleExternalDrop(sourcePaths: string[], targetPath: string, operation: 'copy' | 'move' = 'copy'): Promise<boolean> {
-    if (isVirtualLocationPath(targetPath)) {
+    if (isRecycleBinVirtualPath(targetPath)) {
+      return operation === 'move' && await moveToRecycleBin(sourcePaths);
+    }
+
+    if (isVirtualLocationPath(targetPath) || rejectArchiveDestination(targetPath)) {
       return false;
     }
 
@@ -658,8 +741,8 @@ export function useFileBrowserSelection(
     }
 
     if (result.success && result.copiedCount > 0) {
-      if (shouldFocusPaste && previousPaths) {
-        if (!result.destinationPaths?.length) pendingFocusRequest.value = {
+      if (shouldFocusPaste && previousPaths && !result.destinationPaths?.length) {
+        pendingFocusRequest.value = {
           type: 'diff',
           targetPath,
           previousPaths,
@@ -742,7 +825,7 @@ export function useFileBrowserSelection(
   }
 
   async function handleExternalUrlDrop(urls: string[], targetPath: string): Promise<boolean> {
-    if (urls.length === 0) {
+    if (urls.length === 0 || isVirtualLocationPath(targetPath) || rejectArchiveDestination(targetPath)) {
       return false;
     }
 
@@ -756,9 +839,10 @@ export function useFileBrowserSelection(
       description: '',
       progress: 0,
       timer: 0,
-      actionText: t('cancel'),
+      actionText: t('common.cancel'),
       cleanup: () => {},
-      operationType: 'copy' as 'copy' | 'move' | 'delete' | '',
+      icon: CopyIcon,
+      type: undefined as ToastType | undefined,
       itemCount: downloads.length,
     });
 
@@ -826,7 +910,11 @@ export function useFileBrowserSelection(
       toastData.value.title = t('notifications.copied');
       toastData.value.itemCount = downloadedPaths.length;
       toastData.value.actionText = '';
-      toastData.value.description = downloadedPaths.length < downloads.length ? lastDownloadError : '';
+
+      if (downloadedPaths.length < downloads.length) {
+        toastData.value.type = 'warning';
+        toastData.value.description = lastDownloadError;
+      }
 
       dirSizesStore.invalidate([targetPath, currentPathRef.value]);
 
@@ -842,6 +930,7 @@ export function useFileBrowserSelection(
     }
     catch (error) {
       toastData.value.cleanup();
+      toastData.value.type = 'error';
       toastData.value.title = t('fileBrowser.copyFailed');
       toastData.value.description = String(error);
       toastData.value.actionText = '';
@@ -864,14 +953,23 @@ export function useFileBrowserSelection(
     }
   }
 
-  function startRename(entry: DirEntry) {
-    if (!canPerformAction('rename', [entry])) {
+  function startRename(entries: DirEntry[]) {
+    if (entries.length === 0 || !canPerformAction('rename', entries)) {
+      return;
+    }
+
+    if (entries.length > 1) {
+      const paths = new Set(entries.map(entry => normalizePathForComparison(entry.path)));
+      const shownEntries = entriesRef.value.filter(
+        entry => paths.has(normalizePathForComparison(entry.path)),
+      );
+      useBulkRenameStore().open(shownEntries.length === entries.length ? shownEntries : entries);
       return;
     }
 
     renameState.value = {
       isActive: true,
-      entry,
+      entry: entries[0],
     };
   }
 
@@ -910,6 +1008,7 @@ export function useFileBrowserSelection(
         isError: true,
         componentProps: {
           data: {
+            type: 'error',
             title: t('notifications.failedToRenameItem'),
             description: conflictError,
           },
@@ -919,45 +1018,26 @@ export function useFileBrowserSelection(
     }
 
     try {
-      const result = await invoke<FileOperationResult>('rename_item', {
-        sourcePath: entry.path,
-        newName: trimmedName,
-      });
+      const result = await renameEntry(entry.path, trimmedName);
 
       if (result.success) {
-        const oldPath = entry.path;
-        const newPath = joinPath(getParentDirectory(oldPath), trimmedName);
-
-        rememberRenameUndo(oldPath, newPath);
-        await recordRenamedPath(oldPath, newPath);
         cancelRename();
         return true;
       }
       else {
-        await recordStrandedRename(result);
-        toast.custom(markRaw(ToastStatic), {
-          category: 'errors',
-          isError: true,
-          componentProps: {
-            data: {
-              title: t('notifications.failedToRenameItem'),
-              description: result.error || '',
-            },
-          },
+        showOperationErrorToast({
+          title: t('notifications.failedToRenameItem'),
+          error: result.error,
+          paths: [entry.path],
         });
         return false;
       }
     }
     catch (error) {
-      toast.custom(markRaw(ToastStatic), {
-        category: 'errors',
-        isError: true,
-        componentProps: {
-          data: {
-            title: t('notifications.failedToRenameItem'),
-            description: String(error),
-          },
-        },
+      showOperationErrorToast({
+        title: t('notifications.failedToRenameItem'),
+        error: String(error),
+        paths: [entry.path],
       });
       return false;
     }
@@ -970,17 +1050,7 @@ export function useFileBrowserSelection(
   ): Promise<boolean> {
     const trimmedName = name.trim();
 
-    if (!trimmedName) {
-      return false;
-    }
-
-    const invalidChars = /[<>:"/\\|?*\x00-\x1f]/;
-
-    if (invalidChars.test(trimmedName)) {
-      return false;
-    }
-
-    if (trimmedName === '.' || trimmedName === '..') {
+    if (!isValidFileName(trimmedName)) {
       return false;
     }
 
@@ -988,67 +1058,30 @@ export function useFileBrowserSelection(
       ? targetPaths
       : [currentPathRef.value];
 
-    if (directoryPaths.some(directoryPath => isVirtualLocationPath(directoryPath))) {
+    if (directoryPaths.some(directoryPath => isVirtualLocationPath(directoryPath) || rejectArchiveDestination(directoryPath))) {
       return false;
     }
 
-    let successCount = 0;
-    let lastError: string | null = null;
+    const createdPaths = await createEntry(trimmedName, itemType, directoryPaths);
 
-    for (const directoryPath of directoryPaths) {
-      try {
-        const result = await invoke<FileOperationResult>('create_item', {
-          directoryPath,
-          name: trimmedName,
-          isDirectory: itemType === 'directory',
-        });
-
-        if (result.success) {
-          successCount++;
-          dirSizesStore.invalidate([directoryPath]);
-
-          if (directoryPath === currentPathRef.value) {
-            requestFocusEntryAfterRefresh(currentPathRef.value, buildJoinedPath(currentPathRef.value, trimmedName));
-          }
-        }
-        else {
-          lastError = result.error || '';
-        }
-      }
-      catch (error) {
-        lastError = String(error);
-      }
+    if (createdPaths.length === 0) {
+      return false;
     }
 
-    if (successCount > 0) {
-      toast.custom(markRaw(ToastStatic), {
-        category: 'create',
-        componentProps: {
-          data: {
-            title: itemType === 'directory'
-              ? t('dialogs.newDirItemDialog.newDirectoryCreated')
-              : t('dialogs.newDirItemDialog.newFileCreated'),
-            description: '',
-          },
-        },
-      });
-      onRefresh();
-      return true;
+    const pathInCurrentDirectory = createdPaths.find(
+      path => arePathsEquivalent(getParentDirectory(path), currentPathRef.value),
+    );
+
+    if (pathInCurrentDirectory) {
+      pendingFocusRequest.value = {
+        type: 'path',
+        targetPath: currentPathRef.value,
+        path: pathInCurrentDirectory,
+      };
     }
 
-    toast.custom(markRaw(ToastStatic), {
-      category: 'create',
-      isError: true,
-      componentProps: {
-        data: {
-          title: itemType === 'directory'
-            ? t('dialogs.newDirItemDialog.failedToCreateNewDirectory')
-            : t('dialogs.newDirItemDialog.failedToCreateNewFile'),
-          description: lastError || '',
-        },
-      },
-    });
-    return false;
+    onRefresh();
+    return true;
   }
 
   function handleContextMenuAction(action: ContextMenuAction, entriesOverride?: DirEntry[]) {
@@ -1056,10 +1089,7 @@ export function useFileBrowserSelection(
 
     switch (action) {
       case 'rename':
-        if (entries.length === 1) {
-          startRename(entries[0]);
-        }
-
+        startRename(entries);
         break;
       case 'copy':
         if (entries.length > 0) {
@@ -1100,29 +1130,22 @@ export function useFileBrowserSelection(
         }
 
         break;
+      case 'toggle-pin':
+        void userStatsStore.togglePins(entries.map(entry => entry.path));
+        break;
       case 'toggle-favorite':
         if (entries.length > 0) {
           toggleFavorites(entries);
         }
 
         break;
+      case 'toggle-shelf':
+        void useShelfStore().toggleEntries(entries);
+        break;
       case 'copy-path':
         if (entries.length > 0) {
           const pathText = entries.map(entry => entry.path).join('\n');
-          navigator.clipboard.writeText(pathText).then(() => {
-            toast.custom(markRaw(ToastStatic), {
-              category: 'clipboard',
-              componentProps: {
-                data: {
-                  title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
-                  description: pathText,
-                },
-              },
-              duration: 2000,
-            });
-          }).catch((error) => {
-            console.error('Failed to copy path:', error);
-          });
+          void copyTextWithToast(pathText, t('lanShare.addressCopied'));
         }
 
         break;
@@ -1132,9 +1155,32 @@ export function useFileBrowserSelection(
         }
 
         break;
+      case 'restore':
+        void recycleBinStore.restore(entries.filter(isTrashedEntry));
+        break;
+
+      case 'open-original-location': {
+        const originalFolder = entries[0]?.trash_metadata?.original_folder;
+
+        if (originalFolder && canPerformAction('open-original-location', entries)) {
+          void workspacesStore.openNewTabGroup(originalFolder);
+        }
+
+        break;
+      }
+
+      case 'empty-recycle-bin':
+        void recycleBinStore.requestEmpty();
+        break;
       case 'disconnect':
         if (entries.length === 1 && canPerformAction('disconnect', entries)) {
           void disconnectDriveEntry(entries[0]);
+        }
+
+        break;
+      case 'unlock':
+        if (entries.length > 0 && canPerformAction('unlock', entries)) {
+          useFileUnlockStore().open(entries.map(entry => entry.path));
         }
 
         break;
@@ -1148,14 +1194,7 @@ export function useFileBrowserSelection(
   async function toggleFavorites(entries: DirEntry[]) {
     const allAreFavorites = entries.every(entry => userStatsStore.isFavorite(entry.path));
 
-    for (const entry of entries) {
-      if (allAreFavorites) {
-        await userStatsStore.removeFromFavorites(entry.path);
-      }
-      else if (!userStatsStore.isFavorite(entry.path)) {
-        await userStatsStore.addToFavorites(entry.path);
-      }
-    }
+    await userStatsStore.setFavoritePaths(entries.map(entry => entry.path), !allAreFavorites);
 
     const message = allAreFavorites
       ? t('notifications.removedFromFavorites', entries.length)
@@ -1165,6 +1204,7 @@ export function useFileBrowserSelection(
       category: 'favorites',
       componentProps: {
         data: {
+          icon: StarIcon,
           title: message,
           description: '',
         },
@@ -1183,72 +1223,20 @@ export function useFileBrowserSelection(
   }
 
   async function deleteItems(entries: DirEntry[], useTrash: boolean = true): Promise<boolean> {
-    if (entries.length === 0) {
-      return false;
-    }
-
     const deleteAction: ContextMenuAction = useTrash ? 'delete' : 'delete-permanently';
 
     if (!canPerformAction(deleteAction, entries)) {
       return false;
     }
 
-    const jobs = await planDeleteJobs({
-      entries,
-      useTrash,
-      requestPermanentConfirm: pendingEntries => permanentDeleteConfirm.requestConfirm(pendingEntries),
-    });
+    const trashedEntries = entries.filter(isTrashedEntry);
 
-    if (!jobs) {
+    if (trashedEntries.length > 0) {
+      recycleBinStore.requestDelete(trashedEntries);
       return false;
     }
 
-    let allSucceeded = true;
-
-    for (const job of jobs) {
-      const sharedParentDirectory = getSharedSourceDirectory(job.paths);
-      const displayPath = sharedParentDirectory
-        ? basenameFromPath(sharedParentDirectory)
-        : '';
-
-      try {
-        const result = await deleteJobsStore.startJob(job.paths, job.useTrash, {
-          label: job.useTrash ? t('notifications.trashingItems') : t('notifications.deletingItems'),
-          displayPath,
-          getUndo: createTrashUndo,
-        });
-
-        if (result.deletedPaths.length > 0) {
-          workspacesStore.handlePathsDeleted(result.deletedPaths);
-          userStatsStore.handlePathsDeleted(result.deletedPaths);
-          userSettingsStore.handlePathsDeleted(result.deletedPaths);
-
-          dirSizesStore.invalidate([currentPathRef.value, ...result.deletedPaths]);
-
-          clearSelection();
-          onRefresh();
-        }
-
-        if (!result.success || result.cancelled) {
-          allSucceeded = false;
-        }
-      }
-      catch (error) {
-        allSucceeded = false;
-        toast.custom(markRaw(ToastStatic), {
-          category: 'delete',
-          isError: true,
-          componentProps: {
-            data: {
-              title: job.useTrash ? t('notifications.errorTrashItems') : t('notifications.errorDeleteItems'),
-              description: String(error),
-            },
-          },
-        });
-      }
-    }
-
-    return allSucceeded;
+    return confirmAndDeleteItems(entries, useTrash);
   }
 
   function performSelectionAction(action: ContextMenuAction) {
@@ -1314,6 +1302,6 @@ export function useFileBrowserSelection(
     handleTopLevelNameConflictRename,
     handleTopLevelNameConflictMerge,
     handleTopLevelNameConflictCancel,
-    permanentDeleteConfirm,
+    deleteConfirm,
   };
 }

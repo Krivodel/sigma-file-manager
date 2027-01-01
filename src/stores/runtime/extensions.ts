@@ -6,7 +6,7 @@ import { defineStore } from 'pinia';
 import { toast } from '@/components/ui/toaster';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, type Ref } from 'vue';
 import type {
   ContextMenuContext,
   ExtensionRegistry,
@@ -55,6 +55,7 @@ import { checkEngineCompatibility } from '@/modules/extensions/utils/engine-comp
 import {
   getActivationEvents,
   getCommandIdParts,
+  getFullCommandId,
   isCommandOwnedByAnotherExtension,
   matchesCommandActivationEvent,
   shouldActivateForEvent,
@@ -66,8 +67,11 @@ import {
   cloneSerializableValue,
 } from '@/modules/extensions/utils/manifest-utils';
 import {
+  dismissThemesInstalledToast,
   getExtensionDisplayName,
   showDependenciesInstalledToast,
+  showExtensionReadyToast,
+  type ExtensionReadyCommand,
   showThemesInstalledToast,
   showExtensionNoLongerAvailableToast,
   showExtensionBusyToast,
@@ -384,10 +388,13 @@ export const useExtensionsStore = defineStore('extensions', () => {
   const extensionActiveOperations = ref<Map<string, ExtensionActiveOperation>>(new Map());
   const uninstallingExtensions = ref<Set<string>>(new Set());
   const updatingExtensions = ref<Set<string>>(new Set());
+  const queuedRequests = ref<Map<string, symbol>>(new Map());
+  const queuedExtensions = computed(() => new Set(queuedRequests.value.keys()));
   const togglingExtensions = ref<Set<string>>(new Set());
   const extensionEnabledOverrides = ref<Map<string, boolean>>(new Map());
   const installQueueDepth = ref(0);
   let installQueueTail: Promise<void> = Promise.resolve();
+  let initPromise: Promise<void> | null = null;
 
   function throwIfInstallAborted(signal: AbortSignal): void {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -491,8 +498,27 @@ export const useExtensionsStore = defineStore('extensions', () => {
     clearInstalledIconThemeCache();
     await finalizeExtensionActivation(extensionId, manifest, 'onInstall');
     await storageStore.completeExtensionInstall(extensionId);
-    showDependenciesInstalledToast(extensionId);
+    showExtensionReadyToast(extensionId, getPrimaryCommand(extensionId, manifest));
     showThemesInstalledToast(extensionId, manifest);
+  }
+
+  function getPrimaryCommand(extensionId: string, manifest: ExtensionManifest): ExtensionReadyCommand | undefined {
+    const manifestCommand = manifest.contributes?.commands?.[0];
+
+    if (!manifestCommand) {
+      return undefined;
+    }
+
+    const commandId = getFullCommandId(extensionId, manifestCommand.id);
+    const registration = commands.value.find(
+      entry => entry.extensionId === extensionId
+        && getFullCommandId(extensionId, entry.command.id) === commandId,
+    );
+
+    return {
+      title: registration?.command.title ?? manifestCommand.title,
+      run: () => executeCommand(commandId),
+    };
   }
 
   async function runInInstallQueue<T>(task: () => Promise<T>): Promise<T> {
@@ -512,6 +538,41 @@ export const useExtensionsStore = defineStore('extensions', () => {
       installQueueDepth.value -= 1;
       resolveNext();
     }
+  }
+
+  /** Runs tasks one at a time. Canceling a waiting one removes its request, so it rejects on its turn. */
+  async function runQueuedExtensionTask(
+    extensionId: string,
+    activeExtensions: Ref<Set<string>>,
+    task: () => Promise<void>,
+  ): Promise<void> {
+    if (
+      queuedRequests.value.has(extensionId)
+      || installingExtensions.value.has(extensionId)
+      || updatingExtensions.value.has(extensionId)
+      || uninstallingExtensions.value.has(extensionId)
+    ) {
+      return;
+    }
+
+    const request = Symbol(extensionId);
+    queuedRequests.value.set(extensionId, request);
+
+    await runInInstallQueue(async () => {
+      if (queuedRequests.value.get(extensionId) !== request) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      queuedRequests.value.delete(extensionId);
+      activeExtensions.value.add(extensionId);
+
+      try {
+        await task();
+      }
+      finally {
+        activeExtensions.value.delete(extensionId);
+      }
+    });
   }
 
   const isAnyInstallInProgress = computed(() => installQueueDepth.value > 0);
@@ -820,9 +881,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
     extensionId: string,
     version?: string,
   ): Promise<void> {
-    return runInInstallQueue(async () => {
-      if (installingExtensions.value.has(extensionId)) return;
-
+    return runQueuedExtensionTask(extensionId, installingExtensions, async () => {
       const registryEntry = availableExtensions.value.find(
         extension => extension.id === extensionId,
       );
@@ -832,7 +891,6 @@ export const useExtensionsStore = defineStore('extensions', () => {
       }
 
       const { cancellationId, signal } = await beginExtensionInstall(extensionId);
-      installingExtensions.value.add(extensionId);
       trackActiveOperation(extensionId, { kind: 'registry-install' });
 
       let persistedInstall = false;
@@ -908,13 +966,16 @@ export const useExtensionsStore = defineStore('extensions', () => {
       }
       finally {
         await endExtensionInstall(extensionId);
-        installingExtensions.value.delete(extensionId);
         untrackActiveOperation(extensionId);
       }
     });
   }
 
   async function cancelInstallExtension(extensionId: string): Promise<void> {
+    if (queuedRequests.value.delete(extensionId)) {
+      return;
+    }
+
     await requestExtensionInstallCancel(extensionId);
   }
 
@@ -1113,12 +1174,13 @@ export const useExtensionsStore = defineStore('extensions', () => {
     extensionId: string,
     options: { runUninstallHook?: boolean } = {},
   ): Promise<void> {
-    return runInInstallQueue(async () => {
-      if (uninstallingExtensions.value.has(extensionId)) return;
+    if (uninstallingExtensions.value.has(extensionId)) return;
 
-      uninstallingExtensions.value.add(extensionId);
+    queuedRequests.value.delete(extensionId);
+    uninstallingExtensions.value.add(extensionId);
 
-      try {
+    try {
+      await runInInstallQueue(async () => {
         const shouldRunUninstallHook = options.runUninstallHook ?? true;
         const installed = installedExtensions.value.find(
           extension => extension.id === extensionId,
@@ -1142,6 +1204,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
         await cleanupOrphanedSharedBinaries(orphanedBinaries);
 
         await storageStore.removeInstalledExtension(extensionId);
+        dismissThemesInstalledToast(extensionId);
         clearInstalledIconThemeCache();
 
         if (installed?.manifest.contributes?.iconThemes?.length) {
@@ -1151,11 +1214,11 @@ export const useExtensionsStore = defineStore('extensions', () => {
         brokenExtensionIds.value = new Set([...brokenExtensionIds.value].filter(id => id !== extensionId));
 
         filterRecentCommandsToExisting();
-      }
-      finally {
-        uninstallingExtensions.value.delete(extensionId);
-      }
-    });
+      });
+    }
+    finally {
+      uninstallingExtensions.value.delete(extensionId);
+    }
   }
 
   async function uninstallExtension(extensionId: string): Promise<void> {
@@ -1166,9 +1229,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
     extensionId: string,
     version?: string,
   ): Promise<void> {
-    return runInInstallQueue(async () => {
-      if (updatingExtensions.value.has(extensionId)) return;
-
+    return runQueuedExtensionTask(extensionId, updatingExtensions, async () => {
       const installed = installedExtensions.value.find(
         extension => extension.id === extensionId,
       );
@@ -1179,7 +1240,6 @@ export const useExtensionsStore = defineStore('extensions', () => {
 
       const rollbackSnapshot = createExtensionStorageSnapshot(extensionId);
       const { cancellationId, signal } = await beginExtensionInstall(extensionId);
-      updatingExtensions.value.add(extensionId);
 
       try {
         await unloadExtension(extensionId);
@@ -1284,7 +1344,6 @@ export const useExtensionsStore = defineStore('extensions', () => {
       }
       finally {
         await endExtensionInstall(extensionId);
-        updatingExtensions.value.delete(extensionId);
       }
     });
   }
@@ -2041,6 +2100,16 @@ export const useExtensionsStore = defineStore('extensions', () => {
   async function init(): Promise<void> {
     if (isInitialized.value) return;
 
+    if (!initPromise) {
+      initPromise = runInit().finally(() => {
+        initPromise = null;
+      });
+    }
+
+    await initPromise;
+  }
+
+  async function runInit(): Promise<void> {
     await storageStore.init();
     await reconcileInstalledExtensions();
     await reconcileCustomBinaryPreferences();
@@ -2133,6 +2202,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
     pendingFolderInstalls,
     uninstallingExtensions,
     updatingExtensions,
+    queuedExtensions,
     togglingExtensions,
     isAnyInstallInProgress,
 

@@ -82,7 +82,10 @@ function handleResizePointerDown(event: PointerEvent) {
 </script>
 
 <template>
-  <div class="file-browser-list-view__header-cell">
+  <div
+    role="columnheader"
+    class="file-browser-list-view__header-cell"
+  >
     <slot />
     <div
       v-if="props.showResizeHandle"
@@ -100,7 +103,7 @@ function handleResizePointerDown(event: PointerEvent) {
   position: relative;
   display: flex;
   overflow: visible;
-  min-width: min-content;
+  min-width: 0;
   align-items: center;
 }
 
@@ -115,7 +118,7 @@ function handleResizePointerDown(event: PointerEvent) {
   inset-inline-end: calc((var(--file-browser-list-column-gap) / -2) - 3px);
   opacity: 0;
   touch-action: none;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .file-browser-list-view__header-resize-handle--active {
@@ -131,7 +134,7 @@ function handleResizePointerDown(event: PointerEvent) {
   background-color: hsl(var(--border));
   content: '';
   inset-inline-start: calc(50% - 1px);
-  transition: background-color 0.15s ease;
+  transition: background-color var(--motion-quick) var(--motion-ease);
 }
 
 .file-browser-list-view__header-resize-handle:hover::after,

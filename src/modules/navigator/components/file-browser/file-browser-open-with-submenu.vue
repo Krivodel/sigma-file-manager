@@ -4,6 +4,9 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { getPathsOnDisk } from '@/utils/archive-temp-copies';
+import { openPathsDefault } from '@/utils/open-path-default';
+import { toast } from '@/components/ui/toaster';
 import { ref, watch, computed } from 'vue';
 import {
   DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel,
@@ -133,16 +136,33 @@ watch(
 
 async function openWithProgram(programPath: string) {
   try {
+    const filePaths = await getPathsOnDisk(props.selectedEntries.map(entry => entry.path));
+
+    if (!filePaths) {
+      return;
+    }
+
     const result = await invoke<OpenWithResult>('open_with_program', {
-      filePaths: props.selectedEntries.map(entry => entry.path),
-      programPath,
+      filePaths,
+      programPath: programPath,
       arguments: [],
     });
 
-    if (!result.success) console.error('Failed to open files:', result.error);
+    if (!result.success) {
+      toast.error(result.error || t('openWith.failedToOpenFile'));
+    }
   }
   catch (invokeError) {
     console.error('Failed to open file:', invokeError);
+  }
+}
+
+async function openWithDefaultProgram() {
+  try {
+    await openPathsDefault(props.selectedEntries.map(entry => entry.path));
+  }
+  catch (openError) {
+    console.error('Failed to open file:', openError);
   }
 }
 
@@ -150,8 +170,14 @@ async function handleOpenNativeDialog() {
   if (!firstEntry.value) return;
 
   try {
+    const filePaths = await getPathsOnDisk([firstEntry.value.path]);
+
+    if (!filePaths) {
+      return;
+    }
+
     await invoke<OpenWithResult>('open_native_open_with_dialog', {
-      filePath: firstEntry.value.path,
+      filePath: filePaths[0],
     });
   }
   catch (invokeError) {
@@ -206,7 +232,7 @@ function handleOpenCustomDialog() {
             <component
               :is="menuComponents.item"
               class="open-with-submenu__app"
-              @select="openWithProgram(defaultProgram.path)"
+              @select="openWithDefaultProgram()"
             >
               <img
                 v-if="defaultProgram.icon"

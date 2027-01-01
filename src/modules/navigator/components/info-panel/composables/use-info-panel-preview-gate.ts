@@ -19,6 +19,7 @@ import {
 import { shouldUseImageThumbnail } from '@/modules/navigator/utils/resolve-image-display-src';
 import type { DirEntry } from '@/types/dir-entry';
 import type { InfoPanelPreviewFileType } from '@/types/user-settings';
+import { isInsideArchive } from '@/utils/archive-paths';
 
 export const INFO_PANEL_PDF_PREVIEW_SETTLE_DELAY_MS = 350;
 
@@ -58,9 +59,14 @@ export function useInfoPanelPreviewGate(selectedEntry: MaybeRefOrGetter<DirEntry
       return null;
     }
 
+    if (isInsideArchive(entry.path)) {
+      return 'insideArchive';
+    }
+
     return resolveInfoPanelPreviewBlockReason({
       fileType,
       fileSizeBytes: entry.size,
+      isOnlineOnly: entry.is_online_only,
       autoPreviewFileTypes: userSettingsStore.userSettings.navigator.infoPanel.autoPreviewFileTypes,
       autoPreviewMaxSizeMb: autoPreviewMaxSizeMb.value,
       imageUsesOriginalFile: !shouldUseImageThumbnail(

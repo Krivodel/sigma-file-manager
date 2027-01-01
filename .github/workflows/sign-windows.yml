@@ -47,7 +47,7 @@ jobs:
   sign:
     name: Build and sign Windows ${{ github.event.inputs.target }}
     if: github.repository == 'aleksey-hoffman/sigma-file-manager'
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 360
     env:
       RUSTC_WRAPPER: sccache
@@ -67,7 +67,7 @@ jobs:
             throw "Missing repository secret SIGNPATH_ORGANIZATION_ID."
           }
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.inputs.ref }}
 
@@ -94,16 +94,22 @@ jobs:
           echo "artifact_configuration_slug=$resolved_slug" >> "$GITHUB_OUTPUT"
 
       - name: Setup Volta
-        uses: volta-cli/action@v5
+        uses: volta-cli/action@615a78f6c83e116339c53b94f3f82b4d6c0b7d18 # v5.0.0
+        with:
+          volta-version: "2.0.2"
 
       - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: "v0.20.1"
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: v1-rust
           shared-key: sign-windows
@@ -116,7 +122,7 @@ jobs:
         run: echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
 
       - name: Cache npm
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.npm-cache-dir.outputs.dir }}
           key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
@@ -167,7 +173,7 @@ jobs:
 
       - name: Upload unsigned installer artifact
         id: upload-unsigned
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-windows-${{ github.event.inputs.target }}
           path: unsigned/${{ steps.version.outputs.installer }}
@@ -175,7 +181,7 @@ jobs:
 
       - name: Submit SignPath signing request
         id: signpath
-        uses: signpath/github-action-submit-signing-request@v2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
@@ -222,7 +228,7 @@ jobs:
           Write-Host "StatusMessage: $($signature.StatusMessage)"
 
       - name: Upload signed installer artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-windows-${{ github.event.inputs.target }}
           path: signed/${{ steps.version.outputs.installer }}

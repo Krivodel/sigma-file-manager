@@ -11,7 +11,18 @@ import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useUserPathsStore } from '@/stores/storage/user-paths';
 import { useAppStateStore } from '@/stores/runtime/app-state';
 import { sharedDrives } from '@/modules/home/composables/use-drives';
+import { fetchUserDirectories, sharedUserDirectories } from '@/modules/home/composables/use-user-directories';
+import {
+  createMovedPathResolver,
+  normalizePathForComparison,
+  relocateDirEntry,
+  type RenamedPath,
+} from '@/utils/file-operation-paths';
 import { SEARCH_CONSTANTS } from '@/constants';
+import type { DriveInfo } from '@/types/drive-info';
+import { getSearchKindAliases } from '@/utils/search-filter-labels';
+import { getSearchFilterRules, parseSearchQuery } from '@/utils/search-filters';
+import { waitForIdle, type WaitForIdleOptions } from '@/utils/wait-for-idle';
 
 type GlobalSearchDriveScanError = {
   drive_root: string;
@@ -48,6 +59,11 @@ type GlobalSearchStatus = {
   total_drives_count: number;
 };
 
+export type GlobalSearchResult = DirEntry & {
+  score: number;
+  match_rank: number;
+};
+
 type CancelScanOptions = {
   suppressAutoReindex?: boolean;
 };
@@ -56,11 +72,33 @@ const DEBOUNCE_DELAY_MS = 200;
 const POLL_INTERVAL_ACTIVE_MS = 300;
 const POLL_INTERVAL_IDLE_MS = 5000;
 const MIN_AUTO_REINDEX_SUPPRESSION_MS = 60 * 1000;
+const FIRST_SCAN_START: WaitForIdleOptions = {
+  delayMs: 3000,
+  timeoutMs: 5000,
+};
+const DRIVE_TYPES_SKIPPED_BY_DEFAULT = new Set(['WSL', 'Network']);
+
+/**
+ * Drives scanned when the user has not picked any. WSL and network shares are slow to walk,
+ * and reading a WSL share starts its distro, so they are only scanned when selected.
+ */
+export function getDefaultSearchDriveRoots(
+  drives: ReadonlyArray<Pick<DriveInfo, 'path' | 'drive_type'>>,
+): string[] {
+  return drives
+    .filter(drive => !DRIVE_TYPES_SKIPPED_BY_DEFAULT.has(drive.drive_type))
+    .map(drive => drive.path);
+}
 
 export const useGlobalSearchStore = defineStore('globalSearch', () => {
   const isOpen = ref(false);
   const query = ref('');
-  const results = ref<DirEntry[]>([]);
+  const parsedQuery = computed(() => parseSearchQuery(query.value, getSearchKindAliases()));
+  const filterRules = computed(() => getSearchFilterRules(parsedQuery.value.filters));
+  /** An unfinished filter such as `kind:` has nothing to search for yet. */
+  const hasSearchTerms = computed(() => parsedQuery.value.text !== '' || filterRules.value.length > 0);
+  const results = ref<GlobalSearchResult[]>([]);
+  const resultsQuery = ref('');
   const isSearching = ref(false);
   const isScanInProgress = ref(false);
   const isCommitting = ref(false);
@@ -99,6 +137,16 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
   const userStatsStore = useUserStatsStore();
   const userPathsStore = useUserPathsStore();
 
+  const watchedUserFolders = computed(() => {
+    if (!userSettingsStore.userSettings.globalSearch.watchUserFolders || !isIndexValid.value) {
+      return [];
+    }
+
+    return sharedUserDirectories.value
+      .filter(directory => directory.id !== 'home')
+      .map(directory => directory.path);
+  });
+
   const scanProgress = computed(() => {
     if (totalDrivesCount.value === 0) return 0;
     return Math.round((scannedDrivesCount.value / totalDrivesCount.value) * 100);
@@ -117,7 +165,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     if (indexedItemCount.value === 0) return true;
 
     const settings = userSettingsStore.userSettings.globalSearch;
-    const staleThresholdMs = (settings.autoScanPeriodMinutes ?? 60) * 60 * 1000;
+    const staleThresholdMs = (settings.autoScanPeriodMinutes ?? 240) * 60 * 1000;
     const timeSinceLastScan = Date.now() - lastScanTime.value;
 
     return timeSinceLastScan > staleThresholdMs;
@@ -125,7 +173,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
 
   function getAutoReindexSuppressionDurationMs() {
     const settings = userSettingsStore.userSettings.globalSearch;
-    const configuredPeriodMs = (settings.autoScanPeriodMinutes ?? 60) * 60 * 1000;
+    const configuredPeriodMs = (settings.autoScanPeriodMinutes ?? 240) * 60 * 1000;
     return Math.max(MIN_AUTO_REINDEX_SUPPRESSION_MS, configuredPeriodMs);
   }
 
@@ -158,8 +206,8 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     if (selected.length > 0) return selected;
 
     try {
-      const systemDrives = await invoke<Array<{ path: string }>>('get_system_drives');
-      return systemDrives.map(drive => drive.path);
+      const systemDrives = await invoke<DriveInfo[]>('get_system_drives');
+      return getDefaultSearchDriveRoots(systemDrives);
     }
     catch (error) {
       lastError.value = String(error);
@@ -204,6 +252,24 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     }
   }
 
+  let watchedFoldersUpdate: Promise<void> = Promise.resolve();
+
+  async function startWatchingUserFolders() {
+    await fetchUserDirectories();
+
+    watch(
+      [watchedUserFolders, () => sharedDrives.value.map(drive => drive.path).join('\n')],
+      ([folders]) => {
+        watchedFoldersUpdate = watchedFoldersUpdate
+          .then(() => invoke<void>('global_search_watch_folders', { folders }))
+          .catch((error) => {
+            console.error('Failed to watch user folders for search:', error);
+          });
+      },
+      { immediate: true },
+    );
+  }
+
   async function initOnLaunch() {
     if (isInitialized.value) return;
 
@@ -216,12 +282,16 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
       lastKnownDriveCount.value = sharedDrives.value.length;
 
       wireUserIdleDetectionToReindex();
+      startWatchingUserFolders().catch((error) => {
+        console.error('Failed to start watching user folders for search:', error);
+      });
 
-      const settings = userSettingsStore.userSettings.globalSearch;
-      const shouldRescanOnLaunch = !getIsAutoReindexSuppressed()
-        && (needsScan.value || (settings.autoReindexWhenIdle && getIsIndexStale()));
+      const hasUnfinishedFirstScan = lastScanTime.value === null;
+      const shouldScanAfterLaunch = !getIsAutoReindexSuppressed()
+        && (needsScan.value || hasUnfinishedFirstScan);
 
-      if (shouldRescanOnLaunch) {
+      if (shouldScanAfterLaunch) {
+        await waitForIdle(FIRST_SCAN_START);
         await startScan('startup');
       }
     }
@@ -264,6 +334,15 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
       parallel_scan: settings.parallelScan ?? false,
       scan_reason: scanReasonValue,
     };
+  }
+
+  /** The index follows a rename later, and until then the results would show the old names. */
+  function remapResults(renamedPaths: RenamedPath[]) {
+    const resolvePath = createMovedPathResolver(renamedPaths);
+    results.value = results.value.map(result => ({
+      ...result,
+      ...relocateDirEntry(result, resolvePath),
+    }));
   }
 
   async function startScan(scanReasonValue: GlobalSearchScanReason = 'manual') {
@@ -352,7 +431,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     const requestSequence = searchRequestSequence + 1;
     searchRequestSequence = requestSequence;
 
-    if (!trimmedSearchQuery) {
+    if (!hasSearchTerms.value) {
       results.value = [];
       isSearching.value = false;
       return;
@@ -366,21 +445,22 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
       const settings = userSettingsStore.userSettings.globalSearch;
       const queryOptions = {
         limit: settings.resultLimit ?? SEARCH_CONSTANTS.DEFAULT_RESULT_LIMIT,
-        include_files: true,
-        include_directories: true,
+        include_files: settings.includeFiles ?? true,
+        include_directories: settings.includeDirectories ?? true,
         exact_match: settings.exactMatch ?? false,
         typo_tolerance: settings.typoTolerance ?? true,
-        min_score_threshold: null,
+        filters: filterRules.value,
       };
+      const nameQuery = parsedQuery.value.text;
 
       const priorityPaths = getAllPriorityPaths();
 
-      const searchPromises: Promise<Array<DirEntry & { score?: number }>>[] = [];
+      const searchPromises: Promise<GlobalSearchResult[]>[] = [];
 
       if (indexedItemCount.value > 0) {
         searchPromises.push(
-          invoke<Array<DirEntry & { score?: number }>>('global_search_query', {
-            query: trimmedSearchQuery,
+          invoke<GlobalSearchResult[]>('global_search_query', {
+            query: nameQuery,
             options: queryOptions,
           }),
         );
@@ -391,9 +471,9 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
 
       if (priorityPaths.length > 0) {
         searchPromises.push(
-          invoke<Array<DirEntry & { score?: number }>>('global_search_query_paths', {
+          invoke<GlobalSearchResult[]>('global_search_query_paths', {
             paths: priorityPaths,
-            query: trimmedSearchQuery,
+            query: nameQuery,
             options: queryOptions,
           }),
         );
@@ -402,31 +482,53 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
         searchPromises.push(Promise.resolve([]));
       }
 
-      const [indexedResults, priorityResults] = await Promise.all(searchPromises);
+      let indexedResults: GlobalSearchResult[] = [];
+      let priorityResults: GlobalSearchResult[] = [];
 
-      if (abortController.signal.aborted || requestSequence !== searchRequestSequence) {
-        return;
+      function publishResults() {
+        if (abortController.signal.aborted || requestSequence !== searchRequestSequence) {
+          return;
+        }
+
+        const mergedResults = mergeAndDeduplicateResults(indexedResults, priorityResults);
+
+        resultsQuery.value = trimmedSearchQuery;
+        results.value = mergedResults.slice(0, queryOptions.limit).map(item => ({
+          name: item.name,
+          ext: item.ext ?? null,
+          path: item.path,
+          size: item.size ?? 0,
+          item_count: item.item_count ?? null,
+          modified_time: item.modified_time ?? 0,
+          accessed_time: item.accessed_time ?? 0,
+          created_time: item.created_time ?? 0,
+          mime: item.mime ?? null,
+          is_file: Boolean(item.is_file),
+          is_dir: Boolean(item.is_dir),
+          is_symlink: Boolean(item.is_symlink),
+          is_hidden: Boolean(item.is_hidden),
+          score: item.score ?? 0,
+          match_rank: item.match_rank ?? 0,
+        }));
+
+        lastError.value = null;
       }
 
-      const mergedResults = mergeAndDeduplicateResults(indexedResults, priorityResults);
+      const responses = await Promise.allSettled(searchPromises.map(async (request, index) => {
+        const entries = await request;
 
-      results.value = mergedResults.map(item => ({
-        name: item.name,
-        ext: item.ext ?? null,
-        path: item.path,
-        size: item.size ?? 0,
-        item_count: item.item_count ?? null,
-        modified_time: item.modified_time ?? 0,
-        accessed_time: item.accessed_time ?? 0,
-        created_time: item.created_time ?? 0,
-        mime: item.mime ?? null,
-        is_file: Boolean(item.is_file),
-        is_dir: Boolean(item.is_dir),
-        is_symlink: Boolean(item.is_symlink),
-        is_hidden: Boolean(item.is_hidden),
+        if (index === 0) indexedResults = entries;
+        else priorityResults = entries;
+
+        if (entries.length) publishResults();
       }));
 
-      lastError.value = null;
+      if (!indexedResults.length && !priorityResults.length) {
+        const failure = responses.find(response => response.status === 'rejected');
+
+        if (failure) throw failure.reason;
+        publishResults();
+      }
     }
     catch (error) {
       if (!abortController.signal.aborted && requestSequence === searchRequestSequence) {
@@ -446,18 +548,18 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
   }
 
   function mergeAndDeduplicateResults(
-    indexedResults: Array<DirEntry & { score?: number }>,
-    priorityResults: Array<DirEntry & { score?: number }>,
-  ): Array<DirEntry & { score?: number }> {
-    const seenPaths = new Map<string, DirEntry & { score?: number }>();
+    indexedResults: GlobalSearchResult[],
+    priorityResults: GlobalSearchResult[],
+  ): GlobalSearchResult[] {
+    const seenPaths = new Map<string, GlobalSearchResult>();
 
     for (const item of priorityResults) {
-      const normalizedPath = item.path.toLowerCase();
+      const normalizedPath = normalizePathForComparison(item.path);
       seenPaths.set(normalizedPath, item);
     }
 
     for (const item of indexedResults) {
-      const normalizedPath = item.path.toLowerCase();
+      const normalizedPath = normalizePathForComparison(item.path);
 
       if (!seenPaths.has(normalizedPath)) {
         seenPaths.set(normalizedPath, item);
@@ -466,11 +568,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
 
     const merged = Array.from(seenPaths.values());
 
-    merged.sort((itemA, itemB) => {
-      const scoreA = itemA.score ?? 0;
-      const scoreB = itemB.score ?? 0;
-      return scoreB - scoreA;
-    });
+    merged.sort((itemA, itemB) => itemB.score - itemA.score || itemB.modified_time - itemA.modified_time);
 
     return merged;
   }
@@ -478,7 +576,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
   function search() {
     cancelPendingSearch();
 
-    if (!query.value.trim()) {
+    if (!hasSearchTerms.value) {
       results.value = [];
       isSearching.value = false;
       return;
@@ -623,7 +721,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
       );
     }
     else {
-      driveRoots = sharedDrives.value.map(drive => drive.path);
+      driveRoots = getDefaultSearchDriveRoots(sharedDrives.value);
     }
 
     if (driveRoots.length === 0) {
@@ -651,6 +749,15 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     search();
   });
 
+  watch([isScanInProgress, () => indexedItemCount.value > 0], ([isScanning, hasEntries], [wasScanning, hadEntries]) => {
+    const didScanFinish = wasScanning && !isScanning;
+    const didIndexBecomeUsable = hasEntries && !hadEntries;
+
+    if (isOpen.value && hasSearchTerms.value && (didScanFinish || didIndexBecomeUsable)) {
+      search();
+    }
+  });
+
   watch(sharedDrives, () => {
     handleDriveListChange();
   }, { deep: true });
@@ -676,7 +783,12 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
   return {
     isOpen,
     query,
+    parsedQuery,
+    filterRules,
+    hasSearchTerms,
     results,
+    remapResults,
+    resultsQuery,
     isSearching,
     isScanInProgress,
     isCommitting,

@@ -44,11 +44,11 @@ const FILTER_PRESENTATION: Record<TaggedItemTypeFilter, {
     icon: null,
   },
   folders: {
-    labelKey: 'fileBrowser.folders',
+    labelKey: 'common.folders',
     icon: FolderIcon,
   },
   files: {
-    labelKey: 'files',
+    labelKey: 'common.files',
     icon: FileIcon,
   },
   documents: {
@@ -56,11 +56,11 @@ const FILTER_PRESENTATION: Record<TaggedItemTypeFilter, {
     icon: FileTextIcon,
   },
   images: {
-    labelKey: 'images',
+    labelKey: 'common.images',
     icon: ImageIcon,
   },
   videos: {
-    labelKey: 'videos',
+    labelKey: 'common.videos',
     icon: VideoIcon,
   },
   archives: {
@@ -177,8 +177,6 @@ function selectFilter(value: unknown) {
 
 <style>
 .dashboard-type-filter__list.sigma-ui-tabs-list {
-  height: 2.25rem;
-  padding: 3px;
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius);
   gap: 2px;
@@ -206,7 +204,7 @@ function selectFilter(value: unknown) {
   font-size: 0.8125rem;
   font-weight: 500;
   gap: 6px;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--motion-quick) var(--motion-ease), color var(--motion-quick) var(--motion-ease);
   white-space: nowrap;
 }
 

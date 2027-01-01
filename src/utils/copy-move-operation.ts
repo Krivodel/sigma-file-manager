@@ -9,9 +9,9 @@ export type CopyMoveOperationType = 'copy' | 'move';
 export type CopyMoveJobOutcome = {
   success: boolean;
   copiedCount: number;
+  destinationPaths?: string[];
   cancelled: boolean;
   sourcePathIsDir: boolean[];
-  destinationPaths?: string[];
 };
 
 export async function resolveSourcePathIsDir(sourcePaths: string[]): Promise<boolean[]> {

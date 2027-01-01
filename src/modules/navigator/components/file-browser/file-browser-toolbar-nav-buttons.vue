@@ -38,6 +38,7 @@ defineProps<{
   canGoForward: boolean;
   canGoUp: boolean;
   isLoading: boolean;
+  canCreateItems: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -152,7 +153,7 @@ const forwardHistoryIcon = computed(() => isRtl.value ? ArrowLeftIcon : ArrowRig
       </TooltipTrigger>
       <TooltipContent>
         <div class="file-browser-toolbar-nav-buttons__tooltip-row">
-          {{ t('fileBrowser.refresh') }}
+          {{ t('common.refresh') }}
           <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('reloadCurrentDirectory') }}</ContextMenuShortcut>
         </div>
       </TooltipContent>
@@ -166,7 +167,7 @@ const forwardHistoryIcon = computed(() => isRtl.value ? ArrowLeftIcon : ArrowRig
           variant="ghost"
           size="icon"
           class="file-browser-toolbar-nav-buttons__button"
-          :title="t('settingsCategories.navigation')"
+          :title="t('navigator.navigation')"
         >
           <EllipsisIcon class="file-browser-toolbar-nav-buttons__icon" />
         </Button>
@@ -212,29 +213,31 @@ const forwardHistoryIcon = computed(() => isRtl.value ? ArrowLeftIcon : ArrowRig
           @click="emit('refresh')"
         >
           <RefreshCwIcon :size="14" />
-          {{ t('fileBrowser.refresh') }}
+          {{ t('common.refresh') }}
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          class="file-browser-toolbar-nav-buttons__menu-item-with-shortcut"
-          @click="emit('createNewDirectory')"
-        >
-          <FolderPlusIcon :size="14" />
-          <span>{{ t('navigator.newDirectory') }}</span>
-          <ContextMenuShortcut>
-            {{ shortcutsStore.getShortcutLabel('createNewDirectory') }}
-          </ContextMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          class="file-browser-toolbar-nav-buttons__menu-item-with-shortcut"
-          @click="emit('createNewFile')"
-        >
-          <FilePlusIcon :size="14" />
-          <span>{{ t('navigator.newFile') }}</span>
-          <ContextMenuShortcut>
-            {{ shortcutsStore.getShortcutLabel('createNewFile') }}
-          </ContextMenuShortcut>
-        </DropdownMenuItem>
+        <template v-if="canCreateItems">
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            class="file-browser-toolbar-nav-buttons__menu-item-with-shortcut"
+            @click="emit('createNewDirectory')"
+          >
+            <FolderPlusIcon :size="14" />
+            <span>{{ t('fileBrowser.newItem.directory') }}</span>
+            <ContextMenuShortcut>
+              {{ shortcutsStore.getShortcutLabel('createNewDirectory') }}
+            </ContextMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            class="file-browser-toolbar-nav-buttons__menu-item-with-shortcut"
+            @click="emit('createNewFile')"
+          >
+            <FilePlusIcon :size="14" />
+            <span>{{ t('fileBrowser.newItem.file') }}</span>
+            <ContextMenuShortcut>
+              {{ shortcutsStore.getShortcutLabel('createNewFile') }}
+            </ContextMenuShortcut>
+          </DropdownMenuItem>
+        </template>
       </DropdownMenuContent>
     </DropdownMenu>
   </div>

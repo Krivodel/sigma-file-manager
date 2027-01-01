@@ -17,13 +17,17 @@ import {
 } from '@/components/ui/tooltip';
 import { ContextMenuShortcut } from '@/components/ui/context-menu';
 import { TextSearchIcon, XIcon, ChevronDownIcon } from '@lucide/vue';
-import { useShortcutsStore } from '@/stores/runtime/shortcuts';
+import { useShortcutsStore, type ShortcutId } from '@/stores/runtime/shortcuts';
 import {
   QUICK_SEARCH_PROPERTY_KEYS,
   parseQuickSearchQuery,
   toggleQuickSearchPropertyInQuery,
   type QuickSearchProperty,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-quick-search-query';
+import SearchFilterChips from '@/components/search-filters/search-filter-chips.vue';
+import SearchFilterHint from '@/components/search-filters/search-filter-hint.vue';
+import { getSearchKindAliases } from '@/utils/search-filter-labels';
+import { parseSearchQuery } from '@/utils/search-filters';
 import { useIsSmallScreen } from '@/composables/use-responsive-query';
 
 const props = defineProps<{
@@ -47,7 +51,9 @@ const isPropertyPanelOpen = ref(false);
 const shouldFocusOnButtonOpen = ref(false);
 const isSmallScreen = useIsSmallScreen();
 
-const activeProperty = computed(() => parseQuickSearchQuery(props.filterQuery.trim()).property);
+const activeProperty = computed(() => (
+  parseQuickSearchQuery(parseSearchQuery(props.filterQuery, getSearchKindAliases()).text).property
+));
 const quickSearchPopoverSide = computed<'bottom' | 'left'>(() => isSmallScreen.value ? 'bottom' : 'left');
 
 watch(() => [props.isFilterOpen, props.focusInput] as const, async ([open, focusInput]) => {
@@ -66,14 +72,14 @@ watch(() => [props.isFilterOpen, props.focusInput] as const, async ([open, focus
 });
 
 const propertyLabelKeys: Record<QuickSearchProperty, string> = {
-  name: 'fileBrowser.name',
-  size: 'fileBrowser.size',
-  items: 'fileBrowser.items',
-  modified: 'fileBrowser.modified',
-  created: 'created',
-  accessed: 'accessed',
-  path: 'path',
-  mime: 'type',
+  name: 'fileProperties.name',
+  size: 'fileProperties.size',
+  items: 'fileProperties.items',
+  modified: 'fileProperties.modified',
+  created: 'fileProperties.created',
+  accessed: 'fileProperties.accessed',
+  path: 'fileProperties.path',
+  mime: 'fileProperties.type',
 };
 
 function labelForProperty(property: QuickSearchProperty): string {
@@ -81,7 +87,7 @@ function labelForProperty(property: QuickSearchProperty): string {
 }
 
 function tooltipForProperty(property: QuickSearchProperty): string {
-  return t(`fileBrowser.quickSearchPropertyTooltip.${property}`);
+  return t(`quickSearch.propertyTooltips.${property}`);
 }
 
 function handleFilterAutoFocus(event: Event) {
@@ -95,6 +101,23 @@ function clearFilter() {
 
 function handleFilterQueryUpdate(value: string | number | undefined) {
   emit('update:filterQuery', String(value ?? ''));
+}
+
+const listShortcutsByKey: Record<string, ShortcutId | undefined> = {
+  ArrowUp: 'navigateUp',
+  ArrowDown: 'navigateDown',
+  Enter: 'openSelected',
+};
+
+/** The shortcuts for the list are off while a field has focus, so the field gives it up first. */
+function handleFilterInputKeydown(event: KeyboardEvent) {
+  const shortcutId = listShortcutsByKey[event.key];
+
+  if (!shortcutId || !props.filterQuery || event.isComposing) return;
+
+  event.preventDefault();
+  filterInputRef.value?.$el?.blur();
+  void shortcutsStore.executeShortcut(shortcutId);
 }
 
 function handleFilterButtonClick() {
@@ -161,7 +184,7 @@ function selectProperty(property: QuickSearchProperty) {
       </TooltipTrigger>
       <TooltipContent>
         <div class="file-browser-toolbar-filter__tooltip-row">
-          {{ t('fileBrowser.quickSearch') }}
+          {{ t('quickSearch.title') }}
           <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('toggleFilter') }}</ContextMenuShortcut>
         </div>
       </TooltipContent>
@@ -178,9 +201,10 @@ function selectProperty(property: QuickSearchProperty) {
           <Input
             ref="filterInputRef"
             :model-value="filterQuery"
-            :placeholder="t('fileBrowser.searchThisDirectory')"
+            :placeholder="t('quickSearch.placeholder')"
             class="file-browser-toolbar-filter__input"
             @update:model-value="handleFilterQueryUpdate"
+            @keydown="handleFilterInputKeydown"
           />
           <Tooltip>
             <TooltipTrigger as-child>
@@ -193,7 +217,7 @@ function selectProperty(property: QuickSearchProperty) {
                   'file-browser-toolbar-filter__suffix-btn--active': isPropertyPanelOpen,
                 }"
                 :aria-expanded="isPropertyPanelOpen"
-                :aria-label="t('fileBrowser.quickSearchFilterByColumn')"
+                :aria-label="t('quickSearch.filterByColumn')"
                 @click="togglePropertyPanel"
               >
                 <ChevronDownIcon
@@ -204,7 +228,7 @@ function selectProperty(property: QuickSearchProperty) {
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {{ t('fileBrowser.quickSearchFilterByColumn') }}
+              {{ t('quickSearch.filterByColumn') }}
             </TooltipContent>
           </Tooltip>
           <Button
@@ -217,14 +241,19 @@ function selectProperty(property: QuickSearchProperty) {
             <XIcon :size="14" />
           </Button>
         </div>
+        <SearchFilterHint
+          class="file-browser-toolbar-filter__hint"
+          :query="filterQuery"
+          @update:query="handleFilterQueryUpdate"
+        />
         <div
           v-show="isPropertyPanelOpen"
           class="file-browser-toolbar-filter__property-panel"
           role="group"
-          :aria-label="t('fileBrowser.quickSearchFilterByColumn')"
+          :aria-label="t('quickSearch.filterByColumn')"
         >
           <div class="file-browser-toolbar-filter__property-panel-title">
-            {{ t('fileBrowser.quickSearchFilterByColumn') }}
+            {{ t('quickSearch.filterByColumn') }}
           </div>
           <div class="file-browser-toolbar-filter__property-toggles">
             <Tooltip
@@ -234,7 +263,7 @@ function selectProperty(property: QuickSearchProperty) {
               <TooltipTrigger as-child>
                 <Button
                   type="button"
-                  size="xs"
+                  size="sm"
                   variant="outline"
                   :class="[
                     'file-browser-toolbar-filter__property-toggle',
@@ -253,6 +282,13 @@ function selectProperty(property: QuickSearchProperty) {
               </TooltipContent>
             </Tooltip>
           </div>
+          <div class="file-browser-toolbar-filter__property-panel-title file-browser-toolbar-filter__kinds-title">
+            {{ t('searchFilters.byKind') }}
+          </div>
+          <SearchFilterChips
+            :query="filterQuery"
+            @update:query="handleFilterQueryUpdate"
+          />
         </div>
       </PopoverContent>
     </Popover>
@@ -298,7 +334,7 @@ function selectProperty(property: QuickSearchProperty) {
 }
 
 .file-browser-toolbar-filter__chevron {
-  transition: transform 0.15s ease;
+  transition: transform var(--motion-quick) var(--motion-ease);
 }
 
 .file-browser-toolbar-filter__chevron--open {
@@ -320,6 +356,18 @@ function selectProperty(property: QuickSearchProperty) {
   text-transform: uppercase;
 }
 
+.file-browser-toolbar-filter__kinds-title {
+  margin-top: 12px;
+}
+
+.file-browser-toolbar-filter__hint {
+  padding-inline: 4px;
+}
+
+.file-browser-toolbar-filter__hint:not(:empty) {
+  margin-top: 4px;
+}
+
 .file-browser-toolbar-filter__property-toggles {
   display: flex;
   flex-wrap: wrap;
@@ -332,7 +380,6 @@ function selectProperty(property: QuickSearchProperty) {
   padding: 0 0.35rem;
   font-size: 11px;
   line-height: 1.15;
-  text-transform: capitalize;
 }
 
 .file-browser-toolbar-filter__property-toggle--active {
@@ -355,6 +402,7 @@ function selectProperty(property: QuickSearchProperty) {
 
 <style>
 .file-browser-toolbar-filter__popover.sigma-ui-popover-content {
+  z-index: 40;
   width: min(340px, calc(100vw - 32px));
   padding: 4px;
 }

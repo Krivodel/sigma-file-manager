@@ -4,55 +4,61 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { CopyIcon, FolderInputIcon } from '@lucide/vue';
-import type { DragOperationType } from './composables/use-file-browser-drag';
+import { CopyIcon, FolderInputIcon, PlusIcon } from '@lucide/vue';
+import { useActiveFileBrowserDragState } from './composables/use-file-browser-drag';
 import { UI_CONSTANTS } from '@/constants';
 
-const props = defineProps<{
-  isActive: boolean;
-  itemCount: number;
-  operationType: DragOperationType;
-  isOperationLocked?: boolean;
-  cursorX: number;
-  cursorY: number;
-}>();
-
 const { t } = useI18n();
+const dragState = useActiveFileBrowserDragState();
 
 const overlayStyle = computed(() => ({
-  left: `${props.cursorX + UI_CONSTANTS.DRAG_OVERLAY_OFFSET_X}px`,
-  top: `${props.cursorY + UI_CONSTANTS.DRAG_OVERLAY_OFFSET_Y}px`,
+  left: `${dragState.value.cursorX + UI_CONSTANTS.DRAG_OVERLAY_OFFSET_X}px`,
+  top: `${dragState.value.cursorY + UI_CONSTANTS.DRAG_OVERLAY_OFFSET_Y}px`,
 }));
 
 const description = computed(() => {
-  if (props.operationType === 'copy') {
-    return t('drag.copyItems', { count: props.itemCount });
+  const { itemDropLabel, items, operationType } = dragState.value;
+
+  if (itemDropLabel) {
+    return itemDropLabel;
   }
 
-  return t('drag.moveItems', { count: props.itemCount });
+  return t(operationType === 'copy' ? 'drag.copyItems' : 'drag.moveItems', { count: items.length });
+});
+
+const icon = computed(() => {
+  if (dragState.value.itemDropLabel) {
+    return PlusIcon;
+  }
+
+  return dragState.value.operationType === 'copy' ? CopyIcon : FolderInputIcon;
 });
 </script>
 
 <template>
   <Teleport to="body">
-    <Transition name="file-browser-drag-overlay">
+    <Transition
+      name="file-browser-drag-overlay"
+      :css="!!motion.standard"
+    >
       <div
-        v-if="props.isActive"
+        v-if="dragState.isActive"
         class="file-browser-drag-overlay"
         :style="overlayStyle"
       >
         <div class="file-browser-drag-overlay__content">
           <span class="file-browser-drag-overlay__description">{{ description }}</span>
           <component
-            :is="props.operationType === 'copy' ? CopyIcon : FolderInputIcon"
+            :is="icon"
             :size="16"
             class="file-browser-drag-overlay__icon"
           />
         </div>
         <div
-          v-if="!props.isOperationLocked"
+          v-if="!dragState.isOperationLocked && !dragState.itemDropLabel"
           class="file-browser-drag-overlay__hint"
         >
           {{ t('drag.holdShiftToChangeMode') }}
@@ -102,14 +108,14 @@ const description = computed(() => {
 
 .file-browser-drag-overlay-enter-active {
   transition:
-    opacity 0.15s ease-out,
-    transform 0.15s ease-out;
+    opacity var(--motion-quick) var(--motion-ease),
+    transform var(--motion-quick) var(--motion-ease);
 }
 
 .file-browser-drag-overlay-leave-active {
   transition:
-    opacity 0.2s ease-in,
-    transform 0.2s ease-in;
+    opacity var(--motion-quick) ease-in,
+    transform var(--motion-quick) ease-in;
 }
 
 .file-browser-drag-overlay-enter-from {

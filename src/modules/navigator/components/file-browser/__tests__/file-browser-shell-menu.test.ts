@@ -154,8 +154,8 @@ describe('native shell commands in the main menu', () => {
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_modern_context_menu_item', {
       filePaths: ['F:/Загрузки/a.txt'],
-      commandId: 9,
-      commandPath: ['Modern command'],
+
+      commandVerb: 'test-command',
     });
   });
 
@@ -168,7 +168,7 @@ describe('native shell commands in the main menu', () => {
     expect(invokeMock).toHaveBeenCalledWith('get_shell_context_menu', { filePaths: paths });
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
       filePaths: paths,
-      commandId: 7,
+
       commandVerb: 'test-command',
       commandPath: ['Legacy command'],
     });
@@ -188,7 +188,7 @@ describe('native shell commands in the main menu', () => {
     expect(invokeMock.mock.calls.filter(([name]) => name === 'invoke_shell_context_menu_item')).toEqual([
       ['invoke_shell_context_menu_item', {
         filePaths: paths,
-        commandId: 7,
+
         commandVerb: 'test-command',
         commandPath: ['Legacy command'],
       }],
@@ -215,7 +215,7 @@ describe('native shell commands in the main menu', () => {
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
       filePaths: ['F:/Загрузки/a.txt'],
-      commandId: 53,
+
       commandVerb: 'test-command',
       commandPath: ['7-Zip', 'Advanced', 'Hash'],
     });
@@ -246,7 +246,7 @@ describe('native shell commands in the main menu', () => {
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
       filePaths: ['F:/Загрузки/b.txt'],
-      commandId: 15,
+
       commandVerb: 'test-command',
       commandPath: ['New selection'],
     });
@@ -288,7 +288,7 @@ describe('native shell commands in the main menu', () => {
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith('invoke_shell_context_menu_item', {
       filePaths: ['F:/Загрузки/a.txt'],
-      commandId: 25,
+
       commandVerb: 'print',
       commandPath: ['Печать'],
     });

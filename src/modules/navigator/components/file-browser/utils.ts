@@ -18,6 +18,8 @@ import { FILE_EXTENSIONS } from '@/constants';
 import type { DirEntry } from '@/types/dir-entry';
 import { i18n } from '@/localization';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
+import { isolateLeftToRight } from '@/utils/bidi';
+import { FILE_KIND_EXTENSIONS } from '@/utils/file-kinds';
 import {
   isFileBrowserImageEntry,
   isFileBrowserVideoEntry,
@@ -48,11 +50,11 @@ export function getDefaultFileIconComponent(options: {
   const extension = options.extension?.toLowerCase();
   if (!extension) return FileIcon;
 
-  if (FILE_EXTENSIONS.IMAGE.includes(extension)) return FileImageIcon;
-  if (FILE_EXTENSIONS.VIDEO.includes(extension)) return FileVideoIcon;
-  if (FILE_EXTENSIONS.AUDIO.includes(extension)) return FileAudioIcon;
-  if (FILE_EXTENSIONS.CODE.includes(extension)) return FileCodeIcon;
-  if (FILE_EXTENSIONS.ARCHIVE.includes(extension)) return FileArchiveIcon;
+  if (FILE_KIND_EXTENSIONS.image.includes(extension)) return FileImageIcon;
+  if (FILE_KIND_EXTENSIONS.video.includes(extension)) return FileVideoIcon;
+  if (FILE_KIND_EXTENSIONS.audio.includes(extension)) return FileAudioIcon;
+  if (FILE_KIND_EXTENSIONS.code.includes(extension)) return FileCodeIcon;
+  if (FILE_KIND_EXTENSIONS.archive.includes(extension)) return FileArchiveIcon;
   if (FILE_EXTENSIONS.TEXT.includes(extension)) return FileTextIcon;
 
   return FileIcon;
@@ -66,11 +68,11 @@ export function getFileIcon(entry: DirEntry): Component {
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
+  if (bytes === 0) return isolateLeftToRight('0 B');
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   const unitIndex = Math.floor(Math.log(bytes) / Math.log(1024));
   const value = bytes / Math.pow(1024, unitIndex);
-  return `${value.toFixed(unitIndex > 0 ? 1 : 0)} ${units[unitIndex]}`;
+  return isolateLeftToRight(`${value.toFixed(unitIndex > 0 ? 1 : 0)} ${units[unitIndex]}`);
 }
 
 export function formatDate(timestamp: number): string {

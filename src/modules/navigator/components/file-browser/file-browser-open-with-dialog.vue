@@ -29,6 +29,7 @@ import {
   PlayIcon,
   FileIcon,
 } from '@lucide/vue';
+import { getPathsOnDisk } from '@/utils/archive-temp-copies';
 
 interface CustomCommand {
   id: string;
@@ -226,15 +227,21 @@ async function runCommand(command: CustomCommand) {
 
   try {
     const args = parseArguments(command.arguments);
+    const filePaths = await getPathsOnDisk(props.entries.map(entry => entry.path));
+
+    if (!filePaths) {
+      return;
+    }
 
     const result = await invoke<OpenWithResult>('open_with_program', {
-      filePaths: props.entries.map(entry => entry.path),
+      filePaths,
       programPath: command.programPath,
       arguments: args,
     });
 
     if (!result.success) {
       loadError.value = result.error || t('openWith.failedToOpenFile');
+      isOpening.value = false;
       return;
     }
 
@@ -291,7 +298,6 @@ const canSaveCommand = computed(() => {
             <span class="custom-command-dialog__section-label">{{ t('openWith.customCommands') }}</span>
             <Button
               variant="ghost"
-              size="sm"
               @click="startAddingCommand"
             >
               <PlusIcon :size="16" />
@@ -326,31 +332,31 @@ const canSaveCommand = computed(() => {
                   <TooltipTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       @click.stop="runCommand(command)"
                     >
                       <PlayIcon :size="14" />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>{{ t('run') }}</TooltipContent>
+                  <TooltipContent>{{ t('openWith.run') }}</TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       @click.stop="startEditingCommand(command)"
                     >
                       <InfoIcon :size="14" />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>{{ t('edit') }}</TooltipContent>
+                  <TooltipContent>{{ t('common.edit') }}</TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       class="custom-command-dialog__delete-btn"
                       @click.stop="deleteCommand(command.id)"
                     >
@@ -400,7 +406,7 @@ const canSaveCommand = computed(() => {
               <Button
                 variant="outline"
                 size="icon"
-                :title="t('browse')"
+                :title="t('common.browse')"
                 @click="handleSelectProgram"
               >
                 <FolderOpenIcon :size="16" />
@@ -434,13 +440,13 @@ const canSaveCommand = computed(() => {
               variant="ghost"
               @click="cancelEditing"
             >
-              {{ t('cancel') }}
+              {{ t('common.cancel') }}
             </Button>
             <Button
               :disabled="!canSaveCommand"
               @click="saveCommand"
             >
-              {{ t('save') }}
+              {{ t('common.save') }}
             </Button>
           </div>
         </div>
@@ -452,7 +458,7 @@ const canSaveCommand = computed(() => {
           :disabled="isOpening"
           @click="handleClose"
         >
-          {{ t('cancel') }}
+          {{ t('common.cancel') }}
         </Button>
         <Button
           :disabled="!canRun || isOpening"
@@ -463,7 +469,7 @@ const canSaveCommand = computed(() => {
             :size="16"
             class="custom-command-dialog__spinner"
           />
-          {{ t('openWith.open') }}
+          {{ t('common.open') }}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -531,7 +537,7 @@ const canSaveCommand = computed(() => {
   background: transparent;
   cursor: pointer;
   gap: 8px;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--motion-quick) var(--motion-ease);
 }
 
 .custom-command-dialog__command:hover {
@@ -585,7 +591,7 @@ const canSaveCommand = computed(() => {
   flex-shrink: 0;
   gap: 2px;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .custom-command-dialog__command:hover .custom-command-dialog__command-actions {

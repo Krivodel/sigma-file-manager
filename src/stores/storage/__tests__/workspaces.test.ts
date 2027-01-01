@@ -7,28 +7,30 @@ import {
 } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { DirContents, DirEntry } from '@/types/dir-entry';
+import type { SplitViewMode } from '@/types/user-settings';
 import type { Tab, TabGroup, Workspace } from '@/types/workspaces';
 import * as pathComparisonCache from '@/utils/path-comparison-volume-cache';
 
 const {
   closeWindowMock,
+  currentWindowMock,
   invokeMock,
   lazyStoreGetMock,
   lazyStoreSaveMock,
   routerPushMock,
   toastCustomMock,
-  updateInfoPanelMock,
   userSettingsMock,
 } = vi.hoisted(() => ({
   closeWindowMock: vi.fn(),
+  currentWindowMock: { label: 'main' },
   invokeMock: vi.fn(),
   lazyStoreGetMock: vi.fn(),
   lazyStoreSaveMock: vi.fn(),
   routerPushMock: vi.fn(),
   toastCustomMock: vi.fn(),
-  updateInfoPanelMock: vi.fn(),
   userSettingsMock: {
     navigator: {
+      splitViewMode: 'split' as SplitViewMode,
       lastTabCloseBehavior: 'createDefaultTab' as 'createDefaultTab' | 'closeWindow' | 'navigateToHomePage',
       defaultDirectory: {
         kind: 'userHome' as 'userHome' | 'locations' | 'custom',
@@ -44,6 +46,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
+    label: currentWindowMock.label,
     close: closeWindowMock,
   }),
 }));
@@ -81,12 +84,6 @@ vi.mock('@/components/ui/toaster', () => ({
   ToastStatic: {},
 }));
 
-vi.mock('@/stores/runtime/navigator', () => ({
-  useNavigatorStore: () => ({
-    updateInfoPanel: updateInfoPanelMock,
-  }),
-}));
-
 vi.mock('@/stores/storage/user-paths', () => ({
   useUserPathsStore: () => ({
     userPaths: {
@@ -101,6 +98,11 @@ vi.mock('@/stores/storage/user-paths', () => ({
 vi.mock('@/stores/storage/user-settings', () => ({
   useUserSettingsStore: () => ({
     userSettings: userSettingsMock,
+    set: async (key: string, value: SplitViewMode) => {
+      if (key === 'navigator.splitViewMode') {
+        userSettingsMock.navigator.splitViewMode = value;
+      }
+    },
   }),
 }));
 
@@ -115,7 +117,6 @@ describe('workspaces storage duplicate tabs', () => {
     lazyStoreSaveMock.mockReset();
     routerPushMock.mockReset();
     toastCustomMock.mockReset();
-    updateInfoPanelMock.mockReset();
     userSettingsMock.navigator.lastTabCloseBehavior = 'createDefaultTab';
     userSettingsMock.navigator.defaultDirectory = {
       kind: 'userHome',
@@ -268,6 +269,23 @@ describe('workspaces storage duplicate tabs', () => {
 
     expect(currentTab.path).toBe('D:/Documents');
     expect(currentTab.dirEntries.map(entry => entry.path)).toEqual(['D:/Documents/current.txt']);
+  });
+
+  it('keeps a current tab when a split tab is left while its right pane is active', async () => {
+    mockDirectoryReadResponses();
+
+    const workspacesStore = useWorkspacesStore();
+    workspacesStore.workspaces = [
+      createWorkspace([
+        [createTab('left', 'D:/Left'), createTab('right', 'D:/Right')],
+        [createTab('single', 'D:/Single')],
+      ]),
+    ];
+    workspacesStore.setCurrentTabIndex(1);
+
+    await workspacesStore.openTabGroup(workspacesStore.currentWorkspace!.tabGroups[1]);
+
+    expect(workspacesStore.currentTab?.id).toBe('single');
   });
 
   it('does not request history when reopening the current tab path', async () => {
@@ -478,6 +496,7 @@ describe('workspaces storage duplicate tabs', () => {
     expect(toastCustomMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
       componentProps: {
         data: {
+          icon: expect.anything(),
           title: 'tabs.closedTabRestored',
           description: 'C:/Users/aleks/Second',
         },
@@ -514,7 +533,10 @@ describe('workspaces storage duplicate tabs', () => {
     ];
 
     await workspacesStore.closeTabGroup([renamedTab]);
-    workspacesStore.handlePathRenamed('C:/Users/aleks/Old', 'C:/Users/aleks/New');
+    workspacesStore.handlePathsRenamed([{
+      from: 'C:/Users/aleks/Old',
+      to: 'C:/Users/aleks/New',
+    }]);
     const restored = await workspacesStore.restoreLastClosedTabGroup();
 
     expect(restored).toBe(true);
@@ -621,6 +643,43 @@ describe('workspaces storage duplicate tabs', () => {
         includeItemCounts: false,
       },
     });
+  });
+
+  it('does not write the loaded workspaces back until they change', async () => {
+    invokeMock.mockResolvedValue(null);
+    vi.useFakeTimers();
+    const workspacesStore = useWorkspacesStore();
+
+    const initialization = workspacesStore.init({
+      path: 'mock/user-workspaces.json',
+      status: 'ready',
+      data: {
+        __schemaVersion: 1,
+        currentTabGroupIndex: 0,
+        workspaces: [
+          createWorkspace([
+            [createTab('loaded-tab', 'C:/Users/aleks/Projects')],
+          ]),
+        ],
+      },
+      schemaVersion: 1,
+      error: null,
+      recovery: null,
+    }, { loadInitialTabGroup: false });
+
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      await initialization;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(lazyStoreSaveMock).not.toHaveBeenCalled();
+
+      workspacesStore.workspaces[0]!.tabGroups[0]![0]!.name = 'Renamed';
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(lazyStoreSaveMock).toHaveBeenCalledTimes(1);
+    }
+    finally {
+      vi.useRealTimers();
+    }
   });
 
   it('uses an extended read timeout for likely-slow paths such as WSL mounts', async () => {
@@ -869,6 +928,181 @@ describe('workspaces storage duplicate tabs', () => {
   });
 });
 
+describe('workspaces starting with a default tab', () => {
+  const homePath = 'C:/Users/aleks';
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    invokeMock.mockReset();
+    mockDirectoryReadResponses();
+    userSettingsMock.navigator.defaultDirectory = {
+      kind: 'userHome',
+      customPath: '',
+    };
+  });
+
+  function getTabPaths() {
+    return useWorkspacesStore().currentWorkspace?.tabGroups.map(tabGroup => tabGroup.map(tab => tab.path));
+  }
+
+  it('replaces the saved tabs and lets the user reopen them', async () => {
+    const workspacesStore = await loadTabGroups([
+      [createTab('first-tab', 'C:/First')],
+      [createTab('left-tab', 'C:/Left'), createTab('right-tab', 'C:/Right')],
+      [createTab('home-tab', homePath)],
+    ], { startWithDefaultTab: true });
+
+    expect(getTabPaths()).toEqual([[homePath]]);
+
+    await workspacesStore.restoreLastClosedTabGroup();
+    await workspacesStore.restoreLastClosedTabGroup();
+
+    expect(getTabPaths()?.flat().sort()).toEqual(['C:/First', 'C:/Left', 'C:/Right', homePath].sort());
+    expect(await workspacesStore.restoreLastClosedTabGroup()).toBe(false);
+  });
+
+  it('treats the default tab as unused until the user navigates it or opens another one', async () => {
+    const workspacesStore = await loadTabGroups([[createTab('first-tab', 'C:/First')]]);
+    expect(workspacesStore.getUnusedStartupTab()).toBeNull();
+
+    await workspacesStore.startWithDefaultTab();
+    expect(workspacesStore.getUnusedStartupTab()?.path).toBe(homePath);
+
+    await workspacesStore.openNewTabGroup('C:/Second');
+    expect(workspacesStore.getUnusedStartupTab()).toBeNull();
+
+    await workspacesStore.startWithDefaultTab();
+    await workspacesStore.openPathInCurrentTab('C:/Third');
+    expect(workspacesStore.getUnusedStartupTab()).toBeNull();
+  });
+
+  it('keeps the current tab selected when an earlier tab is discarded', async () => {
+    const workspacesStore = await loadTabGroups([], { startWithDefaultTab: true });
+    const startupTab = workspacesStore.getUnusedStartupTab()!;
+    await workspacesStore.openNewTabGroup('C:/First');
+    await workspacesStore.openNewTabGroup('C:/Second');
+
+    workspacesStore.discardTab(startupTab);
+
+    expect(getTabPaths()).toEqual([['C:/First'], ['C:/Second']]);
+    expect(workspacesStore.currentTab?.path).toBe('C:/Second');
+  });
+});
+
+describe('workspaces split view mode', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(null);
+    userSettingsMock.navigator.splitViewMode = 'split';
+  });
+
+  it('links only the current tab and uses that mode for the next split', async () => {
+    const workspacesStore = await loadTabGroups([
+      [createTab('first-left', 'C:/First'), createTab('first-right', 'C:/First')],
+      [createTab('second-left', 'C:/Second'), createTab('second-right', 'C:/Second')],
+      [createTab('single', 'C:/Single')],
+    ]);
+
+    await workspacesStore.setCurrentSplitViewMode('linked');
+    expect(workspacesStore.currentSplitViewMode).toBe('linked');
+
+    workspacesStore.currentWorkspace!.currentTabGroupIndex = 1;
+    expect(workspacesStore.currentSplitViewMode).toBe('split');
+
+    workspacesStore.currentWorkspace!.currentTabGroupIndex = 2;
+    workspacesStore.toggleSplitView();
+    expect(workspacesStore.currentSplitViewMode).toBe('linked');
+  });
+
+  it('gives split tabs saved without a valid mode the global one and keeps saved modes', async () => {
+    userSettingsMock.navigator.splitViewMode = 'linked';
+    const workspacesStore = await loadTabGroups([
+      [createTab('old-left', 'C:/Old'), createTab('old-right', 'C:/Old')],
+      [
+        {
+          ...createTab('saved-left', 'C:/Saved'),
+          splitViewMode: 'split',
+        },
+        createTab('saved-right', 'C:/Saved'),
+      ],
+      [
+        {
+          ...createTab('broken-left', 'C:/Broken'),
+          splitViewMode: 'sideways',
+        },
+        createTab('broken-right', 'C:/Broken'),
+      ],
+    ]);
+
+    userSettingsMock.navigator.splitViewMode = 'split';
+
+    const modes = workspacesStore.currentWorkspace!.tabGroups.map(tabGroup => tabGroup[0].splitViewMode);
+    expect(modes).toEqual(['linked', 'split', 'linked']);
+  });
+
+  it('restores the given mode instead of the last used one when a split is reopened', async () => {
+    const workspacesStore = await loadTabGroups([[createTab('single', 'C:/Single')]]);
+
+    workspacesStore.toggleSplitView('linked');
+
+    expect(workspacesStore.currentSplitViewMode).toBe('linked');
+    expect(userSettingsMock.navigator.splitViewMode).toBe('split');
+  });
+});
+
+describe('workspaces in the file dialog window', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    lazyStoreSaveMock.mockClear();
+    lazyStoreGetMock.mockReset();
+    mockDirectoryReadResponses();
+  });
+
+  afterEach(() => {
+    currentWindowMock.label = 'main';
+  });
+
+  it('never writes its outdated tabs over those of the main window', async () => {
+    const workspacesStore = useWorkspacesStore();
+    await workspacesStore.init({
+      path: 'mock/user-workspaces.json',
+      status: 'missing',
+      data: null,
+      schemaVersion: null,
+      error: null,
+      recovery: null,
+    });
+    await workspacesStore.openNewTabGroup('C:/Work');
+    await workspacesStore.saveWorkspaces();
+    expect(lazyStoreSaveMock).toHaveBeenCalled();
+
+    lazyStoreSaveMock.mockClear();
+    currentWindowMock.label = 'file-dialog';
+    await workspacesStore.openNewTabGroup('C:/Photos');
+    await workspacesStore.saveWorkspaces();
+    expect(lazyStoreSaveMock).not.toHaveBeenCalled();
+  });
+
+  it('takes only real folders from the tabs of the main window', async () => {
+    const workspacesStore = useWorkspacesStore();
+    await workspacesStore.init({
+      path: 'mock/user-workspaces.json',
+      status: 'missing',
+      data: null,
+      schemaVersion: null,
+      error: null,
+      recovery: null,
+    });
+    lazyStoreGetMock.mockResolvedValue([createWorkspace([
+      [createTab('work-tab', 'C:/Work')],
+      [createTab('recycle-bin-tab', 'sfm://recycle-bin'), createTab('photos-tab', 'D:/Photos')],
+    ])]);
+
+    expect(await workspacesStore.readStoredTabFolders()).toEqual(['C:/Work', 'D:/Photos']);
+  });
+});
+
 describe('workspaces moved paths', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -912,7 +1146,10 @@ describe('workspaces path rename', () => {
     const workspacesStore = useWorkspacesStore();
     workspacesStore.workspaces = [createWorkspace([[tab]])];
 
-    workspacesStore.handlePathRenamed('C:/Notes/file.txt', 'C:/Notes/File.txt');
+    workspacesStore.handlePathsRenamed([{
+      from: 'C:/Notes/file.txt',
+      to: 'C:/Notes/File.txt',
+    }]);
 
     expect(tab.dirEntries[0]).toMatchObject({
       name: 'File.txt',
@@ -932,7 +1169,10 @@ describe('workspaces path rename', () => {
     const workspacesStore = useWorkspacesStore();
     workspacesStore.workspaces = [createWorkspace([[tab]])];
 
-    workspacesStore.handlePathRenamed('C:/Notes', 'C:/notes');
+    workspacesStore.handlePathsRenamed([{
+      from: 'C:/Notes',
+      to: 'C:/notes',
+    }]);
 
     expect(tab.path).toBe('C:/notes');
     expect(tab.name).toBe('notes');
@@ -970,6 +1210,28 @@ function createDirEntry(name: string, path: string): DirEntry {
     is_symlink: false,
     is_hidden: false,
   };
+}
+
+async function loadTabGroups(tabGroups: unknown[], options?: { startWithDefaultTab?: boolean }) {
+  const workspacesStore = useWorkspacesStore();
+
+  await workspacesStore.init({
+    path: 'mock/user-workspaces.json',
+    status: 'ready',
+    data: {
+      __schemaVersion: 1,
+      currentTabGroupIndex: 0,
+      workspaces: [createWorkspace(tabGroups as TabGroup[])],
+    },
+    schemaVersion: 1,
+    error: null,
+    recovery: null,
+  }, {
+    loadInitialTabGroup: false,
+    ...options,
+  });
+
+  return workspacesStore;
 }
 
 function createTab(id: string, path: string): Tab {

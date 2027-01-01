@@ -10,6 +10,7 @@ import {
   TrashIcon,
   RefreshCwIcon,
   ArrowBigUpDashIcon,
+  ClockIcon,
   PackageOpenIcon,
   FolderOpenIcon,
   XIcon,
@@ -23,6 +24,7 @@ import ExtensionBadge from './extension-badge.vue';
 import ExtensionIcon from './extension-icon.vue';
 import ExtensionInstallProgressItem from './extension-install-progress-item.vue';
 import type { ExtensionWithManifest } from '@/modules/extensions/composables/use-extensions';
+import { isRepeatedClick } from '@/modules/extensions/utils/is-repeated-click';
 import type { PendingFolderInstall } from '@/modules/extensions/utils/extension-active-operations';
 import { getStaggerSlideUpBinding } from '@/utils/stagger-animation';
 import { useExtensionsFolderActions } from '@/modules/extensions/composables/use-extensions-folder-actions';
@@ -33,6 +35,7 @@ const props = withDefaults(defineProps<{
   pendingFolderInstalls: PendingFolderInstall[];
   installingExtensions: Set<string>;
   updatingExtensions: Set<string>;
+  queuedExtensions: Set<string>;
   uninstallingExtensions: Set<string>;
   togglingExtensions: Set<string>;
   isInstallingLocal?: boolean;
@@ -98,7 +101,7 @@ const visibleCancelableExtensionIds = computed(() => {
 
   for (const extension of props.extensions) {
     const isInstalling = props.installingExtensions.has(extension.id);
-    const isUpdating = props.updatingExtensions.has(extension.id);
+    const isUpdating = props.updatingExtensions.has(extension.id) || props.queuedExtensions.has(extension.id);
     const canCancelLocalInstall = extension.isLocal && isInstalling;
     const canCancelUpdate = extension.hasUpdate && !extension.isLocal && !extension.isBroken && isUpdating;
 
@@ -133,6 +136,11 @@ function getBinariesPreview(extension: ExtensionWithManifest): string {
   }
 
   return extension.binaries.map(binaryItem => binaryItem.id).join(', ');
+}
+
+function handleCancelClick(extensionId: string, event: MouseEvent) {
+  if (isRepeatedClick(event)) return;
+  handleCancel(extensionId);
 }
 
 function handleCancel(extensionId: string) {
@@ -233,7 +241,7 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
             class="extensions-installed__stat extensions-installed__stat--size"
           >
             <span class="extensions-installed__stat-value">{{ formatBytes(totalExtensionsSize) }}</span>
-            <span class="extensions-installed__stat-label">{{ t('size') }}</span>
+            <span class="extensions-installed__stat-label">{{ t('fileProperties.size') }}</span>
           </div>
         </div>
         <div class="extensions-installed__stats-actions">
@@ -315,7 +323,8 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
                 v-if="extension.hasUpdate && !extension.isLocal && !extension.isBroken"
                 variant="outline"
                 size="icon"
-                :disabled="updatingExtensions.has(extension.id)"
+                :title="queuedExtensions.has(extension.id) ? t('extensions.queued') : t('extensions.update')"
+                :disabled="updatingExtensions.has(extension.id) || queuedExtensions.has(extension.id)"
                 @click.stop="emit('update', extension.id)"
               >
                 <RefreshCwIcon
@@ -323,18 +332,22 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
                   :size="16"
                   class="extensions-installed__spinner"
                 />
+                <ClockIcon
+                  v-else-if="queuedExtensions.has(extension.id)"
+                  :size="16"
+                />
                 <ArrowBigUpDashIcon
                   v-else
                   :size="16"
                 />
               </Button>
               <Button
-                v-if="extension.hasUpdate && !extension.isLocal && !extension.isBroken && updatingExtensions.has(extension.id)"
+                v-if="extension.hasUpdate && !extension.isLocal && !extension.isBroken && (updatingExtensions.has(extension.id) || queuedExtensions.has(extension.id))"
                 variant="outline"
                 size="icon"
-                :title="t('extensions.cancelInstall')"
+                :title="t('common.cancel')"
                 :disabled="isCancelRequested(extension.id)"
-                @click.stop="handleCancel(extension.id)"
+                @click.stop="handleCancelClick(extension.id, $event)"
               >
                 <XIcon :size="16" />
               </Button>
@@ -360,9 +373,9 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
                 v-if="isLocalExtensionInstalling(extension)"
                 variant="outline"
                 size="icon"
-                :title="t('extensions.cancelInstall')"
+                :title="t('common.cancel')"
                 :disabled="isCancelRequested(extension.id)"
-                @click.stop="handleCancel(extension.id)"
+                @click.stop="handleCancelClick(extension.id, $event)"
               >
                 <XIcon :size="16" />
               </Button>
@@ -373,7 +386,7 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
                       v-if="extension.binaries.length > 0"
                       variant="ghost"
                       size="icon"
-                      :title="props.isBinaryEditDisabled ? undefined : t('extensions.binaries.editButton')"
+                      :title="props.isBinaryEditDisabled ? undefined : t('extensions.binaries.editTitle')"
                       :disabled="props.isBinaryEditDisabled"
                       @click.stop="emit('editBinaries', extension)"
                     >
@@ -388,6 +401,7 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
               <Button
                 variant="ghost"
                 size="icon"
+                :title="t('extensions.uninstall')"
                 :disabled="uninstallingExtensions.has(extension.id) || installingExtensions.has(extension.id)"
                 @click.stop="emit('uninstall', extension.id)"
               >
@@ -532,7 +546,7 @@ function getLocalReinstallButtonTitle(extensionId: string): string {
   background-color: hsl(var(--card));
   cursor: pointer;
   gap: 16px;
-  transition: border-color 0.2s, opacity 0.2s;
+  transition: border-color var(--motion-quick) var(--motion-ease), opacity var(--motion-standard) var(--motion-ease);
 }
 
 .extensions-installed__item:hover {

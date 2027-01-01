@@ -5,11 +5,14 @@
 import { computed, nextTick, watch, type ComputedRef } from 'vue';
 import type { DirEntry } from '@/types/dir-entry';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
+import { getUncServerName } from '@/utils/virtual-path-constants';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { FileBrowserVirtualRow } from './use-file-browser-virtual-layout';
 import { getVirtualRowEntries } from '../utils/file-browser-virtual-rows';
 import { getNavigatorSortSettingsForLayout } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { getFileBrowserListColumnSettings } from '../utils/file-browser-list-column-settings';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { isArchiveLocation } from '@/utils/archive-paths';
 
 interface UseFileBrowserItemCountsOptions {
   enabled: boolean;
@@ -34,14 +37,21 @@ export function useFileBrowserItemCounts(options: UseFileBrowserItemCountsOption
     options.currentPath.value,
   ));
   const shouldHydrateItemCounts = computed(() => {
-    const navigatorSettings = userSettingsStore.userSettings.navigator;
+    if (getUncServerName(options.currentPath.value) || isArchiveLocation(options.currentPath.value)) {
+      return false;
+    }
+
+    const columnVisibility = getFileBrowserListColumnSettings(
+      userSettingsStore.userSettings.navigator,
+      options.currentPath.value,
+    ).visibility;
     const activeSortColumn = getNavigatorSortSettingsForLayout(
       appliedFolderSettings.value,
       options.layout(),
     ).column;
 
     return options.layout() === 'grid'
-      || navigatorSettings.listColumnVisibility.items
+      || columnVisibility.items
       || activeSortColumn === 'items';
   });
   const shouldHydrateDirectoryItemCountsForSort = computed(() => {
@@ -82,11 +92,13 @@ export function useFileBrowserItemCounts(options: UseFileBrowserItemCountsOption
         return;
       }
 
+      const release = itemCountsStore.retainCounts(visiblePaths, showHiddenFiles.value);
       const timer = setTimeout(() => {
         itemCountsStore.requestItemCountsBatch(visiblePaths, itemCountRequestOptions.value);
       }, VISIBLE_ITEM_COUNT_REQUEST_DELAY_MS);
 
       onCleanup(() => {
+        release();
         clearTimeout(timer);
       });
     },
@@ -104,10 +116,12 @@ export function useFileBrowserItemCounts(options: UseFileBrowserItemCountsOption
     ([entries, shouldHydrate, shouldHydrateForSort], _previousValue, onCleanup) => {
       const generation = ++hydrationGeneration;
 
-      if (!shouldHydrate || !options.currentPath.value || entries.length === 0) {
+      if (!shouldHydrate || !shouldHydrateForSort || !options.currentPath.value || entries.length === 0) {
         return;
       }
 
+      const paths = entries.filter(entry => entry.is_dir).map(entry => entry.path);
+      const release = itemCountsStore.retainCounts(paths, showHiddenFiles.value);
       let isCancelled = false;
       let sortRevisionTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -141,13 +155,10 @@ export function useFileBrowserItemCounts(options: UseFileBrowserItemCountsOption
       }
 
       const timer = setTimeout(async () => {
-        const paths = entries
-          .filter(entry => entry.is_dir)
-          .map(entry => entry.path);
         const pathsNeedingItemCounts = getPrioritizedItemCountPaths(
           paths,
           getVirtualRowEntries(options.visibleRows.value).map(entry => entry.path),
-          path => itemCountsStore.hasSufficientItemCount(path),
+          path => itemCountsStore.hasSufficientItemCount(path, showHiddenFiles.value),
         );
 
         for (
@@ -175,6 +186,7 @@ export function useFileBrowserItemCounts(options: UseFileBrowserItemCountsOption
       }, DIRECTORY_ITEM_COUNT_REQUEST_DELAY_MS);
 
       onCleanup(() => {
+        release();
         isCancelled = true;
         clearTimeout(timer);
 

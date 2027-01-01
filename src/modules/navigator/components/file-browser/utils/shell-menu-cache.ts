@@ -2,11 +2,13 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+import { rememberStuckShellExtensions, type ShellExtension } from '@/composables/skipped-shell-extensions';
 import { invoke } from '@tauri-apps/api/core';
 import type { DirEntry } from '@/types/dir-entry';
 import type { ShellContextMenuItem } from './shell-context-menu';
 
 export interface ShellMenuResult {
+  stuck_extensions?: ShellExtension[];
   success: boolean;
   items: ShellContextMenuItem[];
   error: string | null;
@@ -100,6 +102,9 @@ export const shellMenuCache = createShellMenuCache(async (paths) => {
     invoke<ShellMenuResult>('get_shell_context_menu', { filePaths: paths }).catch(failure),
     invoke<ShellMenuResult>('get_modern_context_menu', { filePaths: paths }).catch(failure),
   ]);
+  for (const result of [legacy, modern]) {
+    if (result.stuck_extensions?.length) void rememberStuckShellExtensions(result.stuck_extensions);
+  }
   return {
     legacy,
     modern,

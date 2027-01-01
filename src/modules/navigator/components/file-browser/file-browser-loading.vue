@@ -20,6 +20,15 @@ const columnSkeletonClassMap: Record<ListReorderableColumnId, string> = {
   kind: 'file-browser-loading__kind',
   links: 'file-browser-loading__links',
   linkStatus: 'file-browser-loading__link-status',
+  dimensions: 'file-browser-loading__kind',
+  duration: 'file-browser-loading__size',
+  dateTaken: 'file-browser-loading__created',
+  camera: 'file-browser-loading__kind',
+  artist: 'file-browser-loading__kind',
+  album: 'file-browser-loading__kind',
+  bitrate: 'file-browser-loading__size',
+  originalLocation: 'file-browser-loading__original-location',
+  deletedAt: 'file-browser-loading__deleted-at',
 };
 </script>
 
@@ -50,7 +59,7 @@ const columnSkeletonClassMap: Record<ListReorderableColumnId, string> = {
 
 <style scoped>
 .file-browser-loading {
-  animation: sigma-ui-fade-in 1s ease-out;
+  animation: sigma-ui-fade-in var(--motion-standard) var(--motion-ease);
 }
 
 .file-browser-loading__list {
@@ -108,6 +117,8 @@ const columnSkeletonClassMap: Record<ListReorderableColumnId, string> = {
 
 .file-browser-loading__modified,
 .file-browser-loading__link-status,
+.file-browser-loading__original-location,
+.file-browser-loading__deleted-at,
 .file-browser-loading__created {
   width: 100px;
   height: 14px;

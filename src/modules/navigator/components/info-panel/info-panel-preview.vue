@@ -8,24 +8,31 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
 import {
+  CropIcon,
   FolderIcon,
   FolderOpenIcon,
   FileIcon,
   FileImageIcon,
   FileTextIcon,
   Loader2Icon,
+  ProportionsIcon,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatBytes } from '@/modules/navigator/components/file-browser/utils';
 import { useInfoPanelImagePreview } from '@/modules/navigator/components/info-panel/composables/use-info-panel-image-preview';
 import { useInfoPanelPreviewGate } from '@/modules/navigator/components/info-panel/composables/use-info-panel-preview-gate';
 import { useInfoPanelVideoPreview } from '@/modules/navigator/components/info-panel/composables/use-info-panel-video-preview';
+import { useShellThumbnails } from '@/modules/navigator/components/file-browser/composables/use-shell-thumbnails';
+import { useMediaFit } from '@/modules/navigator/composables/use-media-fit';
 import UbuntuWslIcon from '@/components/icons/ubuntu-wsl-icon.vue';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { isWslPath } from '@/utils/normalize-path';
 import type { DirEntry } from '@/types/dir-entry';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
 import { decodeTextFileBytesWithEncoding } from '@/utils/decode-text-file-bytes';
+import { isInsideArchive } from '@/utils/archive-paths';
+import { getPathsOnDisk } from '@/utils/archive-temp-copies';
 
 const { t } = useI18n();
 
@@ -41,37 +48,93 @@ const props = defineProps<{
   isCurrentDir?: boolean;
 }>();
 
+const unpackedEntry = ref<DirEntry | null>(null);
+const unpackedFrom = ref<string | null>(null);
+
+/** A file in an archive is shown from its temporary copy once the user asked for it. */
+const previewEntry = computed(() => (
+  unpackedFrom.value !== null && props.selectedEntry?.path === unpackedFrom.value
+    ? unpackedEntry.value
+    : props.selectedEntry
+));
+
 const {
   previewRef,
   isImageFile,
   mediaSrc,
   imagePreviewSrc,
-} = useInfoPanelImagePreview(() => props.selectedEntry);
+} = useInfoPanelImagePreview(previewEntry);
 
 const {
   videoPreviewRef,
   isVideoFile,
   muteVideoPreviewByDefault,
-} = useInfoPanelVideoPreview(() => props.selectedEntry);
+} = useInfoPanelVideoPreview(previewEntry);
 
 const {
   previewFileType: infoPanelPreviewKind,
   previewBlockReason,
   isPreviewReady,
   loadPreview,
-} = useInfoPanelPreviewGate(() => props.selectedEntry);
+} = useInfoPanelPreviewGate(previewEntry);
+
+async function loadBlockedPreview() {
+  const entry = props.selectedEntry;
+
+  if (previewBlockReason.value !== 'insideArchive' || !entry) {
+    loadPreview();
+    return;
+  }
+
+  const pathsOnDisk = await getPathsOnDisk([entry.path]);
+
+  if (!pathsOnDisk || props.selectedEntry?.path !== entry.path) {
+    return;
+  }
+
+  unpackedEntry.value = {
+    ...entry,
+    path: pathsOnDisk[0],
+  };
+  unpackedFrom.value = entry.path;
+  await nextTick();
+  loadPreview();
+}
+
+const { getShellThumbnail } = useShellThumbnails();
+const shellThumbnail = computed(() => previewEntry.value && !infoPanelPreviewKind.value && !isInsideArchive(previewEntry.value.path)
+  ? getShellThumbnail(previewEntry.value)
+  : undefined);
+
+const { mediaFit, alternativeMediaFit, toggleMediaFit } = useMediaFit('navigator.infoPanel.mediaFit');
+const mediaFitToggleLabel = computed(() => t(`settings.infoPanel.mediaFitOptions.${alternativeMediaFit.value}`));
+const showMediaFitToggle = computed(() => {
+  if (!previewEntry.value || previewEntry.value.is_dir || previewBlockReason.value) {
+    return false;
+  }
+
+  return isImageFile.value ? Boolean(imagePreviewSrc.value) : isVideoFile.value || Boolean(shellThumbnail.value);
+});
 
 const shortcutsStore = useShortcutsStore();
 const quickViewShortcutLabel = computed(() => shortcutsStore.getShortcutLabel('quickView'));
 
 const blockedPreviewMessage = computed(() => {
   if (previewBlockReason.value === 'tooLarge') {
-    return t('fileBrowser.infoPanelPreviewTooLarge', {
-      size: formatBytes(props.selectedEntry?.size ?? 0),
+    return t('infoPanel.preview.tooLarge', {
+      size: formatBytes(previewEntry.value?.size ?? 0),
     });
   }
 
-  return t('fileBrowser.infoPanelPreviewDisabled');
+  if (previewBlockReason.value === 'onlineOnly') {
+    return t('infoPanel.preview.onlineOnly');
+  }
+
+  if (previewBlockReason.value === 'insideArchive') {
+    return t('archive.browse.previewHint');
+  }
+
+  return t('infoPanel.preview.disabled');
 });
 
 const textPreviewContent = ref('');
@@ -80,15 +143,15 @@ const textPreviewFailed = ref(false);
 let textPreviewRequestSequence = 0;
 
 const showWslDirectoryIcon = computed(() => {
-  if (!props.selectedEntry?.is_dir) return false;
+  if (!previewEntry.value?.is_dir) return false;
 
-  return isWslPath(props.selectedEntry.path);
+  return isWslPath(previewEntry.value.path);
 });
 
 watch(
-  [() => props.selectedEntry?.path, isPreviewReady],
+  [() => previewEntry.value?.path, isPreviewReady],
   async () => {
-    const entryAtStart = props.selectedEntry;
+    const entryAtStart = previewEntry.value;
     const pathAtStart = entryAtStart?.path;
 
     textPreviewContent.value = '';
@@ -101,7 +164,7 @@ watch(
 
     await nextTick();
 
-    if (props.selectedEntry?.path !== pathAtStart) {
+    if (previewEntry.value?.path !== pathAtStart) {
       return;
     }
 
@@ -115,7 +178,7 @@ watch(
           maxBytes: INFO_PANEL_TEXT_PREVIEW_MAX_BYTES,
         });
 
-        if (requestSequence !== textPreviewRequestSequence || props.selectedEntry?.path !== pathAtStart) {
+        if (requestSequence !== textPreviewRequestSequence || previewEntry.value?.path !== pathAtStart) {
           return;
         }
 
@@ -124,14 +187,14 @@ watch(
         textPreviewContent.value = preview.truncated ? `${text}\n...` : text;
       }
       catch {
-        if (requestSequence !== textPreviewRequestSequence || props.selectedEntry?.path !== pathAtStart) {
+        if (requestSequence !== textPreviewRequestSequence || previewEntry.value?.path !== pathAtStart) {
           return;
         }
 
         textPreviewFailed.value = true;
       }
       finally {
-        if (requestSequence === textPreviewRequestSequence && props.selectedEntry?.path === pathAtStart) {
+        if (requestSequence === textPreviewRequestSequence && previewEntry.value?.path === pathAtStart) {
           textPreviewLoading.value = false;
         }
       }
@@ -142,7 +205,10 @@ watch(
 </script>
 
 <template>
-  <div class="info-panel-preview">
+  <div
+    class="info-panel-preview"
+    :class="{ 'info-panel-preview--media-contain': mediaFit === 'contain' }"
+  >
     <div
       v-if="!selectedEntry"
       class="info-panel-preview__placeholder"
@@ -167,24 +233,24 @@ watch(
     </div>
     <div
       v-else-if="previewBlockReason"
-      class="info-panel-preview__blocked animate-fade-in-x2"
+      class="info-panel-preview__blocked animate-fade-in"
     >
       <p class="info-panel-preview__blocked-message">
         {{ blockedPreviewMessage }}
       </p>
       <Button
-        size="xs"
+        size="sm"
         variant="secondary"
-        @click="loadPreview"
+        @click="loadBlockedPreview"
       >
-        {{ t('fileBrowser.infoPanelLoadPreview') }}
+        {{ t('infoPanel.preview.load') }}
       </Button>
       <p
         v-if="quickViewShortcutLabel"
         class="info-panel-preview__blocked-hint"
       >
         <i18n-t
-          keypath="fileBrowser.infoPanelPreviewQuickViewHint"
+          keypath="infoPanel.preview.quickViewHint"
           tag="span"
         >
           <template #shortcut>
@@ -202,12 +268,12 @@ watch(
         v-if="imagePreviewSrc"
         :src="imagePreviewSrc"
         :alt="selectedEntry.name"
-        class="info-panel-preview__image animate-fade-in-x2"
+        class="info-panel-preview__image animate-fade-in"
       >
       <FileImageIcon
         v-else
         :size="48"
-        class="info-panel-preview__image-placeholder animate-fade-in-x2"
+        class="info-panel-preview__image-placeholder animate-fade-in"
       />
     </div>
     <div
@@ -217,7 +283,7 @@ watch(
       <video
         ref="videoPreviewRef"
         :src="mediaSrc"
-        class="info-panel-preview__video animate-fade-in-x2"
+        class="info-panel-preview__video animate-fade-in"
         controls
         preload="metadata"
         :muted="muteVideoPreviewByDefault"
@@ -229,7 +295,7 @@ watch(
     >
       <audio
         :src="mediaSrc"
-        class="info-panel-preview__audio animate-fade-in-x2"
+        class="info-panel-preview__audio animate-fade-in"
         controls
         preload="metadata"
       />
@@ -241,8 +307,8 @@ watch(
       <iframe
         v-if="isPreviewReady"
         :src="mediaSrc"
-        :title="t('fileBrowser.pdfPreviewFrameTitle')"
-        class="info-panel-preview__pdf animate-fade-in-x2"
+        :title="t('infoPanel.preview.pdfFrameTitle')"
+        class="info-panel-preview__pdf animate-fade-in"
       />
       <FileTextIcon
         v-else
@@ -252,7 +318,7 @@ watch(
     </div>
     <div
       v-else-if="infoPanelPreviewKind === 'text'"
-      class="info-panel-preview__text-shell animate-fade-in-x2"
+      class="info-panel-preview__text-shell animate-fade-in"
     >
       <div
         v-if="textPreviewLoading"
@@ -279,16 +345,47 @@ watch(
       </ScrollArea>
     </div>
     <div
+      v-else-if="shellThumbnail"
+      class="info-panel-preview__media-container"
+    >
+      <img
+        :src="shellThumbnail"
+        :alt="selectedEntry.name"
+        class="info-panel-preview__image animate-fade-in"
+      >
+    </div>
+    <div
       v-else
-      class="info-panel-preview__placeholder animate-fade-in-x2"
+      class="info-panel-preview__placeholder animate-fade-in"
     >
       <FileIcon :size="48" />
     </div>
+    <Tooltip v-if="showMediaFitToggle">
+      <TooltipTrigger as-child>
+        <Button
+          size="sm"
+          variant="secondary"
+          class="info-panel-preview__media-fit-toggle"
+          :aria-label="mediaFitToggleLabel"
+          @mousedown.prevent
+          @click="toggleMediaFit"
+        >
+          <component
+            :is="mediaFit === 'contain' ? CropIcon : ProportionsIcon"
+            :size="14"
+          />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {{ mediaFitToggleLabel }}
+      </TooltipContent>
+    </Tooltip>
   </div>
 </template>
 
 <style scoped>
 .info-panel-preview {
+  position: relative;
   display: flex;
   overflow: hidden;
   width: 100%;
@@ -362,6 +459,29 @@ watch(
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.info-panel-preview--media-contain .info-panel-preview__image,
+.info-panel-preview--media-contain .info-panel-preview__video {
+  object-fit: contain;
+}
+
+.info-panel-preview__media-fit-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  inset-inline-end: 6px;
+  opacity: 0;
+  transition: opacity var(--hover-transition-duration-out) var(--hover-transition-easing-out);
+}
+
+.info-panel-preview:hover .info-panel-preview__media-fit-toggle,
+.info-panel-preview__media-fit-toggle:focus-visible {
+  opacity: 1;
+  transition: opacity var(--hover-transition-duration-in);
 }
 
 .info-panel-preview__video {

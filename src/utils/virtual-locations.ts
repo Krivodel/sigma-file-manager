@@ -3,6 +3,7 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import { invoke } from '@tauri-apps/api/core';
+import { rememberArchiveListing } from '@/utils/archive-paths';
 import type { DirContents, DirEntry, ReadDirOptions } from '@/types/dir-entry';
 import type { DriveInfo } from '@/types/drive-info';
 import normalizePath, {
@@ -18,19 +19,27 @@ import {
   isWindowsLocationsScopePath,
 } from '@/utils/system-mount-roots';
 import {
+  getUncServerName,
+  isLocationsVirtualPath,
+  isRecycleBinVirtualPath,
   isVirtualDirectoryPath,
   isVirtualLocationPath,
   isWslHostVirtualPath,
   LOCATIONS_VIRTUAL_PATH,
+  RECYCLE_BIN_VIRTUAL_PATH,
   WSL_HOST_VIRTUAL_PATH,
 } from '@/utils/virtual-path-constants';
 import { createDriveEntryMetadata } from '@/utils/drive-icon';
 
 export {
+  getUncServerName,
+  isLocationsVirtualPath,
+  isRecycleBinVirtualPath,
   isVirtualDirectoryPath,
   isVirtualLocationPath,
   isWslHostVirtualPath,
   LOCATIONS_VIRTUAL_PATH,
+  RECYCLE_BIN_VIRTUAL_PATH,
   WSL_HOST_VIRTUAL_PATH,
 } from '@/utils/virtual-path-constants';
 
@@ -40,14 +49,14 @@ export function virtualLocationPathExists(path: string): boolean {
 
 export function getVirtualLocationDisplayName(path: string, translate: (key: string) => string): string | null {
   if (isVirtualLocationPath(path)) {
-    return translate('locations');
+    return getPathDisplayName(path, translate);
   }
 
   if (isWslHostVirtualPath(path)) {
     return getPathDisplayName(WSL_HOST_VIRTUAL_PATH);
   }
 
-  return null;
+  return getUncServerName(path);
 }
 
 export function driveInfoToDirEntry(drive: DriveInfo): DirEntry {
@@ -72,7 +81,7 @@ export function driveInfoToDirEntry(drive: DriveInfo): DirEntry {
   };
 }
 
-function createVirtualDirectoryEntry(path: string, name: string, itemCount: number | null = null): DirEntry {
+export function createDirectoryEntry(path: string, name: string, itemCount: number | null = null): DirEntry {
   return {
     name,
     path,
@@ -91,11 +100,11 @@ function createVirtualDirectoryEntry(path: string, name: string, itemCount: numb
 }
 
 export function createLocationsDirEntry(): DirEntry {
-  return createVirtualDirectoryEntry(LOCATIONS_VIRTUAL_PATH, '');
+  return createDirectoryEntry(LOCATIONS_VIRTUAL_PATH, '');
 }
 
 export function createWslHostDirEntry(distributionCount: number | null = null): DirEntry {
-  return createVirtualDirectoryEntry(
+  return createDirectoryEntry(
     WSL_HOST_VIRTUAL_PATH,
     getPathDisplayName(WSL_HOST_VIRTUAL_PATH),
     distributionCount,
@@ -112,11 +121,14 @@ export function getWslDistributionDrives(drives: DriveInfo[]): DriveInfo[] {
 }
 
 export function buildLocationsDirectoryFromDrives(drives: DriveInfo[]): DirContents {
-  const entries = drives.map(drive => driveInfoToDirEntry(drive));
+  return buildDirectory(LOCATIONS_VIRTUAL_PATH, drives.map(driveInfoToDirEntry));
+}
+
+function buildDirectory(path: string, entries: DirEntry[]): DirContents {
   const directoryCount = entries.length;
 
   return {
-    path: LOCATIONS_VIRTUAL_PATH,
+    path,
     entries,
     total_count: directoryCount,
     dir_count: directoryCount,
@@ -160,21 +172,7 @@ export async function readLocationsDirectory(): Promise<DirContents> {
 }
 
 export function buildWslHostDirectoryFromDrives(drives: DriveInfo[]): DirContents {
-  const entries = getWslDistributionDrives(drives).map(drive => driveInfoToDirEntry(drive));
-  const directoryCount = entries.length;
-
-  return {
-    path: WSL_HOST_VIRTUAL_PATH,
-    entries,
-    total_count: directoryCount,
-    dir_count: directoryCount,
-    file_count: 0,
-    opened_directory_times: {
-      modified_time: 0,
-      accessed_time: 0,
-      created_time: 0,
-    },
-  };
+  return buildDirectory(WSL_HOST_VIRTUAL_PATH, getWslDistributionDrives(drives).map(driveInfoToDirEntry));
 }
 
 export async function readWslHostDirectory(): Promise<DirContents> {
@@ -183,7 +181,7 @@ export async function readWslHostDirectory(): Promise<DirContents> {
 }
 
 export function buildVirtualDirectoryFromDrives(path: string, drives: DriveInfo[]): DirContents | null {
-  if (isVirtualLocationPath(path)) {
+  if (isLocationsVirtualPath(path)) {
     return buildLocationsDirectoryFromDrives(drives);
   }
 
@@ -198,30 +196,54 @@ export async function resolveDirectoryContents(
   path: string,
   options?: ReadDirOptions,
 ): Promise<DirContents> {
-  if (isVirtualLocationPath(path)) {
+  if (isLocationsVirtualPath(path)) {
     return readLocationsDirectory();
+  }
+
+  if (isRecycleBinVirtualPath(path)) {
+    return invoke<DirContents>('read_recycle_bin');
   }
 
   if (isWslHostVirtualPath(path)) {
     return readWslHostDirectory();
   }
 
-  return invoke<DirContents>('read_dir', {
+  const host = getUncServerName(path);
+
+  if (host) {
+    const server = `//${host}`;
+    const shares = await invoke<string[]>('list_server_shares', { host });
+    return buildDirectory(server, shares.map(name => createDirectoryEntry(`${server}/${name}`, name)));
+  }
+
+  const contents = await invoke<DirContents>('read_dir', {
     path,
     options,
   });
+  rememberArchiveListing(contents);
+  return contents;
 }
 
 export async function resolveDirEntry(
   path: string,
   timeoutMs?: number,
 ): Promise<DirEntry | null> {
-  if (isVirtualLocationPath(path)) {
+  if (isLocationsVirtualPath(path)) {
     return createLocationsDirEntry();
+  }
+
+  if (isRecycleBinVirtualPath(path)) {
+    return createDirectoryEntry(RECYCLE_BIN_VIRTUAL_PATH, '');
   }
 
   if (isWslHostVirtualPath(path)) {
     return createWslHostDirEntry();
+  }
+
+  const host = getUncServerName(path);
+
+  if (host) {
+    return createDirectoryEntry(`//${host}`, host);
   }
 
   try {
@@ -247,7 +269,7 @@ export function getNavigableParentPath(path: string, platform: string | null): s
     return null;
   }
 
-  if (isWslHostVirtualPath(normalizedPath)) {
+  if (isWslHostVirtualPath(normalizedPath) || (platform === 'windows' && getUncServerName(normalizedPath))) {
     return LOCATIONS_VIRTUAL_PATH;
   }
 
@@ -269,7 +291,7 @@ export function getNavigableParentPath(path: string, platform: string | null): s
 export function shouldPrependLocationsCrumb(path: string, platform: string | null): boolean {
   const normalizedPath = normalizePath(path);
 
-  if (isVirtualLocationPath(normalizedPath)) {
+  if (isLocationsVirtualPath(normalizedPath)) {
     return true;
   }
 

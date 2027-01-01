@@ -52,14 +52,14 @@ async function cancel() {
 <template>
   <div class="info-panel-selection">
     <FilesIcon :size="40" />
-    <strong>{{ t('fileBrowser.selectedItems', { count: entries.length }) }}</strong>
-    <div>{{ t('fileBrowser.fileCount', { count: entries.length - directories.length }) }}</div>
-    <div>{{ t('fileBrowser.directoryCount', { count: directories.length }) }}</div>
+    <strong>{{ t('fileUnlock.selectedItems', { count: entries.length }) }}</strong>
+    <div>{{ t('common.fileCount', { count: entries.length - directories.length }) }}</div>
+    <div>{{ t('common.directoryCount', { count: directories.length }) }}</div>
     <div
       class="info-panel-selection__size"
       role="status"
     >
-      {{ t('size') }}: {{ formatBytes(summary.bytes) }}{{ summary.complete ? '' : '+' }}
+      {{ t('fileProperties.size') }}: {{ formatBytes(summary.bytes) }}{{ summary.complete ? '' : '+' }}
     </div>
     <template v-if="directories.length">
       <Button
@@ -69,7 +69,7 @@ async function cancel() {
         @click="cancel"
       >
         <LoaderCircleIcon :size="14" />
-        {{ t('cancel') }}
+        {{ t('common.cancel') }}
       </Button>
       <Button
         v-else
@@ -77,7 +77,7 @@ async function cancel() {
         variant="secondary"
         @click="calculate"
       >
-        {{ t(summary.complete ? 'recalculate' : 'getSize') }}
+        {{ t(summary.complete ? 'infoPanel.recalculate' : 'infoPanel.getSize') }}
       </Button>
     </template>
   </div>

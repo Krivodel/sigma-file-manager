@@ -6,7 +6,8 @@ import {
   afterEach, describe, expect, it, vi,
 } from 'vitest';
 import type { NavigatorFolderSettings, UserSettingsNavigator } from '@/types/user-settings';
-import { normalizePathForComparison } from '@/utils/file-operation-paths';
+import { createMovedPathResolver, normalizePathForComparison } from '@/utils/file-operation-paths';
+import { RECYCLE_BIN_VIRTUAL_PATH } from '@/utils/virtual-path-constants';
 import * as pathComparisonCache from '@/utils/path-comparison-volume-cache';
 import {
   createNavigatorFolderSettingsSnapshot,
@@ -27,6 +28,7 @@ function createNavigator(overrides: Partial<UserSettingsNavigator> = {}): UserSe
       customPath: '',
     },
     boldActiveTabTitle: false,
+    browseArchives: true,
     splitViewMode: 'split',
     layout: {
       type: {
@@ -47,6 +49,7 @@ function createNavigator(overrides: Partial<UserSettingsNavigator> = {}): UserSe
       showFullSizeImagePreview: false,
       muteVideoPreviewByDefault: false,
       autoplayVideoPreview: false,
+      mediaFit: 'cover',
       autoPreviewFileTypes: {
         image: true,
         video: true,
@@ -79,13 +82,23 @@ function createNavigator(overrides: Partial<UserSettingsNavigator> = {}): UserSe
     listColumnWidths: {},
     listColumnFlexWeights: {},
     listColumnOrder: ['items', 'size', 'modified', 'created', 'tags', 'kind', 'links', 'linkStatus'],
+    recycleBinColumnVisibility: {
+      originalLocation: true,
+      deletedAt: true,
+      size: true,
+      kind: false,
+    },
+    recycleBinColumnOrder: ['originalLocation', 'deletedAt', 'size', 'kind'],
     listSortColumn: null,
     listSortDirection: 'asc',
     gridSortColumn: 'name',
     gridSortDirection: 'asc',
     enableBoxSelection: false,
+    pinFavorites: false,
     increaseFileViewGaps: false,
+    gridThumbnailFit: 'cover',
     grouping: 'kind',
+    skippedShellExtensions: [],
     ...overrides,
   };
 }
@@ -108,6 +121,20 @@ function createFolderSettings(
 describe('resolve navigator folder settings', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('shows the latest deleted items first in the recycle bin until it gets its own settings', () => {
+    const navigator = createNavigator({
+      listSortColumn: 'size',
+      grouping: 'kind',
+    });
+
+    expect(resolveNavigatorFolderSettings(navigator, RECYCLE_BIN_VIRTUAL_PATH)).toMatchObject({
+      listSortColumn: 'deletedAt',
+      listSortDirection: 'desc',
+      showHiddenFiles: true,
+      grouping: 'none',
+    });
   });
 
   it('returns a global snapshot when the path has no folder settings', () => {
@@ -343,8 +370,12 @@ describe('resolve navigator folder settings', () => {
         'C:/Users/aleks/Old/Nested': nestedSettings,
         'C:/Users/aleks/Other': otherSettings,
       },
-      'C:\\Users\\aleks\\Old\\',
-      'C:/Users/aleks/New',
+      createMovedPathResolver([
+        {
+          from: 'C:\\Users\\aleks\\Old\\',
+          to: 'C:/Users/aleks/New',
+        },
+      ]),
     );
 
     expect(remapped).toEqual({
@@ -361,8 +392,12 @@ describe('resolve navigator folder settings', () => {
       {
         'c:/users/aleks/notes': notesSettings,
       },
-      'C:/Users/aleks/Notes',
-      'C:/Users/aleks/notes',
+      createMovedPathResolver([
+        {
+          from: 'C:/Users/aleks/Notes',
+          to: 'C:/Users/aleks/notes',
+        },
+      ]),
     );
 
     expect(remapped).toEqual({
@@ -378,8 +413,12 @@ describe('resolve navigator folder settings', () => {
         'C:/Users/aleks/Old': sourceSettings,
         'C:/Users/aleks/New': destinationSettings,
       },
-      'C:/Users/aleks/Old',
-      'C:/Users/aleks/New',
+      createMovedPathResolver([
+        {
+          from: 'C:/Users/aleks/Old',
+          to: 'C:/Users/aleks/New',
+        },
+      ]),
     );
 
     expect(remapped).toEqual({

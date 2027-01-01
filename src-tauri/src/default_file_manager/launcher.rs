@@ -11,7 +11,7 @@ use crate::windows_installation;
 const LAUNCHER_EXECUTABLE_BYTES: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/sigma-file-manager-launcher.exe"));
 const SHELL_EXTENSION_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/sigma-file-manager-shell-extension.dll"));
+    include_bytes!(concat!(env!("OUT_DIR"), "/sigma_file_manager_shell_extension.dll"));
 
 pub fn application_launch_target() -> Result<String, String> {
     if windows_installation::is_windows_store_installation() {

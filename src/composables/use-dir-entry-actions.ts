@@ -3,38 +3,40 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import { markRaw } from 'vue';
+import { StarIcon } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
-import { invoke } from '@tauri-apps/api/core';
 import type { DirEntry } from '@/types/dir-entry';
 import type { ContextMenuAction } from '@/modules/navigator/components/file-browser/types';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
-import { useUserSettingsStore } from '@/stores/storage/user-settings';
-import {
-  useClipboardStore,
-  type FileOperationResult,
-} from '@/stores/runtime/clipboard';
+import { useBulkRenameStore } from '@/stores/runtime/bulk-rename';
+import { useClipboardStore } from '@/stores/runtime/clipboard';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
-import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
 import { toast, ToastStatic } from '@/components/ui/toaster';
-import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
-import { createTrashUndo, rememberRenameUndo } from '@/composables/file-operation-undo';
+import { createEntry } from '@/composables/create-entry';
+import { renameEntry } from '@/composables/rename-entry';
+import { showOperationErrorToast } from '@/utils/operation-toast';
+import { useFileUnlockStore } from '@/stores/runtime/file-unlock';
+import { useRecycleBinStore } from '@/stores/runtime/recycle-bin';
+import { useShelfStore } from '@/stores/runtime/shelf';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
-import { getParentDirectory, joinPath } from '@/utils/normalize-path';
-import { arePathsEquivalent, getSharedSourceDirectory } from '@/utils/file-operation-paths';
+import { copyTextWithToast } from '@/utils/copy-text-with-toast';
+import { getParentDirectory } from '@/utils/normalize-path';
+import { arePathsEquivalent } from '@/utils/file-operation-paths';
 import { getRenameConflictError } from '@/utils/rename-conflict';
-import { basenameFromPath } from '@/utils/source-display-name';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
 import { openNavigatorNavigablePath } from '@/utils/open-navigator-directory';
-import { usePermanentDeleteConfirm } from '@/composables/use-permanent-delete-confirm';
-import { planDeleteJobs } from '@/utils/recycle-bin-delete';
+import { useDeleteItems } from '@/composables/use-delete-items';
 import { usePlatformStore } from '@/stores/runtime/platform';
+import { isActionBlockedByEntryPolicy } from '@/utils/entry-action-policy';
 import { openNativeProperties } from '@/utils/open-native-properties';
 import { disconnectDriveForEntry } from '@/utils/disconnect-drive';
 import { refreshDrives } from '@/modules/home/composables/use-drives';
+import { isValidFileName } from '@/utils/is-valid-file-name';
+import { discardStagedVirtualFiles } from '@/composables/use-virtual-files-drag';
 
 export function useDirEntryActions() {
   const { t } = useI18n();
@@ -42,13 +44,11 @@ export function useDirEntryActions() {
   const router = useRouter();
   const workspacesStore = useWorkspacesStore();
   const userStatsStore = useUserStatsStore();
-  const userSettingsStore = useUserSettingsStore();
   const clipboardStore = useClipboardStore();
   const dirSizesStore = useDirSizesStore();
-  const deleteJobsStore = useDeleteJobsStore();
   const quickViewStore = useQuickViewStore();
   const { startShare } = useLanShare();
-  const permanentDeleteConfirm = usePermanentDeleteConfirm();
+  const { deleteConfirm, deleteItems } = useDeleteItems();
   const {
     performCopyMoveWithConflicts,
     conflictDialogState,
@@ -66,9 +66,9 @@ export function useDirEntryActions() {
     }
 
     for (const entry of entries) {
-      const navigableItemTarget = await resolveNavigableItemTarget(entry.path, entry.is_file);
+      const navigableItemTarget = await resolveNavigableItemTarget(entry.path, entry.is_file, { browseArchives: true });
 
-      if (!navigableItemTarget.opensAsFile) {
+      if (navigableItemTarget && !navigableItemTarget.opensAsFile) {
         await workspacesStore.openNewTabGroup(navigableItemTarget.targetPath, { activate: false });
       }
     }
@@ -87,88 +87,51 @@ export function useDirEntryActions() {
   }
 
   async function pasteItems(destinationPath: string): Promise<boolean> {
-    const systemClipboard = await clipboardStore.readSystemClipboardFiles();
+    const systemClipboard = await clipboardStore.readSystemClipboardFilesForPaste();
 
-    if (!systemClipboard?.paths.length) {
-      if (clipboardStore.hasFileItems) {
-        const sourcePaths = clipboardStore.clipboardItems.map(item => item.path);
-        const operation = clipboardStore.isCopyOperation ? 'copy' : 'move';
-        const result = await performCopyMoveWithConflicts(sourcePaths, destinationPath, operation);
+    if (!systemClipboard?.isStaged) {
+      return await pasteFromClipboard(destinationPath, systemClipboard);
+    }
 
-        if (!result || result.cancelled) {
-          return false;
-        }
+    try {
+      return await pasteFromClipboard(destinationPath, systemClipboard);
+    }
+    finally {
+      await discardStagedVirtualFiles(systemClipboard.paths);
+    }
+  }
 
-        if (!result.success) {
-          return false;
-        }
+  async function pasteFromClipboard(
+    destinationPath: string,
+    systemClipboard: Awaited<ReturnType<typeof clipboardStore.readSystemClipboardFilesForPaste>>,
+  ): Promise<boolean> {
+    const systemFiles = systemClipboard?.paths.length ? systemClipboard : null;
 
-        const isCopy = operation === 'copy';
-        const sourcesForSizes = clipboardStore.clipboardItems.map(item => ({
-          path: item.path,
-          is_dir: item.is_dir,
-        }));
-        const sourceDirectoriesToRefresh = isCopy
-          ? []
-          : [...new Set(sourcePaths.map(path => getParentDirectory(path)))];
-        const pathsToRefresh = [
-          destinationPath,
-          ...sourceDirectoriesToRefresh,
-        ];
-
-        if (result.copiedCount > 0) {
-          await dirSizesStore.refreshSizesAfterCopyMove(
-            sourcesForSizes,
-            destinationPath,
-            pathsToRefresh,
-          );
-        }
-
-        workspacesStore.handleDirectoryContentsChanged(pathsToRefresh);
-        clipboardStore.discardClipboard();
-        return true;
-      }
-
+    if (!systemFiles && !clipboardStore.hasFileItems) {
       return await pasteSystemClipboardImage(destinationPath);
     }
 
-    const result = await performCopyMoveWithConflicts(
-      systemClipboard.paths,
-      destinationPath,
-      systemClipboard.operation,
-    );
+    const paths = systemFiles?.paths ?? clipboardStore.clipboardItems.map(item => item.path);
+    const operation = systemFiles?.operation ?? (clipboardStore.isCopyOperation ? 'copy' : 'move');
+    const result = await performCopyMoveWithConflicts(paths, destinationPath, operation);
 
-    if (!result || result.cancelled) {
-      return false;
-    }
+    if (!result || result.cancelled) return false;
 
-    const isCopy = systemClipboard.operation === 'copy';
-    const sourcesForSizes = systemClipboard.paths.map((path, index) => ({
-      path,
-      is_dir: result.sourcePathIsDir[index] ?? false,
-    }));
-    const sourceDirectoriesToRefresh = isCopy
-      ? []
-      : [...new Set(systemClipboard.paths.map(path => getParentDirectory(path)))];
-    const pathsToRefresh = [
-      destinationPath,
-      ...sourceDirectoriesToRefresh,
-    ];
+    const pathsToRefresh = operation === 'copy'
+      ? [destinationPath]
+      : [...new Set([destinationPath, ...paths.map(path => getParentDirectory(path))])];
 
     if (result.copiedCount > 0) {
-      await dirSizesStore.refreshSizesAfterCopyMove(
-        sourcesForSizes,
-        destinationPath,
-        pathsToRefresh,
-      );
-    }
-
-    if (result.success || result.copiedCount > 0) {
-      workspacesStore.handleDirectoryContentsChanged(pathsToRefresh);
+      const sources = paths.map((path, index) => ({
+        path,
+        is_dir: result.sourcePathIsDir[index] ?? false,
+      }));
+      await dirSizesStore.refreshSizesAfterCopyMove(sources, destinationPath, pathsToRefresh);
     }
 
     if (result.success) {
-      clipboardStore.discardClipboard();
+      workspacesStore.handleDirectoryContentsChanged(pathsToRefresh);
+      if (!systemFiles?.isStaged) clipboardStore.discardClipboard();
     }
 
     return result.success;
@@ -189,68 +152,6 @@ export function useDirEntryActions() {
     workspacesStore.handleDirectoryContentsChanged([destinationPath]);
     clipboardStore.discardClipboard();
     return true;
-  }
-
-  async function deleteItems(entries: DirEntry[], useTrash: boolean = true): Promise<boolean> {
-    if (entries.length === 0) {
-      return false;
-    }
-
-    const jobs = await planDeleteJobs({
-      entries,
-      useTrash,
-      requestPermanentConfirm: pendingEntries => permanentDeleteConfirm.requestConfirm(pendingEntries),
-    });
-
-    if (!jobs) {
-      return false;
-    }
-
-    let allSucceeded = true;
-
-    for (const job of jobs) {
-      const sharedParentDirectory = getSharedSourceDirectory(job.paths);
-      const displayPath = sharedParentDirectory
-        ? basenameFromPath(sharedParentDirectory)
-        : '';
-
-      try {
-        const result = await deleteJobsStore.startJob(job.paths, job.useTrash, {
-          label: job.useTrash ? t('notifications.trashingItems') : t('notifications.deletingItems'),
-          displayPath,
-          getUndo: createTrashUndo,
-        });
-
-        if (result.deletedPaths.length > 0) {
-          workspacesStore.handlePathsDeleted(result.deletedPaths);
-          userStatsStore.handlePathsDeleted(result.deletedPaths);
-          userSettingsStore.handlePathsDeleted(result.deletedPaths);
-          dirSizesStore.invalidate(result.deletedPaths);
-
-          const parentDirs = [...new Set(result.deletedPaths.map(path => getParentDirectory(path)))];
-          workspacesStore.handleDirectoryContentsChanged(parentDirs);
-        }
-
-        if (!result.success || result.cancelled) {
-          allSucceeded = false;
-        }
-      }
-      catch (error) {
-        allSucceeded = false;
-        toast.custom(markRaw(ToastStatic), {
-          category: 'delete',
-          isError: true,
-          componentProps: {
-            data: {
-              title: job.useTrash ? t('notifications.errorTrashItems') : t('notifications.errorDeleteItems'),
-              description: String(error),
-            },
-          },
-        });
-      }
-    }
-
-    return allSucceeded;
   }
 
   function directoryEntryNames(parentPath: string): string[] {
@@ -284,6 +185,7 @@ export function useDirEntryActions() {
         isError: true,
         componentProps: {
           data: {
+            type: 'error',
             title: t('notifications.failedToRenameItem'),
             description: conflictError,
           },
@@ -293,44 +195,25 @@ export function useDirEntryActions() {
     }
 
     try {
-      const result = await invoke<FileOperationResult>('rename_item', {
-        sourcePath: entry.path,
-        newName: trimmedName,
-      });
+      const result = await renameEntry(entry.path, trimmedName);
 
       if (result.success) {
-        const newPath = joinPath(parentDir, trimmedName);
-
-        rememberRenameUndo(entry.path, newPath);
-        await recordRenamedPath(entry.path, newPath);
-
         return true;
       }
       else {
-        await recordStrandedRename(result);
-        toast.custom(markRaw(ToastStatic), {
-          category: 'errors',
-          isError: true,
-          componentProps: {
-            data: {
-              title: t('notifications.failedToRenameItem'),
-              description: result.error || '',
-            },
-          },
+        showOperationErrorToast({
+          title: t('notifications.failedToRenameItem'),
+          error: result.error,
+          paths: [entry.path],
         });
         return false;
       }
     }
     catch (error) {
-      toast.custom(markRaw(ToastStatic), {
-        category: 'errors',
-        isError: true,
-        componentProps: {
-          data: {
-            title: t('notifications.failedToRenameItem'),
-            description: String(error),
-          },
-        },
+      showOperationErrorToast({
+        title: t('notifications.failedToRenameItem'),
+        error: String(error),
+        paths: [entry.path],
       });
       return false;
     }
@@ -343,86 +226,24 @@ export function useDirEntryActions() {
   ): Promise<boolean> {
     const trimmedName = name.trim();
 
-    if (!trimmedName) {
+    if (!isValidFileName(trimmedName)) {
       return false;
     }
 
-    const invalidChars = /[<>:"/\\|?*\x00-\x1f]/;
+    const createdPaths = await createEntry(trimmedName, itemType, targetPaths);
 
-    if (invalidChars.test(trimmedName)) {
+    if (createdPaths.length === 0) {
       return false;
     }
 
-    if (trimmedName === '.' || trimmedName === '..') {
-      return false;
-    }
-
-    let successCount = 0;
-    let lastError: string | null = null;
-
-    for (const directoryPath of targetPaths) {
-      try {
-        const result = await invoke<FileOperationResult>('create_item', {
-          directoryPath,
-          name: trimmedName,
-          isDirectory: itemType === 'directory',
-        });
-
-        if (result.success) {
-          successCount++;
-          dirSizesStore.invalidate([directoryPath]);
-        }
-        else {
-          lastError = result.error || '';
-        }
-      }
-      catch (error) {
-        lastError = String(error);
-      }
-    }
-
-    if (successCount > 0) {
-      toast.custom(markRaw(ToastStatic), {
-        category: 'create',
-        componentProps: {
-          data: {
-            title: itemType === 'directory'
-              ? t('dialogs.newDirItemDialog.newDirectoryCreated')
-              : t('dialogs.newDirItemDialog.newFileCreated'),
-            description: '',
-          },
-        },
-      });
-      workspacesStore.handleDirectoryContentsChanged(targetPaths);
-      return true;
-    }
-
-    toast.custom(markRaw(ToastStatic), {
-      category: 'create',
-      isError: true,
-      componentProps: {
-        data: {
-          title: itemType === 'directory'
-            ? t('dialogs.newDirItemDialog.failedToCreateNewDirectory')
-            : t('dialogs.newDirItemDialog.failedToCreateNewFile'),
-          description: lastError || '',
-        },
-      },
-    });
-    return false;
+    workspacesStore.handleDirectoryContentsChanged(targetPaths);
+    return true;
   }
 
   async function toggleFavorites(entries: DirEntry[]) {
     const allAreFavorites = entries.every(entry => userStatsStore.isFavorite(entry.path));
 
-    for (const entry of entries) {
-      if (allAreFavorites) {
-        await userStatsStore.removeFromFavorites(entry.path);
-      }
-      else if (!userStatsStore.isFavorite(entry.path)) {
-        await userStatsStore.addToFavorites(entry.path);
-      }
-    }
+    await userStatsStore.setFavoritePaths(entries.map(entry => entry.path), !allAreFavorites);
 
     const message = allAreFavorites
       ? t('notifications.removedFromFavorites', entries.length)
@@ -432,6 +253,7 @@ export function useDirEntryActions() {
       category: 'favorites',
       componentProps: {
         data: {
+          icon: StarIcon,
           title: message,
           description: '',
         },
@@ -459,20 +281,7 @@ export function useDirEntryActions() {
     if (entries.length === 0) return;
 
     const pathText = entries.map(entry => entry.path).join('\n');
-    navigator.clipboard.writeText(pathText).then(() => {
-      toast.custom(markRaw(ToastStatic), {
-        category: 'clipboard',
-        componentProps: {
-          data: {
-            title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
-            description: pathText,
-          },
-        },
-        duration: 2000,
-      });
-    }).catch((error) => {
-      console.error('Failed to copy path:', error);
-    });
+    void copyTextWithToast(pathText, t('lanShare.addressCopied'));
   }
 
   async function openProperties(entries: DirEntry[]) {
@@ -488,6 +297,7 @@ export function useDirEntryActions() {
         isError: true,
         componentProps: {
           data: {
+            type: 'error',
             title: t('fileBrowser.actions.propertiesFailed'),
             description: result.error || '',
           },
@@ -543,8 +353,14 @@ export function useDirEntryActions() {
       case 'open-in-new-tab':
         openEntriesInNewTabs(entries);
         break;
+      case 'toggle-pin':
+        void userStatsStore.togglePins(entries.map(entry => entry.path));
+        break;
       case 'toggle-favorite':
         toggleFavorites(entries);
+        break;
+      case 'toggle-shelf':
+        void useShelfStore().toggleEntries(entries);
         break;
       case 'copy-path':
         copyPath(entries);
@@ -567,7 +383,23 @@ export function useDirEntryActions() {
         }
 
         break;
+      case 'unlock':
+        if (!isActionBlockedByEntryPolicy('unlock', entries, platformStore.currentPlatform)) {
+          useFileUnlockStore().open(entries.map(entry => entry.path));
+        }
+
+        break;
+      case 'empty-recycle-bin':
+        void useRecycleBinStore().requestEmpty();
+        break;
       case 'rename':
+        if (entries.length > 1 && !isActionBlockedByEntryPolicy('rename', entries, platformStore.currentPlatform)) {
+          useBulkRenameStore().open(entries);
+        }
+
+        break;
+      case 'restore':
+      case 'open-original-location':
       case 'open-with':
       case 'edit-tags':
       case 'create-file':
@@ -595,6 +427,6 @@ export function useDirEntryActions() {
     handleTopLevelNameConflictRename,
     handleTopLevelNameConflictMerge,
     handleTopLevelNameConflictCancel,
-    permanentDeleteConfirm,
+    deleteConfirm,
   };
 }

@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed, ref, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -12,11 +13,13 @@ import {
   XIcon,
   MenuIcon,
   EllipsisVerticalIcon,
+  RotateCcwIcon,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { isInsideArchive } from '@/utils/archive-paths';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import {
   Popover,
@@ -36,9 +39,11 @@ import type { ContextMenuItemRegistration } from '@/types/extension';
 import type { ContextMenuAction } from './types';
 import FileBrowserActionsMenu from './file-browser-actions-menu.vue';
 import FileBrowserExtensionMenuItems from './file-browser-extension-menu-items.vue';
+import { useSelectionDuration } from './composables/use-selection-duration';
 import { useFileBrowserContext } from './composables/use-file-browser-context';
 import { formatBytes } from './utils';
 import type { LinkCreationKind } from '@/utils/link-operations';
+import { isTrashedEntry } from '@/utils/trash-entry';
 
 const MAX_VISIBLE_ITEMS = 100;
 
@@ -82,6 +87,11 @@ const showActivePaneIndicator = computed(() => props.isSplitView && props.isActi
 
 const selectedEntriesArray = computed(() => props.selectedEntries ?? []);
 
+const selectionDuration = useSelectionDuration(() => selectedEntriesArray.value);
+
+const canRestoreSelection = computed(() =>
+  selectedEntriesArray.value.length > 0 && selectedEntriesArray.value.every(isTrashedEntry));
+
 const selectionStats = computed(() => {
   const entries = selectedEntriesArray.value;
   if (entries.length === 0) return null;
@@ -99,8 +109,12 @@ const selectionStats = computed(() => {
     else if (entry.is_dir) {
       dirCount++;
       const dirSizeInfo = dirSizesStore.getSize(entry.path);
+      const listedSize = isInsideArchive(entry.path) ? entry.size : entry.trash_metadata?.size;
 
-      if (dirSizeInfo && dirSizeInfo.status === 'Complete') {
+      if (typeof listedSize === 'number') {
+        totalSize += listedSize;
+      }
+      else if (dirSizeInfo && dirSizeInfo.status === 'Complete') {
         totalSize += dirSizeInfo.size;
       }
       else {
@@ -125,11 +139,11 @@ const selectionSizeDisplay = computed(() => {
   const parts = [];
 
   if (fileCount > 0) {
-    parts.push(t('fileBrowser.fileCount', { count: fileCount }));
+    parts.push(t('common.fileCount', { count: fileCount }));
   }
 
   if (dirCount > 0) {
-    parts.push(t('fileBrowser.directoryCount', { count: dirCount }));
+    parts.push(t('common.directoryCount', { count: dirCount }));
   }
 
   const countStr = parts.join(', ');
@@ -164,18 +178,18 @@ const showItemsHeader = computed(() => {
   const displayed = Math.min(matched, MAX_VISIBLE_ITEMS);
 
   if (itemsFilterQuery.value) {
-    return t('fileBrowser.matchedNOfItems', {
+    return t('fileBrowser.matchedItemCount', {
       matched,
-      total,
+      count: total,
     });
   }
 
   if (total > MAX_VISIBLE_ITEMS) {
     const hidden = Math.max(total - displayed, 0);
 
-    return t('fileBrowser.showingNOfItems', {
+    return t('fileBrowser.itemCountWithHidden', {
       hidden,
-      total,
+      count: total,
     });
   }
 
@@ -191,6 +205,7 @@ watch(showItemsPopoverOpen, (isOpen) => {
 watch(() => props.selectedEntries?.length, (length) => {
   if (length === 0) {
     showItemsPopoverOpen.value = false;
+    closeActionMenus();
   }
 });
 
@@ -202,7 +217,7 @@ function openCollapsedPopover() {
   nextTick(() => {
     setTimeout(() => {
       showItemsPopoverOpen.value = true;
-    }, 200);
+    }, motion.value.quick);
   });
 }
 
@@ -287,7 +302,7 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
     <div class="file-browser-status-bar__main">
       <template v-if="hasSelection">
         <span class="file-browser-status-bar__selected-count">
-          {{ t('fileBrowser.selectedItems', { count: selectedCount }) }}
+          {{ t('common.selectedItemCount', selectedCount ?? 0) }}
           <template v-if="selectionSizeDisplay">
             <span class="file-browser-status-bar__separator">·</span>
             <span class="file-browser-status-bar__size-info">
@@ -303,25 +318,36 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
               </template>
             </span>
           </template>
+          <template v-if="selectionDuration">
+            <span class="file-browser-status-bar__separator">·</span>
+            <span>{{ t('mediaDetails.totalDuration', { duration: selectionDuration }) }}</span>
+          </template>
         </span>
         <Popover v-model:open="showItemsPopoverOpen">
           <PopoverAnchor as-child>
             <div class="file-browser-status-bar__actions">
+              <Button
+                v-if="canRestoreSelection"
+                class="file-browser-status-bar__button"
+                :title="t('recycleBin.restore')"
+                @click="handleAction('restore')"
+              >
+                <RotateCcwIcon :size="14" />
+                <span>{{ t('recycleBin.restore') }}</span>
+              </Button>
               <div class="file-browser-status-bar__actions--expanded">
                 <Button
                   variant="ghost"
-                  size="sm"
                   class="file-browser-status-bar__button"
-                  :title="t('showItems')"
+                  :title="t('common.showItems')"
                   @click="showItemsPopoverOpen = true"
                 >
                   <EyeIcon :size="14" />
-                  <span class="file-browser-status-bar__button-text">{{ t('showItems') }}</span>
+                  <span class="file-browser-status-bar__button-text">{{ t('common.showItems') }}</span>
                 </Button>
 
                 <Button
                   variant="ghost"
-                  size="sm"
                   class="file-browser-status-bar__button"
                   :title="t('shortcuts.selectAllItemsInCurrentDirectory')"
                   @click="emit('selectAll')"
@@ -332,7 +358,6 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
 
                 <Button
                   variant="ghost"
-                  size="sm"
                   class="file-browser-status-bar__button"
                   :title="t('fileBrowser.deselectAll')"
                   @click="emit('deselectAll')"
@@ -345,17 +370,17 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
                   <DropdownMenuTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="sm"
                       class="file-browser-status-bar__button"
-                      :title="t('menu')"
+                      :title="t('common.menu')"
                     >
                       <MenuIcon :size="14" />
-                      <span class="file-browser-status-bar__button-text">{{ t('menu') }}</span>
+                      <span class="file-browser-status-bar__button-text">{{ t('common.menu') }}</span>
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
                     align="end"
                     side="top"
+                    data-file-selection-menu
                     class="file-browser-status-bar__menu"
                   >
                     <FileBrowserActionsMenu
@@ -383,9 +408,8 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
                   <DropdownMenuTrigger as-child>
                     <Button
                       variant="ghost"
-                      size="sm"
                       class="file-browser-status-bar__button"
-                      :title="t('actions')"
+                      :title="t('common.actions')"
                     >
                       <EllipsisVerticalIcon :size="16" />
                     </Button>
@@ -393,11 +417,12 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
                   <DropdownMenuContent
                     align="end"
                     side="top"
+                    data-file-selection-menu
                     class="file-browser-status-bar__dropdown"
                   >
                     <DropdownMenuItem @click="openCollapsedPopover">
                       <EyeIcon :size="14" />
-                      {{ t('showItems') }}
+                      {{ t('common.showItems') }}
                     </DropdownMenuItem>
                     <DropdownMenuItem @click="emit('selectAll')">
                       <CheckCheckIcon :size="14" />
@@ -438,7 +463,7 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
               <div class="file-browser-status-bar__filter-wrapper">
                 <Input
                   v-model="itemsFilterQuery"
-                  :placeholder="t('filter.filter')"
+                  :placeholder="t('filter.placeholder')"
                   class="file-browser-status-bar__filter-input"
                 />
               </div>
@@ -473,7 +498,7 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
                     v-if="displayedEntries.length === 0"
                     class="file-browser-status-bar__no-items"
                   >
-                    {{ t('fileBrowser.noMatchingItems') }}
+                    {{ t('common.noMatchingItems') }}
                   </div>
                 </div>
               </ScrollArea>
@@ -483,10 +508,10 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
       </template>
       <template v-else>
         <span v-if="isFiltered">
-          {{ t('fileBrowser.showingFiltered', { hidden: hiddenCount, total: totalCount }) }}
+          {{ t('fileBrowser.itemCountWithHidden', { hidden: hiddenCount, count: totalCount }) }}
         </span>
         <span v-else>
-          {{ t('fileBrowser.itemsTotal', { count: totalCount }) }}
+          {{ t('common.itemCount', { count: totalCount }) }}
         </span>
       </template>
     </div>
@@ -513,13 +538,13 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
   background:
     linear-gradient(
       90deg,
-      hsl(var(--primary) / 30%) 0%,
-      hsl(var(--primary) / 14%) 36px,
-      hsl(var(--primary) / 5%) 72px,
+      hsl(var(--active-pane-glow) / 30%) 0%,
+      hsl(var(--active-pane-glow) / 14%) 36px,
+      hsl(var(--active-pane-glow) / 5%) 72px,
       transparent 112px
     ),
     hsl(var(--background-2));
-  box-shadow: inset 0 0 28px hsl(var(--primary) / 16%);
+  box-shadow: inset 0 0 28px hsl(var(--active-pane-glow) / 16%);
 }
 
 .file-browser-status-bar__active-pane-indicator {
@@ -531,15 +556,15 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
     circle at center,
     hsl(0deg 0% 100%) 0%,
     hsl(0deg 0% 100% / 85%) 18%,
-    hsl(var(--primary)) 55%,
-    hsl(var(--primary)) 100%
+    hsl(var(--active-pane-glow)) 55%,
+    hsl(var(--active-pane-glow)) 100%
   );
   box-shadow:
     0 0 2px hsl(0deg 0% 100% / 95%),
-    0 0 4px hsl(var(--primary)),
-    0 0 8px hsl(var(--primary)),
-    0 0 14px 3px hsl(var(--primary) / 95%),
-    0 0 24px 8px hsl(var(--primary) / 75%);
+    0 0 4px hsl(var(--active-pane-glow)),
+    0 0 8px hsl(var(--active-pane-glow)),
+    0 0 14px 3px hsl(var(--active-pane-glow) / 95%),
+    0 0 24px 8px hsl(var(--active-pane-glow) / 75%);
   filter: blur(1px);
 }
 

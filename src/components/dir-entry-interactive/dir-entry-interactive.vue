@@ -13,23 +13,26 @@ import FileBrowserRenameDialog from '@/modules/navigator/components/file-browser
 import FileBrowserNewItemDialog from '@/modules/navigator/components/file-browser/file-browser-new-item-dialog.vue';
 import FileBrowserConflictDialog from '@/modules/navigator/components/file-browser/file-browser-conflict-dialog.vue';
 import FileBrowserTopLevelConflictDialog from '@/modules/navigator/components/file-browser/file-browser-top-level-conflict-dialog.vue';
-import PermanentDeleteConfirmDialog from '@/modules/navigator/components/file-browser/permanent-delete-confirm-dialog.vue';
+import DeleteConfirmDialog from '@/modules/navigator/components/file-browser/delete-confirm-dialog.vue';
 import { useDirEntryActions } from '@/composables/use-dir-entry-actions';
 import { CONTEXT_MENU_OPEN_COUNT_KEY } from './index';
 import type { DirEntry } from '@/types/dir-entry';
 import type { DriveEntryMetadata } from '@/types/drive-info';
 import { getPathDisplayName } from '@/utils/normalize-path';
 import { useMiddleMouseClick } from '@/composables/use-middle-mouse-click';
+import { createPathDirEntry } from '@/utils/create-path-dir-entry';
 
 const props = withDefaults(defineProps<{
   path: string;
   isFile?: boolean;
+  menuEntries?: DirEntry[];
   disableDestructiveActions?: boolean;
   disableDropTarget?: boolean;
   isCurrentDirectoryContext?: boolean;
   driveMetadata?: DriveEntryMetadata | null;
 }>(), {
   isFile: false,
+  menuEntries: undefined,
   disableDestructiveActions: false,
   disableDropTarget: false,
   isCurrentDirectoryContext: false,
@@ -48,11 +51,11 @@ const {
   handleTopLevelNameConflictRename,
   handleTopLevelNameConflictMerge,
   handleTopLevelNameConflictCancel,
-  permanentDeleteConfirm,
+  deleteConfirm,
 } = useDirEntryActions();
 
-const permanentDeleteIsOpen = permanentDeleteConfirm.isOpen;
-const permanentDeletePendingEntries = permanentDeleteConfirm.pendingEntries;
+const deleteIsOpen = deleteConfirm.isOpen;
+const deletePendingPaths = deleteConfirm.pendingPaths;
 
 const contextMenuOpenCount = inject(CONTEXT_MENU_OPEN_COUNT_KEY, null);
 const showContextMenuContent = ref(false);
@@ -66,7 +69,7 @@ const newItemDialogType = ref<'file' | 'directory'>('directory');
 const newItemTargetPaths = ref<string[]>([]);
 const isConflictDialogMounted = useMountedOnceOpened(() => conflictDialogState.value.isOpen);
 const isTopLevelConflictDialogMounted = useMountedOnceOpened(() => topLevelNameConflictDialogState.value.isOpen);
-const isPermanentDeleteDialogMounted = useMountedOnceOpened(() => permanentDeleteIsOpen.value);
+const isDeleteDialogMounted = useMountedOnceOpened(() => deleteIsOpen.value);
 
 function useMountedOnceOpened(isOpen: () => boolean) {
   const isMounted = ref(false);
@@ -111,28 +114,7 @@ onBeforeUnmount(() => {
   }
 });
 
-const dirEntry = computed<DirEntry>(() => {
-  const name = getPathDisplayName(props.path) || props.path;
-  const lastDotIndex = name.lastIndexOf('.');
-  const ext = props.isFile && lastDotIndex > 0 ? name.substring(lastDotIndex + 1) : null;
-
-  return {
-    name,
-    ext,
-    path: props.path,
-    size: 0,
-    item_count: null,
-    modified_time: 0,
-    accessed_time: 0,
-    created_time: 0,
-    mime: null,
-    is_file: props.isFile,
-    is_dir: !props.isFile,
-    is_symlink: false,
-    is_hidden: name.startsWith('.'),
-    drive_metadata: props.driveMetadata,
-  };
-});
+const dirEntry = computed<DirEntry>(() => createPathDirEntry(props.path, props.isFile, props.driveMetadata));
 
 const startMiddleMouseClick = useMiddleMouseClick();
 
@@ -224,7 +206,7 @@ function handleNewItemCancel() {
     </ContextMenuTrigger>
     <DirEntryContextMenu
       v-if="showContextMenuContent"
-      :entries="[dirEntry]"
+      :entries="props.menuEntries ?? [dirEntry]"
       :disable-destructive-actions="props.disableDestructiveActions"
       :is-current-directory-context="props.isCurrentDirectoryContext"
       @rename="handleRename"
@@ -276,12 +258,14 @@ function handleNewItemCancel() {
     @cancel="handleTopLevelNameConflictCancel"
   />
 
-  <PermanentDeleteConfirmDialog
-    v-if="isPermanentDeleteDialogMounted"
-    :open="permanentDeleteIsOpen"
-    :entries="permanentDeletePendingEntries"
-    @update:open="permanentDeleteConfirm.handleOpenChange"
-    @confirm="permanentDeleteConfirm.handleConfirm"
+  <DeleteConfirmDialog
+    v-if="isDeleteDialogMounted"
+    :open="deleteIsOpen"
+    :paths="deletePendingPaths"
+    :protected-items="deleteConfirm.isProtected.value"
+    :trash-unavailable="deleteConfirm.isTrashUnavailable.value"
+    @update:open="deleteConfirm.handleOpenChange"
+    @confirm="deleteConfirm.handleConfirm"
   />
 </template>
 

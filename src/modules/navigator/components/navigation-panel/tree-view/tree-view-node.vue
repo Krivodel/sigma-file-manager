@@ -29,7 +29,7 @@ const { showProhibitedDragCursor } = useProhibitedDragCursor();
 const entry = computed(() => props.row.entry);
 
 const displayName = computed(() => {
-  return entry.value.name || getPathDisplayName(entry.value.path, t) || entry.value.path;
+  return props.row.label || entry.value.name || getPathDisplayName(entry.value.path, t) || entry.value.path;
 });
 
 const isActive = computed(() => {
@@ -40,7 +40,7 @@ const isActive = computed(() => {
 });
 
 const isVirtualDirectory = computed(() => isVirtualDirectoryPath(entry.value.path));
-const isDragProhibited = computed(() => props.row.depth === 0 || isVirtualDirectory.value);
+const isDragProhibited = computed(() => props.row.isRoot || isVirtualDirectory.value);
 
 const { iconSrc, fallbackIconComponent, iconRevealClass } = useNavigatorItemIcon({
   path: () => entry.value.path,
@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
           class="tree-view-node__icon"
           :class="iconRevealClass"
         />
-        <span class="tree-view-node__name">{{ displayName }}</span>
+        <span class="tree-view-node__name"><bdi>{{ displayName }}</bdi></span>
       </div>
     </DirEntryInteractive>
   </div>
@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
 }
 
 .tree-view-node__chevron-icon {
-  transition: transform 0.15s ease;
+  transition: transform var(--motion-quick) var(--motion-ease);
 }
 
 .tree-view-node__chevron-icon--expanded {

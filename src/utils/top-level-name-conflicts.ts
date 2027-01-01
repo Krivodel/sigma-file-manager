@@ -39,32 +39,21 @@ export function splitTopLevelSamePathSources(
   };
 }
 
+export function haveDuplicateNames(sourcePaths: string[]): boolean {
+  const names = new Set(sourcePaths.map(sourcePath => getPathLeafName(sourcePath).toLowerCase()));
+  return names.size < sourcePaths.length;
+}
+
 export async function getTopLevelNameConflicts(
   sourcePaths: string[],
   destinationPath: string,
 ): Promise<TopLevelNameConflictItem[]> {
-  const conflictItems = await Promise.all(sourcePaths.map(async (sourcePath) => {
-    const name = getPathLeafName(sourcePath);
+  if (sourcePaths.length === 0) {
+    return [];
+  }
 
-    if (!name) {
-      return null;
-    }
-
-    const targetPath = joinPath(destinationPath, name);
-    const exists = await invoke<boolean>('path_exists', {
-      path: targetPath,
-    });
-
-    if (!exists) {
-      return null;
-    }
-
-    return {
-      sourcePath,
-      destinationPath: targetPath,
-      name,
-    };
-  }));
-
-  return conflictItems.filter((item): item is TopLevelNameConflictItem => item !== null);
+  return await invoke<TopLevelNameConflictItem[]>('existing_transfer_targets', {
+    sources: sourcePaths,
+    destination: destinationPath,
+  });
 }

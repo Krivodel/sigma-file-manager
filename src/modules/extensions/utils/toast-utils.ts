@@ -3,10 +3,10 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import { markRaw } from 'vue';
+import { BlocksIcon } from '@lucide/vue';
 import { toast, ToastStatic } from '@/components/ui/toaster';
 import { i18n } from '@/localization';
 import { useExtensionsStorageStore } from '@/stores/storage/extensions';
-import { openSettingsTab } from '@/modules/settings/utils/open-settings';
 import type { ExtensionManifest } from '@/types/extension';
 import type { InvalidCustomBinary } from '@/modules/extensions/utils/binary-health-check';
 import type { BinarySetupRowState } from '@/modules/extensions/utils/extension-binary-setup-state';
@@ -15,6 +15,8 @@ import {
   getBinaryDownloadCount, clearBinaryDownloadCount,
   getBinaryReuseCount, clearBinaryReuseCount,
 } from '@/modules/extensions/api';
+
+const EXTENSION_READY_HINT_DURATION_MS = 10000;
 
 export function getExtensionDisplayName(extensionId: string, fallbackName?: string): string {
   if (fallbackName) {
@@ -29,7 +31,7 @@ export function getExtensionDisplayName(extensionId: string, fallbackName?: stri
 export function getExtensionToastTitle(extensionId: string, fallbackName?: string): string {
   const { t } = i18n.global;
   const extensionName = getExtensionDisplayName(extensionId, fallbackName);
-  return `${t('featureExtension')} | ${extensionName}`;
+  return `${t('extensions.extension')} | ${extensionName}`;
 }
 
 export function getExtensionToastIconPath(extensionId: string): string | undefined {
@@ -111,19 +113,65 @@ export function getExtensionReadyDescription(
     useManagedDownload: storageStore.getBinaryPathPreference(binaryDefinition.id).mode !== 'custom',
   }));
   const hasCustomPath = rows.some(row => !row.useManagedDownload);
-  const handlingMessage = getBinarySetupSavedMessage(rows);
-  const handlingDescription = t(handlingMessage.key, handlingMessage.params);
+  const descriptions: string[] = [];
 
-  if (options.reuseCount > 0 && !hasCustomPath) {
-    return t('extensions.reusedDependencies', { count: options.reuseCount });
+  if (options.reuseCount > 0) {
+    descriptions.push(t('extensions.reusedDependencies', { count: options.reuseCount }));
   }
 
-  if (options.reuseCount > 0 && hasCustomPath) {
-    const reuseDescription = t('extensions.reusedDependencies', { count: options.reuseCount });
-    return `${reuseDescription} ${handlingDescription}`;
+  if (hasCustomPath) {
+    const handlingMessage = getBinarySetupSavedMessage(rows);
+    descriptions.push(t(handlingMessage.key, handlingMessage.params));
   }
 
-  return handlingDescription;
+  return descriptions.join(' ');
+}
+
+export type ExtensionReadyCommand = {
+  title: string;
+  run: () => Promise<unknown>;
+};
+
+/** Shown after a new install, so it has to say how to start using the extension. */
+export function showExtensionReadyToast(extensionId: string, primaryCommand?: ExtensionReadyCommand): void {
+  const storageStore = useExtensionsStorageStore();
+  const manifest = storageStore.extensionsData.installedExtensions[extensionId]?.manifest;
+  const worksOnSelectedFiles = (manifest?.contributes?.contextMenu?.length ?? 0) > 0;
+
+  if (!primaryCommand && !worksOnSelectedFiles) {
+    showDependenciesInstalledToast(extensionId);
+    return;
+  }
+
+  clearBinaryDownloadCount(extensionId);
+  clearBinaryReuseCount(extensionId);
+
+  const { t } = i18n.global;
+  const toastId = `ext-ready-${extensionId}`;
+  const command = worksOnSelectedFiles ? undefined : primaryCommand;
+
+  toast.custom(markRaw(ToastStatic), {
+    id: toastId,
+    duration: EXTENSION_READY_HINT_DURATION_MS,
+    componentProps: {
+      data: {
+        title: getExtensionToastTitle(extensionId),
+        subtitle: t('extensions.api.extensionReady'),
+        description: worksOnSelectedFiles
+          ? t('extensions.readyContextMenuHint')
+          : t('extensions.readyCommandHint'),
+        actionText: command?.title,
+        onAction: () => {
+          toast.dismiss(toastId);
+          command?.run().catch((error) => {
+            console.error(`Failed to run the main command of ${extensionId}:`, error);
+          });
+        },
+        extensionId,
+        extensionIconPath: getExtensionToastIconPath(extensionId),
+      },
+    },
+  });
 }
 
 export function showDependenciesInstalledToast(extensionId: string): void {
@@ -167,11 +215,19 @@ export function manifestContributesThemes(manifest: ExtensionManifest): boolean 
   return (manifest.contributes?.themes?.length ?? 0) > 0;
 }
 
+function getThemesInstalledToastId(extensionId: string): string {
+  return `ext-themes-installed-${extensionId}`;
+}
+
+export function dismissThemesInstalledToast(extensionId: string): void {
+  toast.dismiss(getThemesInstalledToastId(extensionId));
+}
+
 export function showThemesInstalledToast(extensionId: string, manifest: ExtensionManifest): void {
   if (!manifestContributesThemes(manifest)) return;
 
   const { t } = i18n.global;
-  const toastId = `ext-themes-installed-${extensionId}`;
+  const toastId = getThemesInstalledToastId(extensionId);
 
   toast.custom(markRaw(ToastStatic), {
     category: 'extensions',
@@ -181,12 +237,12 @@ export function showThemesInstalledToast(extensionId: string, manifest: Extensio
       data: {
         title: getExtensionToastTitle(extensionId),
         subtitle: t('extensions.themesInstalled'),
-        actionText: t('openSettings'),
-        onAction: () => {
+        actionText: t('common.openSettings'),
+        onAction: async () => {
           toast.dismiss(toastId);
-          void openSettingsTab('appearance');
+          const { openSettingsTab } = await import('@/modules/settings/utils/open-settings');
+          await openSettingsTab('appearance');
         },
-        onDismiss: () => toast.dismiss(toastId),
         extensionId,
         extensionIconPath: getExtensionToastIconPath(extensionId),
       },
@@ -204,6 +260,7 @@ export function showExtensionNoLongerAvailableToast(extensionId: string, extensi
     duration: 5000,
     componentProps: {
       data: {
+        type: 'warning',
         title: getExtensionToastTitle(extensionId, extensionName),
         subtitle: t('extensions.noLongerAvailable'),
         description: t('extensions.removedBecauseUnapproved'),
@@ -246,7 +303,8 @@ export function showBinaryEditBlockedToast(): void {
     duration: Infinity,
     componentProps: {
       data: {
-        title: t('featureExtension'),
+        type: 'warning',
+        title: t('extensions.extension'),
         subtitle: t('extensions.binaries.editBlockedWhileInstalling'),
       },
     },
@@ -284,7 +342,7 @@ export function showBinarySetupSavedToast(
   const message = getBinarySetupSavedMessage(rows);
   const title = extensionId?.trim()
     ? getExtensionToastTitle(extensionId)
-    : `${t('featureExtension')} | ${t('extensions.tabs.dependencies')}`;
+    : `${t('extensions.extension')} | ${t('extensions.tabs.dependencies')}`;
 
   toast.custom(markRaw(ToastStatic), {
     category: 'extensions',
@@ -292,6 +350,7 @@ export function showBinarySetupSavedToast(
     duration: Infinity,
     componentProps: {
       data: {
+        icon: BlocksIcon,
         title,
         subtitle: t(message.key, message.params),
         extensionId,
@@ -323,7 +382,8 @@ export function showInvalidCustomBinaryToasts(invalidBinaries: InvalidCustomBina
       duration: Infinity,
       componentProps: {
         data: {
-          title: t('featureExtension'),
+          type: 'error',
+          title: t('extensions.extension'),
           subtitle: t('extensions.binaries.invalidPathTitle', { name: binaryName }),
           description: t('extensions.binaries.invalidPathDescription'),
           actionText: t('extensions.binaries.fixBinaryPath'),
@@ -334,7 +394,6 @@ export function showInvalidCustomBinaryToasts(invalidBinaries: InvalidCustomBina
               void openExtensionsBinaryEdit(targetExtensionId);
             }
           },
-          onDismiss: () => toast.dismiss(toastId),
         },
       },
     });

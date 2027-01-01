@@ -32,16 +32,16 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
 .sigma-ui-combobox-input {
   display: flex;
   width: 100%;
-  height: 2.25rem;
+  height: var(--control-height);
   padding: 0.25rem 0.75rem;
   border: 1px solid hsl(var(--border));
   border-radius: 0.375rem;
   background-color: transparent;
   font-size: 0.875rem;
   line-height: 1.25rem;
-  transition-duration: 150ms;
+  transition-duration: var(--motion-quick);
   transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: var(--motion-ease);
 }
 
 .sigma-ui-combobox-input:focus-visible {

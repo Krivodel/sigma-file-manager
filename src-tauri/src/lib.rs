@@ -14,28 +14,54 @@ mod clipboard_watcher;
 mod copy_move_job;
 mod default_file_manager;
 mod delete_job;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod device_removal;
 mod dir_reader;
 mod dir_size;
 mod dir_watcher;
+mod disk_space;
+mod elevated_process;
+mod elevated_transfer;
 mod extensions;
+mod file_dialog;
 mod file_operations;
+mod file_unlock;
 mod global_search;
+#[cfg(windows)]
+mod guarded_path;
 mod image_thumbnails;
 mod input_simulation;
+mod interrupted_transfers;
+mod keep_awake;
 mod lan_share;
 mod link_operations;
+mod main_window;
 mod main_window_state;
+mod media_details;
+mod open_folder;
 mod open_with;
+mod permanent_delete;
 mod process_runner;
+mod raw_image_preview;
+mod recycle_bin;
+#[cfg(windows)]
+mod shell_threads;
+#[cfg(windows)]
+mod shell_thumbnail;
+mod startup_reveal;
 mod startup_storage_bootstrap;
 mod system_clipboard;
 mod system_icons;
 mod system_tray;
 mod terminal;
+mod transfer_queue;
 #[cfg(windows)]
 mod url_drop;
 mod user_storage_files_config;
 pub mod utils;
+#[cfg(windows)]
+mod virtual_files;
+mod web_mark;
 mod webview_compositing;
 mod windows_installation;
 #[cfg(windows)]
@@ -62,6 +88,10 @@ fn handle_auxiliary_window_close_requested(window: &tauri::Window, api: &tauri::
 
     if label == "print-view" {
         let _ = window.emit_to("print-view", PRINT_VIEW_NATIVE_CLOSE_REQUESTED_EVENT, ());
+    }
+
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
     }
 
     let _ = window.hide();
@@ -156,8 +186,26 @@ fn delegate_shell_namespace_paths(paths: &[String]) {
     }
 }
 
+fn is_file_dialog_window(label: &str) -> bool {
+    #[cfg(windows)]
+    {
+        file_dialog::is_file_dialog_window(label)
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = label;
+        false
+    }
+}
+
 fn launched_from_autostart(args: &[String]) -> bool {
     args.iter().any(|arg| arg == SIGMA_AUTOSTART_CLI_FLAG)
+}
+
+#[cfg(windows)]
+fn launched_for_file_dialog(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == file_dialog::LAUNCH_FLAG)
 }
 
 fn build_launch_context(
@@ -204,12 +252,26 @@ fn configure_webview_hide_pdf_more_settings(window: tauri::WebviewWindow) {
     }
 }
 
+/// Paths a later launch asked to open while SFM was running without its main window (started
+/// for a file dialog). The main window opens them once it has loaded.
+#[cfg(windows)]
+static MAIN_WINDOW_LAUNCH_CONTEXT: std::sync::Mutex<Option<LaunchContext>> =
+    std::sync::Mutex::new(None);
+
 #[tauri::command]
 fn get_launch_context() -> LaunchContext {
-    let raw_args: Vec<String> = std::env::args().collect();
-
     #[cfg(windows)]
     {
+        let deferred_launch_context = MAIN_WINDOW_LAUNCH_CONTEXT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(launch_context) = deferred_launch_context {
+            return launch_context;
+        }
+        let raw_args: Vec<String> = std::env::args()
+            .filter(|arg| arg != file_dialog::LAUNCH_FLAG)
+            .collect();
         let filter_result = filter_shell_namespace_args(raw_args);
         let had_delegated_shell_paths = filter_result.had_delegated_paths();
         build_launch_context(
@@ -221,23 +283,47 @@ fn get_launch_context() -> LaunchContext {
     }
     #[cfg(not(windows))]
     {
-        build_launch_context(raw_args, None, false, false)
+        build_launch_context(std::env::args().collect(), None, false, false)
     }
+}
+
+/// The main window may not be there yet: it is created on demand after a start for a file dialog.
+fn send_to_main_window(app: &tauri::AppHandle, launch_context: LaunchContext) {
+    #[cfg(windows)]
+    if app.get_webview_window(main_window::LABEL).is_none() {
+        *MAIN_WINDOW_LAUNCH_CONTEXT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(launch_context);
+        return;
+    }
+    let _ = app.emit("app-launch-args", launch_context);
+}
+
+pub(crate) fn open_path_in_main_window(app: &tauri::AppHandle, path: String) {
+    let executable = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    send_to_main_window(
+        app,
+        build_launch_context(vec![executable, path], None, false, false),
+    );
+    system_tray::focus_main_window(app);
 }
 
 fn handle_second_instance(app: &tauri::AppHandle, argv: Vec<String>, cwd: String) {
     #[cfg(windows)]
     {
+        // The dialog DLL started a second copy while this one was still opening its pipe.
+        if launched_for_file_dialog(&argv) {
+            return;
+        }
+
         let filter_result = filter_shell_namespace_args(argv);
         delegate_shell_namespace_paths(&filter_result.delegated_paths);
         let has_filesystem_paths = filter_result.filtered_args.len() > 1;
         let should_focus = has_filesystem_paths
             || filter_result.had_absorbed_paths
             || !filter_result.had_delegated_paths();
-
-        if should_focus {
-            system_tray::focus_main_window(app);
-        }
 
         if has_filesystem_paths {
             let had_delegated_shell_paths = filter_result.had_delegated_paths();
@@ -247,7 +333,11 @@ fn handle_second_instance(app: &tauri::AppHandle, argv: Vec<String>, cwd: String
                 filter_result.had_absorbed_paths,
                 had_delegated_shell_paths,
             );
-            let _ = app.emit("app-launch-args", launch_context);
+            send_to_main_window(app, launch_context);
+        }
+
+        if should_focus {
+            system_tray::focus_main_window(app);
         }
     }
 
@@ -265,6 +355,13 @@ fn handle_second_instance(app: &tauri::AppHandle, argv: Vec<String>, cwd: String
     tauri_runtime_cef::cef_entry_point
 )]
 pub fn run() {
+    #[cfg(windows)]
+    if let Some(exit_code) = file_unlock::run_helper_if_requested()
+        .or_else(elevated_transfer::run_helper_if_requested)
+    {
+        std::process::exit(exit_code);
+    }
+
     #[cfg(all(feature = "cef", target_os = "linux"))]
     if let Err(message) = check_cef_display() {
         eprintln!("{message}");
@@ -274,17 +371,24 @@ pub fn run() {
     app_dirs::prepare_isolated_environment();
     let mut context = tauri::generate_context!();
     app_dirs::apply_portable_mode(&mut context);
+    #[cfg(windows)]
+    if launched_for_file_dialog(&std::env::args().collect::<Vec<_>>()) {
+        main_window::defer_creation(&mut context);
+    }
 
     let mut window_state_plugin = tauri_plugin_window_state::Builder::default()
         .with_state_flags(main_window_state::state_flags())
-        .with_denylist(&["quick-view"])
-        .skip_initial_state("main");
+        .with_filter(|label| !is_file_dialog_window(label))
+        .skip_initial_state("main")
+        .skip_initial_state(main_window_state::QUICK_VIEW_WINDOW_LABEL);
     if let Some(window_state_file) = app_dirs::window_state_file_override() {
         window_state_plugin = window_state_plugin.with_filename(window_state_file);
     }
 
     let mut builder = tauri::Builder::default()
-        .manage(startup_storage_bootstrap::StartupStorageBootstrapState::default());
+        .manage(app_updater::Updater::default())
+        .manage(startup_storage_bootstrap::StartupStorageBootstrapState::default())
+        .manage(startup_reveal::StartupRevealState::default());
     // An isolated e2e instance must not hand its launch over to (or focus) an
     // installed SFM that is already running with the real data.
     if !app_dirs::is_isolated() {
@@ -306,6 +410,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(window_state_plugin.build())
+        .plugin(main_window_state::quick_view_frame_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_dialog::init())
@@ -318,23 +423,40 @@ pub fn run() {
             configure_webview_hide_pdf_more_settings,
             get_launch_context,
             startup_storage_bootstrap::get_startup_storage_bootstrap,
+            startup_reveal::reveal_main_window_with_splash,
             default_file_manager::default_file_manager_available,
+            file_dialog::file_dialog_integration_status,
+            file_dialog::set_file_dialog_integration,
+            file_dialog::file_dialog_prelaunch,
+            file_dialog::file_dialog_get_session,
+            file_dialog::file_dialog_show_window,
+            file_dialog::file_dialog_answer,
+            file_dialog::file_dialog_free_path,
+            file_dialog::file_dialog_open_in_main_window,
             default_file_manager::is_default_file_manager,
             default_file_manager::set_default_file_manager,
             app_updater::check_for_updates,
             app_updater::download_release_installer,
+            app_updater::open_release_installer,
             app_updater::app_updates_managed_externally,
             webview_compositing::webview_compositing_disabled,
             system_tray::reload_webview,
+            system_tray::quit_after_main_window_closed,
+            system_tray::quit_now,
+            system_tray::keep_running,
             system_tray::update_tray_shortcut,
+            dir_reader::list_server_shares,
             dir_reader::read_dir,
             dir_reader::read_dir_with_timeout,
             dir_reader::get_dir_entry_with_timeout,
             dir_reader::get_link_metadata_batch,
+            dir_reader::get_outdated_file_details,
             dir_reader::get_dir_item_counts_batch,
             dir_reader::resolve_windows_directory_shortcut,
             dir_reader::get_system_drives,
             dir_reader::get_parent_dir,
+            dir_reader::directory_is_accessible,
+            dir_reader::existing_transfer_targets,
             dir_reader::path_exists,
             dir_reader::path_is_regular_file,
             dir_reader::path_exists_with_timeout,
@@ -343,11 +465,11 @@ pub fn run() {
             dir_reader::path_comparison_volume_roots,
             dir_reader::get_mountable_devices,
             dir_reader::mount_drive,
-            dir_reader::unmount_drive,
             dir_reader::disconnect_drive,
             dir_reader::mount_network_share,
             dir_size::get_dir_size,
             dir_size::get_dir_sizes_batch,
+            dir_size::get_saved_dir_sizes,
             dir_size::get_dir_size_progress,
             dir_size::get_active_calculations,
             dir_size::invalidate_dir_size_cache,
@@ -357,48 +479,75 @@ pub fn run() {
             dir_size::pin_dir_sizes,
             dir_size::unpin_dir_sizes,
             file_operations::check_conflicts,
-            file_operations::commands::copy_items,
-            file_operations::commands::ensure_directory,
-            file_operations::commands::move_items,
-            file_operations::restore_moved_items,
-            file_operations::commands::rename_item,
-            file_operations::commands::delete_items,
-            file_operations::commands::create_item,
+            file_operations::copy_items,
+            file_operations::ensure_directory,
+            file_operations::move_items,
+            file_operations::rename_item,
+            file_operations::create_items,
+            file_unlock::find_locking_processes,
+            file_unlock::end_locking_processes,
+            file_unlock::close_locking_handles,
             link_operations::create_links,
             archive::jobs::start_archive_job,
             archive::jobs::cancel_archive_job,
             archive::jobs::check_extract_conflicts,
+            archive::jobs::check_extract_entries_conflicts,
+            archive::session::unlock_archive,
+            archive::session::copy_archive_entries_to_temp,
             archive::encoding::check_archive,
+            transfer_queue::configure_transfers,
+            transfer_queue::list_copy_move_jobs,
+            interrupted_transfers::list_interrupted_transfers,
+            interrupted_transfers::discard_interrupted_transfer,
+            transfer_queue::set_copy_move_jobs_paused,
+            transfer_queue::move_queued_copy_move_job,
+            transfer_queue::start_queued_copy_move_job,
             copy_move_job::start_copy_move_job,
+            copy_move_job::undo_file_operation,
+            copy_move_job::read_rename_targets,
+            copy_move_job::rename_items,
+            copy_move_job::retry_as_administrator,
             copy_move_job::cancel_copy_move_job,
             #[cfg(windows)]
             url_drop::respond_external_drop,
             delete_job::recycle_bin_unavailable_paths,
-            delete_job::restore_trashed_items,
             delete_job::start_delete_job,
             delete_job::cancel_delete_job,
+            recycle_bin::commands::read_recycle_bin,
+            recycle_bin::commands::is_recycle_bin_empty,
+            recycle_bin::commands::restore_recycle_bin_items,
+            recycle_bin::commands::start_recycle_bin_delete_job,
             global_search::global_search_init,
             global_search::global_search_get_status,
             global_search::global_search_start_scan,
             global_search::global_search_cancel_scan,
-            global_search::global_search_index_paths,
             global_search::global_search_query,
             global_search::global_search_query_paths,
+            global_search::global_search_watch_folders,
             image_thumbnails::cache_video_thumbnail,
             image_thumbnails::generate_image_thumbnail,
-            image_thumbnails::read_image_dimensions,
+            image_thumbnails::generate_shell_thumbnail,
+            image_thumbnails::has_shell_thumbnail_handler,
+            image_thumbnails::get_image_dimensions,
+            media_details::get_media_details,
+            media_details::cancel_media_details,
+            image_thumbnails::generate_image_view,
             image_thumbnails::get_cached_video_thumbnail,
-            open_with::commands::get_associated_programs,
+            open_with::get_associated_programs,
             open_with::open_with_program,
+            open_with::open_picture_with_neighbors,
             open_with::open_with_default,
             open_with::open_native_open_with_dialog,
-            open_with::commands::get_shell_context_menu,
+            open_with::get_shell_context_menu,
             open_with::invoke_shell_context_menu_item,
-            open_with::commands::get_modern_context_menu,
+            open_with::get_modern_context_menu,
             open_with::invoke_modern_context_menu_item,
             open_with::open_native_properties,
+            open_with::set_skipped_shell_extensions,
             system_clipboard::set_system_clipboard_files,
             system_clipboard::read_system_clipboard_files,
+            system_clipboard::stage_system_clipboard_virtual_files,
+            system_clipboard::discard_staged_virtual_files,
             system_clipboard::clear_system_clipboard_files,
             system_clipboard::read_system_clipboard_image_info,
             system_clipboard::save_system_clipboard_image_to_temp,
@@ -463,7 +612,10 @@ pub fn run() {
             extensions::get_shared_binaries_base_dir,
             extensions::fetch_github_tags,
             extensions::fetch_url_text,
+            extensions::get_remote_file_size,
+            background_sources::list_cached_backgrounds,
             background_sources::resolve_background_source_to_cache,
+            background_sources::download_custom_background,
             background_sources::download_url_to_path,
             background_sources::copy_files_to_backgrounds,
             lan_share::start_lan_share,
@@ -476,19 +628,27 @@ pub fn run() {
                 if window.label() == "main" {
                     let _ = window.hide();
                     api.prevent_close();
+                } else if is_file_dialog_window(window.label()) {
+                    #[cfg(windows)]
+                    file_dialog::handle_close_requested(window, api);
                 } else {
                     handle_auxiliary_window_close_requested(window, api);
                 }
             }
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "main" {
-                    tokio::spawn(async { lan_share::stop_lan_share().await.ok() });
+                    tauri::async_runtime::spawn(async { lan_share::stop_lan_share().await.ok() });
                 }
             }
         })
         .on_menu_event(system_tray::handle_menu_event)
-        .run(context)
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while running tauri application")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                dir_size::save_measured_sizes();
+            }
+        });
 }
 
 #[cfg(all(feature = "cef", target_os = "linux"))]
@@ -640,6 +800,13 @@ fn setup_handler(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
     {
         eprintln!("Failed to migrate legacy default file manager integration: {error}");
     }
+    std::thread::spawn(archive::session::remove_old_copies);
+    match app_dirs::app_data_dir(app.handle()) {
+        Ok(app_data_dir) => dir_size::start_saving_measured_sizes(&app_data_dir),
+        Err(error) => log::warn!("Folder sizes will not be saved: {error}"),
+    }
+    #[cfg(windows)]
+    file_dialog::setup(app.handle());
     startup_storage_bootstrap::start_preload(
         app.handle().clone(),
         app.state::<startup_storage_bootstrap::StartupStorageBootstrapState>()
@@ -654,6 +821,7 @@ fn setup_handler(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         let filter_result = filter_shell_namespace_args(raw_args.clone());
         delegate_shell_namespace_paths(&filter_result.delegated_paths);
         url_drop::setup(app.handle());
+        std::thread::spawn(virtual_files::remove_stale_staging_folders);
 
         let launched_only_with_delegated_paths = !filter_result.had_absorbed_paths
             && filter_result.had_delegated_paths()
@@ -669,7 +837,7 @@ fn setup_handler(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         main_window_state::restore_main_window_state(&main_window);
 
         if !should_hide_main_window_on_startup {
-            let _ = main_window.show();
+            startup_reveal::reveal_when_page_painted(app.handle());
         }
     }
 

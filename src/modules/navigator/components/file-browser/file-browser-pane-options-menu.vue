@@ -6,18 +6,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from '@/components/ui/dropdown-menu';
-import {
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
-} from '@/components/ui/tooltip';
+import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { Switch } from '@/components/ui/switch';
 import {
   Select,
@@ -27,26 +16,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import {
   ArrowUpDownIcon,
   BookmarkIcon,
   CheckIcon,
-  EyeOffIcon,
-  EllipsisVerticalIcon,
+  EyeIcon,
   LayersIcon,
   LayoutGridIcon,
+  ListIcon,
   RotateCcwIcon,
 } from '@lucide/vue';
 import { useNavigatorFolderSettings } from '@/modules/navigator/composables/use-navigator-folder-settings';
 import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 import type { NavigatorFolderSettingsPatch } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import NavigatorOptionsPopover from '@/modules/navigator/components/navigator-toolbar-actions/navigator-options-popover.vue';
 import NavigatorLayoutSortControls from '@/modules/navigator/components/navigator-toolbar-actions/navigator-layout-sort-controls.vue';
 import { isNavigatorGrouping } from '@/types/user-settings';
 import { NAVIGATOR_GROUPING_OPTIONS } from '@/modules/navigator/utils/navigator-grouping-options';
 import { canonicalizePath } from '@/utils/normalize-path';
+import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
 
 type LayoutType = 'list' | 'grid';
 
@@ -55,6 +45,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const userSettingsStore = useUserSettingsStore();
 const {
   applied,
   clearFolderSettings,
@@ -63,7 +54,6 @@ const {
 const canEditFolder = computed(() => Boolean(canonicalizePath(props.path)));
 const currentLayout = computed(() => applied.value.layout);
 const showHiddenFiles = computed(() => applied.value.showHiddenFiles);
-const showSystemFiles = computed(() => applied.value.showSystemFiles ?? false);
 const grouping = computed(() => applied.value.grouping);
 const groupingOptions = computed(() => NAVIGATOR_GROUPING_OPTIONS.map(option => ({
   value: option.value,
@@ -131,10 +121,6 @@ async function handleToggleHiddenFiles(checked: boolean) {
   await persistFolderPatch({ showHiddenFiles: checked });
 }
 
-async function handleToggleSystemFiles(checked: boolean) {
-  await persistFolderPatch({ showSystemFiles: checked });
-}
-
 async function handleSetAsDefault() {
   if (defaultSaved.value) {
     return;
@@ -165,211 +151,186 @@ async function handleUseGlobalSettings() {
 </script>
 
 <template>
-  <DropdownMenu v-if="canEditFolder">
-    <Tooltip>
-      <TooltipTrigger as-child>
-        <DropdownMenuTrigger as-child>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="file-browser-pane-options-menu__button"
-            :aria-label="t('settings.navigator.thisFolderOptions')"
-          >
-            <EllipsisVerticalIcon
-              :size="18"
-              class="file-browser-pane-options-menu__icon"
-            />
-          </Button>
-        </DropdownMenuTrigger>
-      </TooltipTrigger>
-      <DropdownMenuContent
-        :side="'bottom'"
-        :align="'end'"
-        class="navigator-settings-menu"
+  <NavigatorOptionsPopover
+    v-if="canEditFolder"
+    class="file-browser-pane-options-menu__button"
+    :title="t('navigator.folderOptions.title')"
+  >
+    <template #icon>
+      <LayoutGridIcon
+        :size="16"
+        class="file-browser-pane-options-menu__icon"
+      />
+    </template>
+    <Tabs
+      :model-value="currentLayout"
+      @update:model-value="handleLayoutChange"
+    >
+      <TabsList
+        class="navigator-options-popover__segments"
+        :aria-label="t('navigator.layout')"
       >
-        <ScrollArea
-          type="auto"
-          class="navigator-settings-menu__scroll"
+        <TabsTrigger value="list">
+          <ListIcon :size="16" />
+          {{ t('common.list') }}
+        </TabsTrigger>
+        <TabsTrigger value="grid">
+          <LayoutGridIcon :size="16" />
+          {{ t('common.grid') }}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+    <div class="navigator-options-popover__group">
+      <div class="navigator-options-popover__row">
+        <span class="navigator-options-popover__label">
+          <ArrowUpDownIcon
+            :size="16"
+            class="navigator-options-popover__label-icon"
+          />
+          {{ t('navigator.sorting') }}
+        </span>
+        <NavigatorLayoutSortControls
+          class="navigator-options-popover__control"
+          :sort-layout="currentLayout"
+          :sort-source="applied"
+          :path="props.path"
+          @persist="persistFolderPatch"
+        />
+      </div>
+      <div class="navigator-options-popover__row">
+        <span class="navigator-options-popover__label">
+          <LayersIcon
+            :size="16"
+            class="navigator-options-popover__label-icon"
+          />
+          {{ t('navigator.grouping.title') }}
+        </span>
+        <Select
+          :model-value="grouping"
+          @update:model-value="handleGroupingChange"
         >
-          <div class="navigator-settings-menu__scroll-content">
-            <div class="navigator-settings-menu__title">
-              {{ t('settings.navigator.thisFolderOptions') }}
+          <SelectTrigger
+            class="navigator-options-popover__select navigator-options-popover__control"
+            :aria-label="t('navigator.grouping.title')"
+          >
+            <SelectValue>
+              {{ groupingOptions.find(option => option.value === grouping)?.label }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem
+              v-for="option in groupingOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              <SelectItemText>{{ option.label }}</SelectItemText>
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <label class="navigator-options-popover__row">
+        <span class="navigator-options-popover__label">
+          <EyeIcon
+            :size="16"
+            class="navigator-options-popover__label-icon"
+          />
+          {{ t('filter.showHiddenItems') }}
+        </span>
+        <Switch
+          class="navigator-options-popover__switch"
+          :model-value="showHiddenFiles"
+          @update:model-value="handleToggleHiddenFiles"
+        />
+      </label>
+      <label class="navigator-options-popover__row">
+        <span class="navigator-options-popover__label">
+          <EyeIcon :size="16" class="navigator-options-popover__label-icon" />
+          {{ t('filter.showSystemFiles') }}
+        </span>
+        <Switch class="navigator-options-popover__switch"
+          :model-value="applied.showSystemFiles ?? false"
+          @update:model-value="persistFolderPatch({ showSystemFiles: $event })" />
+      </label>
+      <div class="navigator-options-popover__row">
+        <span class="navigator-options-popover__label">{{ t('settings.general.fileView.listDensity') }}</span>
+        <Tabs
+          class="navigator-options-popover__segments"
+          :model-value="String(userSettingsStore.userSettings.navigator.listRowHeight ?? 42)"
+          @update:model-value="userSettingsStore.set('navigator.listRowHeight', Number($event))"
+        >
+          <TabsList class="sigma-ui-tabs-list--page">
+            <TabsTrigger value="28">{{ t('settings.general.fileView.listDensitySmallest') }}</TabsTrigger>
+            <TabsTrigger value="35">{{ t('settings.general.fileView.listDensityCompact') }}</TabsTrigger>
+            <TabsTrigger value="42">{{ t('settings.general.fileView.listDensityCurrent') }}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+    </div>
+    <Collapsible
+      class="file-browser-pane-options-menu__override-section"
+      :open="hasFolderSettings || defaultSaved"
+    >
+      <CollapsibleContent>
+        <div class="file-browser-pane-options-menu__override">
+          <p class="file-browser-pane-options-menu__note">
+            {{ t('navigator.folderOptions.overridesDefaults') }}
+          </p>
+          <button
+            v-if="!isRecycleBinVirtualPath(props.path)"
+            type="button"
+            class="file-browser-pane-options-menu__action"
+            @click="handleSetAsDefault"
+          >
+            <span class="file-browser-pane-options-menu__action-swap">
+              <span
+                class="file-browser-pane-options-menu__action-face"
+                :class="{ 'is-hidden': defaultSaved }"
+              >
+                <BookmarkIcon
+                  :size="16"
+                  class="file-browser-pane-options-menu__action-icon"
+                />
+                {{ t('navigator.folderOptions.setAsDefault') }}
+              </span>
+              <span
+                class="file-browser-pane-options-menu__action-face file-browser-pane-options-menu__action-face--saved"
+                :class="{ 'is-hidden': !defaultSaved }"
+              >
+                <CheckIcon
+                  :size="16"
+                  class="file-browser-pane-options-menu__action-icon"
+                />
+                {{ t('navigator.folderOptions.savedAsDefault') }}
+              </span>
+            </span>
+          </button>
+          <div
+            class="file-browser-pane-options-menu__reset"
+            :class="{ 'is-collapsed': defaultSaved }"
+          >
+            <div class="file-browser-pane-options-menu__reset-clip">
+              <button
+                type="button"
+                class="file-browser-pane-options-menu__action"
+                :disabled="defaultSaved"
+                @click="handleUseGlobalSettings"
+              >
+                <RotateCcwIcon
+                  :size="16"
+                  class="file-browser-pane-options-menu__action-icon"
+                />
+                {{ t('navigator.folderOptions.resetToDefaults') }}
+              </button>
             </div>
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__row"
-            >
-              <span class="navigator-settings-menu__row-label">
-                <LayoutGridIcon
-                  :size="16"
-                  class="navigator-settings-menu__row-icon"
-                />
-                {{ t('settings.navigator.navigatorViewLayout') }}
-              </span>
-              <Tabs
-                :model-value="currentLayout"
-                class="navigator-settings-menu__choice-tabs"
-                @update:model-value="handleLayoutChange"
-              >
-                <TabsList class="sigma-ui-tabs-list--page">
-                  <TabsTrigger value="list">
-                    {{ t('list') }}
-                  </TabsTrigger>
-                  <TabsTrigger value="grid">
-                    {{ t('grid') }}
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__row"
-            >
-              <span class="navigator-settings-menu__row-label">
-                <ArrowUpDownIcon
-                  :size="16"
-                  class="navigator-settings-menu__row-icon"
-                />
-                {{ t('settings.navigator.sorting') }}
-              </span>
-              <NavigatorLayoutSortControls
-                :sort-layout="currentLayout"
-                :sort-source="applied"
-                @persist="persistFolderPatch"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__row"
-            >
-              <span class="navigator-settings-menu__row-label">
-                <LayersIcon
-                  :size="16"
-                  class="navigator-settings-menu__row-icon"
-                />
-                {{ t('settings.navigator.grouping') }}
-              </span>
-              <Select
-                :model-value="grouping"
-                @update:model-value="handleGroupingChange"
-              >
-                <SelectTrigger
-                  class="navigator-settings-menu__grouping-select"
-                  :aria-label="t('settings.navigator.grouping')"
-                >
-                  <SelectValue>
-                    {{ groupingOptions.find(option => option.value === grouping)?.label }}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem
-                    v-for="option in groupingOptions"
-                    :key="option.value"
-                    :value="option.value"
-                  >
-                    <SelectItemText>{{ option.label }}</SelectItemText>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__row"
-            >
-              <span class="navigator-settings-menu__row-label">
-                <EyeOffIcon
-                  :size="16"
-                  class="navigator-settings-menu__row-icon"
-                />
-                {{ t('filter.showHiddenItems') }}
-              </span>
-              <Switch
-                class="navigator-settings-menu__switch"
-                :model-value="showHiddenFiles"
-                @update:model-value="handleToggleHiddenFiles"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              @select.prevent
-              class="navigator-settings-menu__item navigator-settings-menu__row"
-            >
-              <span class="navigator-settings-menu__row-label">{{ t('filter.showSystemFiles') }}</span>
-              <Switch
-                class="navigator-settings-menu__switch"
-                :model-value="showSystemFiles"
-                @update:model-value="handleToggleSystemFiles"
-              />
-            </DropdownMenuItem>
-            <Collapsible :open="hasFolderSettings || defaultSaved">
-              <CollapsibleContent class="file-browser-pane-options-menu__override-content">
-                <div class="file-browser-pane-options-menu__override">
-                  <p class="file-browser-pane-options-menu__note">
-                    <span
-                      class="file-browser-pane-options-menu__override-dot"
-                      aria-hidden="true"
-                    />
-                    {{ t('settings.navigator.thisFolderDefaultActions') }}
-                  </p>
-                  <DropdownMenuItem
-                    class="file-browser-pane-options-menu__action"
-                    @select.prevent="handleSetAsDefault"
-                  >
-                    <span class="file-browser-pane-options-menu__action-swap">
-                      <span
-                        class="file-browser-pane-options-menu__action-face"
-                        :class="{ 'is-hidden': defaultSaved }"
-                      >
-                        <BookmarkIcon
-                          :size="16"
-                          class="file-browser-pane-options-menu__action-icon"
-                        />
-                        {{ t('settings.navigator.setAsDefault') }}
-                      </span>
-                      <span
-                        class="file-browser-pane-options-menu__action-face file-browser-pane-options-menu__action-face--saved"
-                        :class="{ 'is-hidden': !defaultSaved }"
-                      >
-                        <CheckIcon
-                          :size="16"
-                          class="file-browser-pane-options-menu__action-icon"
-                        />
-                        {{ t('settings.navigator.savedAsDefault') }}
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                  <div
-                    class="file-browser-pane-options-menu__reset"
-                    :class="{ 'is-collapsed': defaultSaved }"
-                  >
-                    <div class="file-browser-pane-options-menu__reset-clip">
-                      <DropdownMenuItem
-                        class="file-browser-pane-options-menu__action"
-                        :disabled="defaultSaved"
-                        @select.prevent="handleUseGlobalSettings"
-                      >
-                        <RotateCcwIcon
-                          :size="16"
-                          class="file-browser-pane-options-menu__action-icon"
-                        />
-                        {{ t('settings.navigator.useGlobalSettings') }}
-                      </DropdownMenuItem>
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
           </div>
-        </ScrollArea>
-      </DropdownMenuContent>
-      <TooltipContent>
-        {{ t('settings.navigator.thisFolderOptions') }}
-      </TooltipContent>
-    </Tooltip>
-  </DropdownMenu>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  </NavigatorOptionsPopover>
 </template>
 
 <style scoped>
-.file-browser-pane-options-menu__button {
+:global(.file-browser-pane-options-menu__button.sigma-ui-button) {
   width: 36px;
   height: 36px;
 }
@@ -378,19 +339,16 @@ async function handleUseGlobalSettings() {
   stroke: hsl(var(--foreground) / 70%);
 }
 
-.file-browser-pane-options-menu__override-content {
-  width: 100%;
+.file-browser-pane-options-menu__override-section {
+  margin: -12px -12px 0;
 }
 
 .file-browser-pane-options-menu__override {
   display: flex;
   flex-direction: column;
-  padding: 4px;
-  border: 1px solid hsl(var(--primary) / 32%);
-  border-radius: var(--radius-sm);
-  margin: 6px 4px 2px;
-  background-color: hsl(var(--primary) / 12%);
-  gap: 2px;
+  padding: 10px 4px 0;
+  border-top: 1px solid hsl(var(--border));
+  margin-top: 12px;
 }
 
 .file-browser-pane-options-menu__action-swap {
@@ -405,7 +363,7 @@ async function handleUseGlobalSettings() {
   gap: 8px;
   grid-area: 1 / 1;
   opacity: 1;
-  transition: opacity 0.18s ease;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .file-browser-pane-options-menu__action-face.is-hidden {
@@ -418,24 +376,10 @@ async function handleUseGlobalSettings() {
 }
 
 .file-browser-pane-options-menu__note {
-  display: flex;
-  align-items: flex-start;
-  padding: 4px 6px 2px;
+  padding: 0 8px 4px;
   color: hsl(var(--muted-foreground));
-  font-size: 11px;
-  font-weight: 600;
-  gap: 8px;
-  letter-spacing: 0.01em;
-  line-height: 1.35;
-}
-
-.file-browser-pane-options-menu__override-dot {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  margin-top: 0.28rem;
-  background-color: hsl(var(--primary));
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .file-browser-pane-options-menu__reset {
@@ -443,7 +387,7 @@ async function handleUseGlobalSettings() {
   overflow: hidden;
   grid-template-rows: 1fr;
   opacity: 1;
-  transition: grid-template-rows 0.2s ease-out, opacity 0.2s ease-out;
+  transition: grid-template-rows var(--motion-layout) var(--motion-ease), opacity var(--motion-standard) var(--motion-ease);
 }
 
 .file-browser-pane-options-menu__reset.is-collapsed {
@@ -459,9 +403,25 @@ async function handleUseGlobalSettings() {
 
 .file-browser-pane-options-menu__action {
   display: flex;
+  width: 100%;
+  min-height: 32px;
   align-items: center;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: hsl(var(--foreground));
   font-size: 13px;
   gap: 8px;
+  text-align: start;
+  transition: background-color var(--motion-quick) var(--motion-ease);
+}
+
+.file-browser-pane-options-menu__action:hover {
+  background-color: hsl(var(--foreground) / 6%);
+}
+
+.file-browser-pane-options-menu__action:focus-visible {
+  outline: 2px solid hsl(var(--ring) / 50%);
+  outline-offset: -2px;
 }
 
 .file-browser-pane-options-menu__action-icon {

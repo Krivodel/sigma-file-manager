@@ -37,7 +37,7 @@ const forwardedProps = useForwardProps(props);
   font-size: 0.875rem;
   line-height: 1.25rem;
   outline: none;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--motion-quick) var(--motion-ease), color var(--motion-quick) var(--motion-ease);
   user-select: none;
 }
 
@@ -52,12 +52,16 @@ const forwardedProps = useForwardProps(props);
 }
 
 .sigma-ui-dropdown-menu-sub-trigger--inset {
-  padding-left: 2rem;
+  padding-inline-start: 2rem;
 }
 
 .sigma-ui-dropdown-menu-sub-trigger__icon {
   width: 1rem;
   height: 1rem;
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+
+.sigma-ui-dropdown-menu-sub-trigger__icon:dir(rtl) {
+  transform: scaleX(-1);
 }
 </style>

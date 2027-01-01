@@ -9,12 +9,19 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toaster';
 import { InfusionWrapper } from '@/components/ui/infusion';
 import { ChangelogDialog } from '@/modules/changelog';
+import { BulkRenameDialog } from '@/modules/bulk-rename';
+import { FileUnlockDialog } from '@/modules/file-unlock';
+import { ArchivePasswordDialog } from '@/modules/archives';
+import { FailedItemsDialog, MissingSpaceDialog, QuitDialog, TransferReviewDialog } from '@/modules/status-center';
+import { RecycleBinDeleteDialog } from '@/modules/recycle-bin';
 import { PageIframeLayout } from '@/layouts';
+import FileBrowserDragOverlay from '@/modules/navigator/components/file-browser/file-browser-drag-overlay.vue';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useEmbedPages } from '@/modules/extensions/composables/use-embed-pages';
 import ExtensionDialog from '@/modules/extensions/components/extension-dialog.vue';
 import ExtensionEmbed from '@/modules/extensions/components/extension-embed.vue';
 import CommandPalette from '@/modules/extensions/components/command-palette.vue';
+import ExtensionBinarySetupModal from '@/modules/extensions/components/extension-binary-setup-modal.vue';
 import ExtensionModalsContainer from '@/modules/extensions/components/extension-modals-container.vue';
 
 const userSettingsStore = useUserSettingsStore();
@@ -32,6 +39,7 @@ const { activeEmbedPageId, visitedEmbedPages } = useEmbedPages();
     <ExtensionDialog />
     <CommandPalette />
     <ExtensionModalsContainer />
+    <ExtensionBinarySetupModal />
     <TooltipProvider :delay-duration="userSettingsStore.userSettings.tooltipDelayMs">
       <NavSidebar />
       <div class="app-layout__main">
@@ -68,6 +76,15 @@ const { activeEmbedPageId, visitedEmbedPages } = useEmbedPages();
           </RouterView>
         </div>
       </div>
+      <BulkRenameDialog />
+      <FileUnlockDialog />
+      <FailedItemsDialog />
+      <MissingSpaceDialog />
+      <TransferReviewDialog />
+      <QuitDialog />
+      <ArchivePasswordDialog />
+      <RecycleBinDeleteDialog />
+      <FileBrowserDragOverlay />
     </TooltipProvider>
   </div>
 </template>

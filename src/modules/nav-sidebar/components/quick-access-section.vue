@@ -94,7 +94,7 @@ defineProps<{
   border-radius: var(--radius-sm);
   gap: 2px;
   padding-inline-start: 4px;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--motion-quick) var(--motion-ease);
 }
 
 .quick-access-panel__section-header:hover {
@@ -181,6 +181,10 @@ defineProps<{
 .quick-access-panel__section-content {
   padding-bottom: 4px;
   padding-inline-start: 20px;
+}
+
+.quick-access-panel__section-content[data-state] {
+  animation: none;
 }
 
 .quick-access-panel__section-content[data-state="open"] {

@@ -14,6 +14,7 @@ import {
 } from 'vitest';
 import type { DirEntry } from '@/types/dir-entry';
 import { DIR_WATCHER_DEBOUNCE_MS, type DirChangePayload } from '@/modules/navigator/constants/dir-watcher';
+import type { RenamedPath } from '@/utils/file-operation-paths';
 import { LOCATIONS_VIRTUAL_PATH } from '@/utils/virtual-path-constants';
 
 const {
@@ -65,10 +66,7 @@ vi.mock('@/stores/storage/user-stats', () => ({
 }));
 
 const workspacesState = reactive({
-  lastRenamedPath: null as {
-    oldPath: string;
-    newPath: string;
-  } | null,
+  lastRenamedPaths: null as RenamedPath[] | null,
 });
 
 vi.mock('@/stores/storage/workspaces', () => ({
@@ -160,7 +158,7 @@ describe('useDirectoryTree', () => {
   beforeEach(() => {
     activePath.value = '/home';
     updatesPaused.value = false;
-    workspacesState.lastRenamedPath = null;
+    workspacesState.lastRenamedPaths = null;
     dirChangeHandlers.length = 0;
     directoryEntriesByPath.clear();
     directoryEntriesByPath.set(LOCATIONS_VIRTUAL_PATH, [createDirectory('/')]);
@@ -345,10 +343,10 @@ describe('useDirectoryTree', () => {
 
     expect(tree.isExpanded('/home')).toBe(true);
 
-    workspacesState.lastRenamedPath = {
-      oldPath: '/home',
-      newPath: '/Home',
-    };
+    workspacesState.lastRenamedPaths = [{
+      from: '/home',
+      to: '/Home',
+    }];
     await flushPromises();
 
     expect(tree.isExpanded('/Home')).toBe(true);
@@ -358,5 +356,20 @@ describe('useDirectoryTree', () => {
       path: '/Home',
     });
     expect(tree.getChildren('/Home')?.map(entry => entry.path)).toContain('/Home/user');
+  });
+
+  it('expands a user folder in its group without expanding it in the drive tree', async () => {
+    const tree = createTree();
+    await flushPromises();
+
+    tree.setExpanded('/home', true, 'user-directories');
+    await flushPromises();
+
+    expect(tree.isExpanded('/home', 'user-directories')).toBe(true);
+    expect(tree.isExpanded('/home')).toBe(false);
+    expect(getChildNames(tree, '/home')).toEqual(['user']);
+
+    tree.toggleExpanded('/home', 'user-directories');
+    expect(tree.isExpanded('/home', 'user-directories')).toBe(false);
   });
 });

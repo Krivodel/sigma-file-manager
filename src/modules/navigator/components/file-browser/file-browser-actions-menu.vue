@@ -16,16 +16,25 @@ import {
   ClipboardPasteIcon,
   Trash2Icon,
   ShredderIcon,
+  BrushCleaningIcon,
+  EyeIcon,
   PrinterIcon,
   Share2Icon,
   SquarePlusIcon,
+  PinIcon,
+  PinOffIcon,
   StarIcon,
+  InboxIcon,
   UnplugIcon,
   InfoIcon,
+  LockOpenIcon,
+  RotateCcwIcon,
+  FolderOpenIcon,
 } from '@lucide/vue';
 import { useClipboardStore } from '@/stores/runtime/clipboard';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
+import { useShelfStore } from '@/stores/runtime/shelf';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { DirEntry } from '@/types/dir-entry';
@@ -55,7 +64,8 @@ import {
   type LinkCreationKind,
 } from '@/utils/link-operations';
 import { useTextDirection } from '@/composables/use-text-direction';
-import { isSelectionVirtualLocation } from '@/utils/entry-action-policy';
+import { hasVirtualOrTrashedEntry } from '@/utils/entry-action-policy';
+import { isTrashedEntry } from '@/utils/trash-entry';
 
 const props = withDefaults(defineProps<{
   selectedEntries: DirEntry[];
@@ -99,6 +109,7 @@ const platformStore = usePlatformStore();
 const userStatsStore = useUserStatsStore();
 const shortcutsStore = useShortcutsStore();
 const userSettingsStore = useUserSettingsStore();
+const shelfStore = useShelfStore();
 const selectedEntriesRef = toRef(props, 'selectedEntries');
 const { inlineEndSide } = useTextDirection();
 
@@ -107,9 +118,12 @@ const { isActionVisible, selectionStats } = useContextMenuItems(
   { disableDestructiveActions: toRef(props, 'disableDestructiveActions') },
 );
 
+const allSelectedArePinned = computed(() => props.selectedEntries.every(entry => userStatsStore.isPinned(entry.path)));
 const allSelectedAreFavorites = computed(() => {
   return props.selectedEntries.every(entry => userStatsStore.isFavorite(entry.path));
 });
+
+const allSelectedAreOnShelf = computed(() => shelfStore.areAllOnShelf(props.selectedEntries));
 
 const {
   availableTags,
@@ -148,12 +162,11 @@ const selectedDirectory = computed(() => {
     : undefined;
 });
 
-const hasVirtualLocationSelection = computed(() => {
-  return isSelectionVirtualLocation(props.selectedEntries);
-});
+const hasRegularSelection = computed(() => !hasVirtualOrTrashedEntry(props.selectedEntries));
+const hasTrashedSelection = computed(() => props.selectedEntries.some(isTrashedEntry));
 
 const canPasteToSelectedDirectory = computed(() => {
-  if (hasVirtualLocationSelection.value || !clipboardStore.hasItems || !selectedDirectory.value) {
+  if (!hasRegularSelection.value || !clipboardStore.hasItems || !selectedDirectory.value) {
     return false;
   }
 
@@ -211,7 +224,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       <TooltipTrigger as-child>
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           @click="emitAction('rename')"
         >
           <PencilIcon :size="16" />
@@ -230,7 +243,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       <TooltipTrigger as-child>
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           @click="handleCopyClick"
         >
           <CopyIcon :size="16" />
@@ -249,7 +262,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       <TooltipTrigger as-child>
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           @click="handleCutClick"
         >
           <FolderInputIcon :size="16" />
@@ -268,7 +281,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
           <DropdownMenuTrigger as-child>
             <Button
               variant="ghost"
-              size="xs"
+              size="sm"
             >
               <LinkIcon :size="16" />
             </Button>
@@ -306,7 +319,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       <TooltipTrigger as-child>
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           @click="emitAction('paste')"
         >
           <ClipboardPasteIcon :size="16" />
@@ -325,12 +338,12 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       <TooltipTrigger as-child>
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           class="file-browser-actions-menu__action--danger"
           @click="handleDeleteClick"
         >
           <ShredderIcon
-            v-if="isShiftHeld"
+            v-if="isShiftHeld || hasTrashedSelection"
             :size="16"
           />
           <Trash2Icon
@@ -340,18 +353,45 @@ function handleCreateLink(linkKind: LinkCreationKind) {
         </Button>
       </TooltipTrigger>
       <TooltipContent class="file-browser-actions-menu__tooltip">
-        <div class="file-browser-actions-menu__tooltip-row">
+        <div
+          v-if="!hasTrashedSelection"
+          class="file-browser-actions-menu__tooltip-row"
+        >
           {{ t(trashTooltipKey) }}
           <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('delete') }}</ContextMenuShortcut>
         </div>
         <div class="file-browser-actions-menu__tooltip-row">
           {{ t(deleteTooltipKey) }}
-          <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('deletePermanently') }}</ContextMenuShortcut>
+          <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel(hasTrashedSelection ? 'delete' : 'deletePermanently') }}</ContextMenuShortcut>
         </div>
       </TooltipContent>
     </Tooltip>
   </div>
   <component :is="menuSeparatorComponent" />
+  <component
+    :is="menuItemComponent"
+    v-if="isActionVisible('restore')"
+    @select="emitAction('restore')"
+  >
+    <RotateCcwIcon :size="16" />
+    <span>{{ t('recycleBin.restore') }}</span>
+  </component>
+  <component
+    :is="menuItemComponent"
+    v-if="isActionVisible('open-original-location')"
+    @select="emitAction('open-original-location')"
+  >
+    <FolderOpenIcon :size="16" />
+    <span>{{ t('recycleBin.openOriginalLocation') }}</span>
+  </component>
+  <component
+    :is="menuItemComponent"
+    v-if="isActionVisible('empty-recycle-bin')"
+    @select="emitAction('empty-recycle-bin')"
+  >
+    <BrushCleaningIcon :size="16" />
+    <span>{{ t('recycleBin.empty') }}</span>
+  </component>
   <FileBrowserOpenWithSubmenu
     v-if="isActionVisible('open-with')"
     :selected-entries="selectedEntries"
@@ -359,16 +399,15 @@ function handleCreateLink(linkKind: LinkCreationKind) {
     @open-custom-dialog="handleOpenCustomDialog"
   />
   <FileBrowserShellMenu
-    v-if="!hasVirtualLocationSelection && platformStore.isWindows"
+    v-if="hasRegularSelection && platformStore.isWindows"
     :selected-entries="selectedEntries"
     :menu-kind="menuKind"
     :show-print="userSettingsStore.userSettings.navigator.showPrintInContextMenu"
     @native-print-available="hasNativePrint = $event"
   />
   <FileBrowserArchiveSubmenu
-    v-if="!hasVirtualLocationSelection"
+    v-if="hasRegularSelection"
     :selected-entries="selectedEntries"
-    :show-compression="false"
   />
   <component
     :is="menuItemComponent"
@@ -396,7 +435,7 @@ function handleCreateLink(linkKind: LinkCreationKind) {
     @select="emitAction('disconnect')"
   >
     <UnplugIcon :size="16" />
-    <span>{{ t('disconnect') }}</span>
+    <span>{{ t('drives.disconnect') }}</span>
   </component>
   <component
     :is="menuItemComponent"
@@ -404,10 +443,10 @@ function handleCreateLink(linkKind: LinkCreationKind) {
     @select="emitAction('copy-path')"
   >
     <CopyIcon :size="16" />
-    <span>{{ t('settings.addressBar.copyPathToClipboard') }}</span>
+    <span>{{ t('addressBar.copyPathToClipboard') }}</span>
   </component>
   <FileBrowserNewSubmenu
-    v-if="selectionStats.hasDirectories && !hasVirtualLocationSelection"
+    v-if="selectionStats.hasDirectories && hasRegularSelection"
     @action="emitAction"
   />
   <component
@@ -417,6 +456,14 @@ function handleCreateLink(linkKind: LinkCreationKind) {
   >
     <Share2Icon :size="16" />
     <span>{{ t('fileBrowser.actions.share') }}</span>
+  </component>
+  <component
+    :is="menuItemComponent"
+    v-if="isActionVisible('unlock')"
+    @select="emitAction('unlock')"
+  >
+    <LockOpenIcon :size="16" />
+    <span>{{ t('fileBrowser.actions.unlock') }}</span>
   </component>
   <component
     :is="menuItemComponent"
@@ -430,7 +477,25 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       {{ shortcutsStore.getShortcutLabel('properties') }}
     </ContextMenuShortcut>
   </component>
-  <component :is="menuSeparatorComponent" />
+  <component
+    :is="menuSeparatorComponent"
+    v-if="isActionVisible('toggle-favorite')"
+  />
+  <component
+    :is="menuItemComponent"
+    v-if="isActionVisible('toggle-pin')"
+    @select="emitAction('toggle-pin')"
+  >
+    <PinOffIcon
+      v-if="allSelectedArePinned"
+      :size="16"
+    />
+    <PinIcon
+      v-else
+      :size="16"
+    />
+    <span>{{ allSelectedArePinned ? t('fileBrowser.actions.unpin') : t('fileBrowser.actions.pinToTop') }}</span>
+  </component>
   <component
     :is="menuItemComponent"
     v-if="isActionVisible('toggle-favorite')"
@@ -441,6 +506,18 @@ function handleCreateLink(linkKind: LinkCreationKind) {
       :fill="allSelectedAreFavorites ? 'currentColor' : 'none'"
     />
     <span>{{ allSelectedAreFavorites ? t('fileBrowser.actions.removeFromFavorites') : t('fileBrowser.actions.addToFavorites') }}</span>
+  </component>
+  <component
+    :is="menuItemComponent"
+    v-if="isActionVisible('toggle-shelf')"
+    class="file-browser-actions-menu__item-with-shortcut"
+    @select="emitAction('toggle-shelf')"
+  >
+    <InboxIcon :size="16" />
+    <span>{{ allSelectedAreOnShelf ? t('shelf.removeFromShelf') : t('shelf.addToShelf') }}</span>
+    <ContextMenuShortcut v-if="shortcutsStore.getShortcutLabel('addToShelf')">
+      {{ shortcutsStore.getShortcutLabel('addToShelf') }}
+    </ContextMenuShortcut>
   </component>
   <div
     v-if="isActionVisible('edit-tags')"

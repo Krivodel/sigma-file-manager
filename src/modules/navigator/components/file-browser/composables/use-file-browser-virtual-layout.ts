@@ -17,12 +17,14 @@ import normalizePath from '@/utils/normalize-path';
 import { computeVerticalVirtualRange } from '@/composables/use-vertical-virtual-list';
 import {
   getFileBrowserEntrySections,
+  type FileBrowserEntryRank,
   type FileBrowserEntrySection,
 } from '../file-browser-entry-groups';
 import { getFileBrowserGridGap } from '../utils/file-browser-layout-gaps';
 import { getElementContentBoxWidth } from '../utils/file-browser-content-box';
 import {
   getGridColumnCount,
+  getVirtualRowEntries,
   type FileBrowserGridItemsVirtualRow,
   type FileBrowserGridSectionKey,
   type FileBrowserGridSectionVirtualRow,
@@ -172,6 +174,7 @@ function appendListEntryRow(
     key: `list:${entry.path}`,
     entry,
     entryIndex,
+    rowIndex: rows.length,
     start: offset,
     size,
   };
@@ -181,8 +184,7 @@ function appendListEntryRow(
 }
 
 function createListRows(
-  entries: readonly DirEntry[],
-  grouping: NavigatorGrouping,
+  sections: FileBrowserEntrySection[],
   entryDescription?: (entry: DirEntry) => string | undefined,
   listRowHeight = LIST_ENTRY_HEIGHT,
 ): FileBrowserVirtualRow[] {
@@ -190,10 +192,11 @@ function createListRows(
   let offset = 0;
   let entryIndex = 0;
 
-  for (const section of getFileBrowserEntrySections(entries, grouping)) {
+  for (const section of sections) {
     if (section.showHeader) {
       rows.push({
         type: 'list-section',
+        rowIndex: rows.length,
         key: `list-section:${section.id}`,
         sectionKey: section.id,
         labelKey: section.labelKey,
@@ -225,6 +228,7 @@ function appendGridItemRows(
   gridGap: number,
   rowIndexStart: number,
   leadingPadding: number,
+  firstEntryIndex: number,
 ): {
   offset: number;
   rowIndex: number;
@@ -247,6 +251,7 @@ function appendGridItemRows(
       cardHeight: section.cardHeight,
       entries: rowEntries,
       rowIndex,
+      firstEntryIndex: firstEntryIndex + entryIndex,
       start: offset,
       size,
     });
@@ -265,6 +270,7 @@ function createGridSectionRows(
   columnCount: number,
   offset: number,
   gridGap: number,
+  firstEntryIndex: number,
 ): {
   rows: FileBrowserVirtualRow[];
   offset: number;
@@ -310,6 +316,7 @@ function createGridSectionRows(
       gridGap,
       0,
       leadingPadding,
+      firstEntryIndex,
     );
     const fileRows = appendGridItemRows(
       rows,
@@ -321,6 +328,7 @@ function createGridSectionRows(
       gridGap,
       directoryRows.rowIndex,
       directoryEntries.length > 0 ? 0 : leadingPadding,
+      firstEntryIndex + directoryEntries.length,
     );
 
     return {
@@ -340,6 +348,7 @@ function createGridSectionRows(
     gridGap,
     0,
     leadingPadding,
+    firstEntryIndex,
   );
 
   return {
@@ -363,25 +372,25 @@ function toGridSectionDefinition(section: FileBrowserEntrySection, sectionIndex:
 }
 
 function createGridRows(
-  entries: readonly DirEntry[],
+  sections: FileBrowserEntrySection[],
   columnCount: number,
   gridGap: number,
-  grouping: NavigatorGrouping,
 ): FileBrowserVirtualRow[] {
-  const sections = getFileBrowserEntrySections(entries, grouping).map(toGridSectionDefinition);
-
   let offset = 0;
+  let firstEntryIndex = 0;
   const rows: FileBrowserVirtualRow[] = [];
 
-  for (const section of sections) {
+  for (const section of sections.map(toGridSectionDefinition)) {
     const result = createGridSectionRows(
       section,
       columnCount,
       offset,
       gridGap,
+      firstEntryIndex,
     );
 
     rows.push(...result.rows);
+    firstEntryIndex += section.entries.length;
     offset = result.offset;
   }
 
@@ -396,20 +405,24 @@ export function createFileBrowserVirtualRows(options: {
   increaseFileViewGaps?: boolean;
   grouping: NavigatorGrouping;
   listRowHeight?: number;
+  getEntryRank?: FileBrowserEntryRank;
+  isPinned?: (path: string) => boolean;
 }): FileBrowserVirtualRow[] {
-  const grouping = options.grouping;
+  const sections = getFileBrowserEntrySections(options.entries, options.grouping, {
+    getEntryRank: options.getEntryRank,
+    isPinned: options.isPinned,
+  });
 
   if (options.layout === 'grid') {
     const gridGap = getFileBrowserGridGap(!!options.increaseFileViewGaps);
     return createGridRows(
-      options.entries,
+      sections,
       getGridColumnCount(options.viewportWidth, gridGap),
       gridGap,
-      grouping,
     );
   }
 
-  return createListRows(options.entries, grouping, options.entryDescription, options.listRowHeight);
+  return createListRows(sections, options.entryDescription, options.listRowHeight);
 }
 
 export function getFileBrowserGridNavigationEntry(
@@ -445,6 +458,8 @@ export function useFileBrowserVirtualLayout(options: {
   increaseFileViewGaps?: () => boolean;
   grouping: () => NavigatorGrouping;
   listRowHeight?: () => number;
+  entryRank?: () => FileBrowserEntryRank | undefined;
+  pinnedMatcher?: ComputedRef<((path: string) => boolean) | undefined>;
 }) {
   const scrollViewportRef = ref<HTMLElement | null>(null);
   const viewportHeight = ref(0);
@@ -466,6 +481,8 @@ export function useFileBrowserVirtualLayout(options: {
       increaseFileViewGaps: options.increaseFileViewGaps?.(),
       grouping: options.grouping(),
       listRowHeight: options.listRowHeight?.(),
+      getEntryRank: options.entryRank?.(),
+      isPinned: options.pinnedMatcher?.value,
     });
   });
 
@@ -485,6 +502,14 @@ export function useFileBrowserVirtualLayout(options: {
     });
 
     return rowItems.slice(visibleRange.start, visibleRange.end);
+  });
+
+  const firstEntryPathInView = computed(() => {
+    const virtualScrollTop = Math.max(0, scrollTop.value - virtualContentOffset.value);
+    const entryRows = visibleRows.value.filter(row => row.type === 'list-entry' || row.type === 'grid-items');
+    const firstRow = entryRows.find(row => row.start >= virtualScrollTop) ?? entryRows[0];
+
+    return firstRow ? getVirtualRowEntries([firstRow])[0]?.path ?? null : null;
   });
 
   const activeGridSectionRow = computed(() => {
@@ -809,6 +834,7 @@ export function useFileBrowserVirtualLayout(options: {
     gridGap,
     rows,
     visibleRows,
+    firstEntryPathInView,
     activeGridSectionRow,
     totalSize,
     offsetY,

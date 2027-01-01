@@ -45,6 +45,7 @@ function createNavigator(overrides: Partial<UserSettingsNavigator> = {}): UserSe
       customPath: '',
     },
     boldActiveTabTitle: false,
+    browseArchives: true,
     splitViewMode: 'split',
     layout: {
       type: {
@@ -65,6 +66,7 @@ function createNavigator(overrides: Partial<UserSettingsNavigator> = {}): UserSe
       showFullSizeImagePreview: false,
       muteVideoPreviewByDefault: false,
       autoplayVideoPreview: false,
+      mediaFit: 'cover',
       autoPreviewFileTypes: {
         image: true,
         video: true,
@@ -97,13 +99,23 @@ function createNavigator(overrides: Partial<UserSettingsNavigator> = {}): UserSe
     listColumnWidths: {},
     listColumnFlexWeights: {},
     listColumnOrder: ['items', 'size', 'modified', 'created', 'tags', 'kind', 'links', 'linkStatus'],
+    recycleBinColumnVisibility: {
+      originalLocation: true,
+      deletedAt: true,
+      size: true,
+      kind: false,
+    },
+    recycleBinColumnOrder: ['originalLocation', 'deletedAt', 'size', 'kind'],
     listSortColumn: null,
     listSortDirection: 'asc',
     gridSortColumn: null,
     gridSortDirection: 'asc',
     enableBoxSelection: false,
+    pinFavorites: false,
     increaseFileViewGaps: false,
+    gridThumbnailFit: 'cover',
     grouping: 'kind',
+    skippedShellExtensions: [],
     ...overrides,
   };
 }

@@ -4,10 +4,12 @@
 
 import { nextTick, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
+import { useExtensionsStorageStore } from '@/stores/storage/extensions';
 import { useUserPathsStore } from '@/stores/storage/user-paths';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
+import { applySkippedShellExtensions } from '@/composables/skipped-shell-extensions';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { useGlobalSearchStore } from '@/stores/runtime/global-search';
 import { useAppWindowStore } from '@/stores/runtime/app-window';
@@ -25,7 +27,9 @@ import { useExtensionsStore } from '@/stores/runtime/extensions';
 import { useArchiveJobsStore } from '@/stores/runtime/archive-jobs';
 import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { useCopyMoveJobsStore } from '@/stores/runtime/copy-move-jobs';
+import { useInterruptedTransfersStore } from '@/stores/runtime/interrupted-transfers';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
+import { useShelfStore } from '@/stores/runtime/shelf';
 import { useNavigatorIconsStore } from '@/stores/runtime/navigator-icons';
 import { withTimeout } from '@/utils/with-timeout';
 import { invoke } from '@tauri-apps/api/core';
@@ -46,22 +50,43 @@ import {
 } from '@/utils/launch-directories';
 import { applyUiZoomStep } from '@/utils/ui-zoom';
 import { useClipboardFocusSync } from '@/composables/use-clipboard-focus-sync';
-import { toggleMainWindowFullscreen } from '@/utils/window-fullscreen';
+import { useMainWindowClose } from '@/composables/use-main-window-close';
+import { toggleCurrentWindowFullscreen } from '@/utils/window-fullscreen';
 import { removeAppSplash } from '@/utils/app-splash';
+import { invokeWithStartupPrefetch } from '@/utils/startup-prefetch';
+import { waitForIdle, type WaitForIdleOptions } from '@/utils/wait-for-idle';
 import { logInitTrace, traceInitStep } from '@/utils/init-trace';
+import normalizePath from '@/utils/normalize-path';
 import { warmPathComparisonVolumeCache } from '@/utils/path-comparison-volume-cache';
-import { preloadNavigatorRoute } from '@/utils/open-navigator-directory';
+import { openRecycleBin, preloadNavigatorRoute } from '@/utils/open-navigator-directory';
 import {
   persistLastRoute,
   resolveStartupRouteLocation,
   startLastRoutePersistence,
 } from '@/utils/last-route';
 import { showStartupStorageRecoveryNotice } from '@/stores/storage/utils/startup-storage-recovery-notice';
+import { isFileDialogWindowLabel, prelaunchFileDialogWindow } from '@/modules/file-dialog/api';
 
 const APP_LAUNCH_ARGS_EVENT = 'app-launch-args';
 const STARTUP_BACKGROUND_REFRESH_TIMEOUT_MS = 1500;
 const STARTUP_DIR_ENTRY_TIMEOUT_MS = 2000;
 const STARTUP_ICON_THEME_PRELOAD_TIMEOUT_MS = 1000;
+const AFTER_FIRST_RENDER: WaitForIdleOptions = { timeoutMs: 1000 };
+const AFTER_STARTUP_SETTLES: WaitForIdleOptions = {
+  delayMs: 2000,
+  timeoutMs: 3000,
+};
+
+let markAppInitialized: () => void = () => {};
+
+const appInitialized = new Promise<void>((resolve) => {
+  markAppInitialized = resolve;
+});
+
+/** Resolves once this window's startup work is done, whether it succeeded or not. */
+export function whenAppInitialized(): Promise<void> {
+  return appInitialized;
+}
 
 export function useInit() {
   const router = useRouter();
@@ -77,14 +102,22 @@ export function useInit() {
   const terminalsStore = useTerminalsStore();
   const backgroundMediaStore = useBackgroundMediaStore();
   const extensionsStore = useExtensionsStore();
+  const extensionsStorageStore = useExtensionsStorageStore();
   const archiveJobsStore = useArchiveJobsStore();
   const deleteJobsStore = useDeleteJobsStore();
   const copyMoveJobsStore = useCopyMoveJobsStore();
+  const interruptedTransfersStore = useInterruptedTransfersStore();
   const quickViewStore = useQuickViewStore();
+  const shelfStore = useShelfStore();
   const navigatorIconsStore = useNavigatorIconsStore();
   const { checkAndShowChangelog } = useChangelog();
   const { initAutoCheck } = useAppUpdater();
   useClipboardFocusSync();
+  const {
+    listenForMainWindowClose,
+    stopListeningForMainWindowClose,
+    whenTabsReset,
+  } = useMainWindowClose(router);
   let appLaunchArgsUnlisten: UnlistenFn | null = null;
   let auxiliaryWindowLifecycleUnlisten: UnlistenFn | null = null;
   const backgroundTasks = new Set<Promise<void>>();
@@ -110,6 +143,10 @@ export function useInit() {
       });
     }
 
+    shortcutsStore.registerHandler('openRecycleBin', () => {
+      openRecycleBin(router);
+    });
+    shortcutsStore.registerHandler('toggleShelf', shelfStore.togglePanel);
     shortcutsStore.registerHandler('navigatePageBack', () => {
       router.go(-1);
     });
@@ -123,7 +160,7 @@ export function useInit() {
       void applyUiZoomStep(-1);
     });
     shortcutsStore.registerHandler('toggleFullscreen', () => {
-      void toggleMainWindowFullscreen();
+      void toggleCurrentWindowFullscreen();
     });
   }
 
@@ -134,6 +171,8 @@ export function useInit() {
       shortcutsStore.unregisterHandler(shortcut.id);
     }
 
+    shortcutsStore.unregisterHandler('openRecycleBin');
+    shortcutsStore.unregisterHandler('toggleShelf');
     shortcutsStore.unregisterHandler('navigatePageBack');
     shortcutsStore.unregisterHandler('navigatePageForward');
     shortcutsStore.unregisterHandler('uiZoomIncrease');
@@ -213,6 +252,7 @@ export function useInit() {
     }
 
     await router.push({ name: 'navigator' });
+    const unusedStartupTab = workspacesStore.getUnusedStartupTab();
 
     for (const launchTarget of launchTargets) {
       await workspacesStore.openOrFocusTabGroup(launchTarget.directoryPath);
@@ -223,6 +263,12 @@ export function useInit() {
           launchTarget.focusPath,
         );
       }
+    }
+
+    if (unusedStartupTab && !launchTargets.some(
+      launchTarget => normalizePath(launchTarget.directoryPath) === normalizePath(unusedStartupTab.path),
+    )) {
+      workspacesStore.discardTab(unusedStartupTab);
     }
 
     return true;
@@ -252,6 +298,7 @@ export function useInit() {
     }
 
     appLaunchArgsUnlisten = await listen<LaunchContext>(APP_LAUNCH_ARGS_EVENT, async (event) => {
+      await whenTabsReset();
       const didOpenTargets = await openDirectoriesFromLaunchArgs(event.payload);
 
       if (didOpenTargets) {
@@ -289,11 +336,16 @@ export function useInit() {
     stepLabel: string,
     task: () => Promise<unknown>,
     errorMessage: string,
+    startWhenIdle?: WaitForIdleOptions,
   ) {
     runInBackground(
-      () => traceInitStep(stepLabel, task)
-        .then(() => undefined)
-        .catch(() => undefined),
+      async () => {
+        if (startWhenIdle) {
+          await waitForIdle(startWhenIdle);
+        }
+
+        await traceInitStep(stepLabel, task).catch(() => undefined);
+      },
       errorMessage,
     );
   }
@@ -306,10 +358,14 @@ export function useInit() {
       console.error('Failed to initialize app:', error);
       removeAppSplash();
     }
+    finally {
+      markAppInitialized();
+    }
   }
 
   async function runInit() {
     const isMainWindow = isMainWebviewWindow();
+    const isFileDialogWindow = isFileDialogWindowLabel(getCurrentWebviewWindow().label);
 
     logInitTrace(`init started (mainWindow=${isMainWindow})`);
 
@@ -317,6 +373,10 @@ export function useInit() {
     await traceInitStep('pathComparisonVolumeCache.warm', () => warmPathComparisonVolumeCache());
     await traceInitStep('userPathsStore.init', () => userPathsStore.init());
     await traceInitStep('userSettingsStore.init', () => userSettingsStore.init());
+
+    if (isMainWindow && platformStore.isWindows) {
+      void applySkippedShellExtensions();
+    }
 
     const iconThemePreload = traceInitStep(
       'navigatorIconsStore.preloadConfiguredThemes',
@@ -331,16 +391,24 @@ export function useInit() {
     let openedInitialLaunchTargets = false;
     let loadedInitialTabGroup = false;
 
-    await traceInitStep(
-      'backgroundMediaStore.refreshCustomBackgrounds',
-      () => backgroundMediaStore.refreshCustomBackgrounds({
-        timeoutMs: STARTUP_BACKGROUND_REFRESH_TIMEOUT_MS,
-      }),
-    );
+    if (!isFileDialogWindow) {
+      await traceInitStep(
+        'backgroundMediaStore.refreshBackgrounds',
+        () => backgroundMediaStore.refreshBackgrounds({
+          timeoutMs: STARTUP_BACKGROUND_REFRESH_TIMEOUT_MS,
+        }),
+      );
+    }
+
     await traceInitStep('userStatsStore.init', () => userStatsStore.init());
     await traceInitStep(
       'workspacesStore.init',
-      () => workspacesStore.init(undefined, { loadInitialTabGroup: false }),
+      () => workspacesStore.init(undefined, {
+        loadInitialTabGroup: false,
+        startWithDefaultTab: isMainWindow
+          && userSettingsStore.userSettings.startupTabs === 'defaultTab'
+          && !isCurrentNavigationReload(),
+      }),
     );
 
     await iconThemePreload;
@@ -348,7 +416,7 @@ export function useInit() {
     if (isMainWindow) {
       initialLaunchContext = await traceInitStep(
         'invoke:get_launch_context',
-        () => invoke<LaunchContext>('get_launch_context'),
+        () => invokeWithStartupPrefetch<LaunchContext>('get_launch_context'),
       );
 
       if (initialLaunchContext.hadAbsorbedShellPaths) {
@@ -409,6 +477,10 @@ export function useInit() {
     }, 'Failed to preload navigator route:');
 
     runInBackgroundWithTrace('background:restoreStartupTabs', async () => {
+      if (isFileDialogWindow) {
+        return;
+      }
+
       if (!loadedInitialTabGroup) {
         await workspacesStore.loadCurrentTabGroup({
           dirEntryTimeoutMs: STARTUP_DIR_ENTRY_TIMEOUT_MS,
@@ -425,39 +497,46 @@ export function useInit() {
       }
     }, 'Failed to restore startup tabs:');
 
-    runInBackgroundWithTrace(
-      'background:applyLaunchAtStartupPreference',
-      async () => {
-        // Isolated e2e runs start with default settings; syncing them would
-        // change the user's real OS autostart entry.
-        if (await isIsolatedDataDir() || await isPortableDataDir()) {
-          return;
-        }
+    if (!isFileDialogWindow) {
+      runInBackgroundWithTrace(
+        'background:applyLaunchAtStartupPreference',
+        async () => {
+          // Isolated e2e runs start with default settings; syncing them would
+          // change the user's real OS autostart entry.
+          if (await isIsolatedDataDir() || await isPortableDataDir()) {
+            return;
+          }
 
-        await applyLaunchAtStartupPreference(userSettingsStore.userSettings.launchAtStartup);
-      },
-      'Failed to apply launch at startup preference:',
-    );
-    runInBackgroundWithTrace(
-      'background:userStats.runDeferredMaintenance',
-      () => userStatsStore.runDeferredMaintenance(),
-      'Failed to run deferred user stats maintenance:',
-    );
-    runInBackgroundWithTrace(
-      'background:globalSearch.initOnLaunch',
-      () => globalSearchStore.initOnLaunch(),
-      'Failed to initialize global search on launch:',
-    );
-    runInBackgroundWithTrace(
-      'background:terminals.init',
-      () => terminalsStore.init(),
-      'Failed to initialize terminals:',
-    );
-    runInBackgroundWithTrace(
-      'background:extensions.init',
-      () => extensionsStore.init(),
-      'Failed to initialize extensions:',
-    );
+          await applyLaunchAtStartupPreference(userSettingsStore.userSettings.launchAtStartup);
+        },
+        'Failed to apply launch at startup preference:',
+      );
+      runInBackgroundWithTrace(
+        'background:userStats.runDeferredMaintenance',
+        () => userStatsStore.runDeferredMaintenance(),
+        'Failed to run deferred user stats maintenance:',
+      );
+      runInBackgroundWithTrace(
+        'background:globalSearch.initOnLaunch',
+        () => globalSearchStore.initOnLaunch(),
+        'Failed to initialize global search on launch:',
+      );
+      runInBackgroundWithTrace(
+        'background:terminals.init',
+        () => terminalsStore.init(),
+        'Failed to initialize terminals:',
+        AFTER_FIRST_RENDER,
+      );
+      // Secondary windows need only the stored data, for extension themes. The full
+      // init would treat an install running in the main window as interrupted and delete it.
+      runInBackgroundWithTrace(
+        'background:extensions.init',
+        () => isMainWindow ? extensionsStore.init() : extensionsStorageStore.init(),
+        'Failed to initialize extensions:',
+        AFTER_FIRST_RENDER,
+      );
+    }
+
     runInBackgroundWithTrace(
       'background:archiveJobs.ensureEventListeners',
       () => archiveJobsStore.ensureEventListeners(),
@@ -470,7 +549,7 @@ export function useInit() {
     );
     runInBackgroundWithTrace(
       'background:copyMoveJobs.ensureEventListeners',
-      () => copyMoveJobsStore.ensureEventListeners(),
+      () => isMainWindow ? copyMoveJobsStore.showRunningJobs() : copyMoveJobsStore.ensureEventListeners(),
       'Failed to initialize copy and move jobs:',
     );
     runInBackgroundWithTrace(
@@ -480,10 +559,23 @@ export function useInit() {
     );
 
     if (isMainWindow) {
+      copyMoveJobsStore.followSettings();
+      runInBackgroundWithTrace(
+        'background:interruptedTransfers.init',
+        () => interruptedTransfersStore.init(),
+        'Failed to look for interrupted transfers:',
+      );
       runInBackgroundWithTrace(
         'background:auxiliaryWindows.prelaunchConfigured',
         () => prelaunchConfiguredAuxiliaryWindows(),
         'Failed to prelaunch auxiliary windows:',
+        AFTER_STARTUP_SETTLES,
+      );
+      runInBackgroundWithTrace(
+        'background:fileDialog.prelaunch',
+        () => prelaunchFileDialogWindow(),
+        'Failed to prelaunch the file dialog window:',
+        AFTER_STARTUP_SETTLES,
       );
       runInBackgroundWithTrace(
         'background:auxiliaryWindows.setupLifecycle',
@@ -502,17 +594,20 @@ export function useInit() {
       );
     }
 
-    runInBackgroundWithTrace(
-      'background:changelog.checkAndShow',
-      () => checkAndShowChangelog(),
-      'Failed to check changelog:',
-    );
+    if (!isFileDialogWindow) {
+      runInBackgroundWithTrace(
+        'background:changelog.checkAndShow',
+        () => checkAndShowChangelog(),
+        'Failed to check changelog:',
+      );
+    }
   }
 
   onMounted(() => {
     if (isMainWebviewWindow()) {
       registerShortcutHandlers();
       void registerAppLaunchArgsListener();
+      void listenForMainWindowClose();
     }
   });
 
@@ -520,6 +615,7 @@ export function useInit() {
     if (isMainWebviewWindow()) {
       unregisterShortcutHandlers();
       unregisterAppLaunchArgsListener();
+      stopListeningForMainWindowClose();
     }
 
     appWindowStore.disposeMainWindowStateListeners();

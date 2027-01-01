@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { PanelRightIcon } from '@lucide/vue';
@@ -18,8 +19,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SettingsItem } from '@/modules/settings';
+import MediaFitSelect from '@/modules/settings/ui/media-fit-select.vue';
 import { useInfoPanelBooleanSetting } from '@/modules/settings/composables/use-info-panel-boolean-setting';
 import { useInfoPanelLayout } from '@/modules/navigator/components/info-panel/composables/use-info-panel-layout';
+import { useMediaFit } from '@/modules/navigator/composables/use-media-fit';
 import {
   DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB,
   INFO_PANEL_PREVIEW_FILE_TYPES,
@@ -34,9 +37,10 @@ const userSettingsStore = useUserSettingsStore();
 const { t } = useI18n();
 const {
   isDynamicSize: infoPanelDynamicSize,
-  enableDynamicSize,
-  disableDynamicSize,
+  setDynamicSize,
 } = useInfoPanelLayout();
+
+const { mediaFit } = useMediaFit('navigator.infoPanel.mediaFit');
 
 const showFullSizeImagePreview = useInfoPanelBooleanSetting('showFullSizeImagePreview');
 const muteVideoPreviewByDefault = useInfoPanelBooleanSetting('muteVideoPreviewByDefault');
@@ -73,12 +77,7 @@ const selectedAutoPreviewMaxSize = computed({
 });
 
 function handleToggleInfoPanelDynamicSize(enabled: boolean) {
-  if (enabled) {
-    void enableDynamicSize();
-    return;
-  }
-
-  void disableDynamicSize();
+  void setDynamicSize(enabled);
 }
 </script>
 
@@ -102,6 +101,20 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
             :model-value="infoPanelDynamicSize"
             @update:model-value="handleToggleInfoPanelDynamicSize"
           />
+        </div>
+
+        <div class="info-panel-settings__row">
+          <div class="info-panel-settings__copy">
+            <span class="info-panel-settings__label">
+              {{ t('settings.infoPanel.mediaFit') }}
+            </span>
+            <p class="info-panel-settings__description">
+              {{ t('settings.infoPanel.mediaFitDescription') }}
+            </p>
+          </div>
+          <div class="info-panel-settings__controls">
+            <MediaFitSelect v-model="mediaFit" />
+          </div>
         </div>
 
         <div class="info-panel-settings__row">
@@ -179,7 +192,10 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
             </p>
           </div>
           <div class="info-panel-settings__controls">
-            <Transition name="info-panel-settings-warning-pill">
+            <Transition
+              name="info-panel-settings-warning-pill"
+              :css="!!motion.standard"
+            >
               <span
                 v-if="showFullSizeImagePreview"
                 class="info-panel-settings__warning-pill"
@@ -305,14 +321,14 @@ function handleToggleInfoPanelDynamicSize(enabled: boolean) {
 
 .info-panel-settings-warning-pill-enter-active {
   transition:
-    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.2s ease-out;
+    transform var(--motion-standard) var(--motion-ease),
+    opacity var(--motion-standard) var(--motion-ease);
 }
 
 .info-panel-settings-warning-pill-leave-active {
   transition:
-    transform 0.18s ease-in,
-    opacity 0.15s ease-in;
+    transform var(--motion-quick) ease-in,
+    opacity var(--motion-quick) ease-in;
 }
 
 .info-panel-settings-warning-pill-enter-from,

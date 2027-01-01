@@ -19,7 +19,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
-import { normalizeVideoThumbnailSize, useVideoThumbnails } from '../use-video-thumbnails';
+import { getVideoThumbnailFrameSize, useVideoThumbnails } from '../use-video-thumbnails';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -66,20 +66,41 @@ beforeEach(() => {
   mockInvoke.mockReset();
 });
 
-describe('normalizeVideoThumbnailSize', () => {
-  it('uses one cache size for video thumbnails', () => {
-    expect(normalizeVideoThumbnailSize()).toEqual({
-      width: 384,
-      height: 271,
+describe('getVideoThumbnailFrameSize', () => {
+  const targetSize = {
+    width: 300,
+    height: 200,
+  };
+
+  it.each([
+    ['wide', 1200, 400, 600, 200],
+    ['tall', 500, 1000, 300, 600],
+  ])('keeps the whole %s frame and still covers the target', (_shape, videoWidth, videoHeight, width, height) => {
+    expect(getVideoThumbnailFrameSize(videoWidth, videoHeight, targetSize)).toEqual({
+      width,
+      height,
+    });
+  });
+
+  it('limits the frame of an extremely wide video without distorting it', () => {
+    expect(getVideoThumbnailFrameSize(8192, 256, targetSize)).toEqual({
+      width: 1024,
+      height: 32,
     });
   });
 });
 
 describe('useVideoThumbnails', () => {
   it('removes queued thumbnail requests when they are cancelled', async () => {
-    const pendingRequests: Deferred<string | null>[] = [];
+    const pendingRequests: Deferred<{
+      path: string;
+      isSourceOnlineOnly: boolean;
+    }>[] = [];
     mockInvoke.mockImplementation(() => {
-      const pendingRequest = createDeferred<string | null>();
+      const pendingRequest = createDeferred<{
+        path: string;
+        isSourceOnlineOnly: boolean;
+      }>();
       pendingRequests.push(pendingRequest);
       return pendingRequest.promise;
     });
@@ -101,7 +122,10 @@ describe('useVideoThumbnails', () => {
     thumbnails.cancelVideoThumbnail(entries[3]);
 
     pendingRequests.forEach((pendingRequest, requestIndex) => {
-      pendingRequest.resolve(`C:/thumb-${requestIndex}.jpg`);
+      pendingRequest.resolve({
+        path: `C:/thumb-${requestIndex}.jpg`,
+        isSourceOnlineOnly: false,
+      });
     });
     await flushThumbnailWork();
 
@@ -114,7 +138,10 @@ describe('useVideoThumbnails', () => {
   });
 
   it('ignores an active cached thumbnail result after cancellation', async () => {
-    const pendingRequest = createDeferred<string | null>();
+    const pendingRequest = createDeferred<{
+      path: string;
+      isSourceOnlineOnly: boolean;
+    }>();
     mockInvoke.mockReturnValue(pendingRequest.promise);
 
     const thumbnails = useVideoThumbnails();
@@ -122,10 +149,30 @@ describe('useVideoThumbnails', () => {
 
     thumbnails.getVideoThumbnail(entry);
     thumbnails.cancelVideoThumbnail(entry);
-    pendingRequest.resolve('C:/thumb.jpg');
+    pendingRequest.resolve({
+      path: 'C:/thumb.jpg',
+      isSourceOnlineOnly: false,
+    });
     await flushThumbnailWork();
 
     expect(thumbnails.videoThumbnails.value).toEqual({});
-    expect(mockConvertFileSrc).toHaveBeenCalledWith('C:/thumb.jpg');
+  });
+
+  it('asks Windows for the thumbnail of an online-only video instead of reading it', async () => {
+    mockInvoke.mockImplementation(async (command: string) => command === 'generate_shell_thumbnail'
+      ? 'C:/shell.png'
+      : {
+          path: null,
+          isSourceOnlineOnly: true,
+        });
+    const createElement = vi.spyOn(document, 'createElement');
+
+    const thumbnails = useVideoThumbnails();
+    const entry = createVideoEntry('video.mp4');
+    thumbnails.getVideoThumbnail(entry);
+
+    await vi.waitFor(() => expect(thumbnails.getVideoThumbnail(entry)).toBe('asset://C:/shell.png'));
+    expect(createElement).not.toHaveBeenCalledWith('video');
+    createElement.mockRestore();
   });
 });

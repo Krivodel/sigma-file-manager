@@ -3,30 +3,25 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import {
-  ref, computed, nextTick, toRef, onMounted, onUnmounted, watch,
+  ref, computed, nextTick, toRef, onUnmounted, watch,
 } from 'vue';
 import type { Ref, ComputedRef, ComponentPublicInstance } from 'vue';
+import { Trash2Icon } from '@lucide/vue';
+import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useDismissalLayerStore } from '@/stores/runtime/dismissal-layer';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
+import { useRecycleBinStore } from '@/stores/runtime/recycle-bin';
 import { useGlobalSearchStore } from '@/stores/runtime/global-search';
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
-import {
-  registerNavigationProvider,
-  unregisterNavigationProvider,
-  emitPathChange,
-  emitSelectionChange,
-} from '@/modules/extensions/context';
-import {
-  registerNavigateToPath,
-  registerOpenNavigatorFile,
-  unregisterNavigateToPath,
-  unregisterOpenNavigatorFile,
-} from '@/modules/extensions/builtin-commands';
 import { useScrollRestoration } from '@/composables/use-scroll-restoration';
+import { i18n } from '@/localization';
 import type { DirEntry, DirContents } from '@/types/dir-entry';
-import type { NavigatorGrouping } from '@/types/user-settings';
+import type { ListSortColumn, NavigatorGrouping } from '@/types/user-settings';
 import type { Tab } from '@/types/workspaces';
+import { showOperationToast } from '@/utils/operation-toast';
+import { isTrashedEntry } from '@/utils/trash-entry';
+import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
 import { useFileBrowserNavigation } from './use-file-browser-navigation';
 import { useFileBrowserSelection } from './use-file-browser-selection';
 import { useFileBrowserEntries } from './use-file-browser-entries';
@@ -37,6 +32,8 @@ import { useFileBrowserActions } from './use-file-browser-actions';
 import { useFileBrowserKeyboardNavigation } from './use-file-browser-keyboard-navigation';
 import { useFileBrowserLifecycle } from './use-file-browser-lifecycle';
 import { useFileBrowserLinkMetadata } from './use-file-browser-link-metadata';
+import { useFileBrowserOutdatedFiles } from './use-file-browser-outdated-files';
+import { useFileBrowserMediaDetails } from './use-file-browser-media-details';
 import { useFileBrowserItemCounts } from './use-file-browser-item-counts';
 import { useFileBrowserDirSizes } from './use-file-browser-dir-sizes';
 import { useFileBrowserDrag } from './use-file-browser-drag';
@@ -45,8 +42,9 @@ import { useFileBrowserExternalDrop } from './use-file-browser-external-drop';
 import { useFileBrowserVirtualLayout } from './use-file-browser-virtual-layout';
 import { useFileBrowserBoxSelection } from './use-file-browser-box-selection';
 import { useNavigatorImageThumbnails } from '@/modules/navigator/composables/use-navigator-image-thumbnails';
+import { useShellThumbnails } from './use-shell-thumbnails';
 import { useVideoThumbnails } from './use-video-thumbnails';
-import { getFileBrowserEntryOrder } from '../file-browser-entry-groups';
+import type { FileBrowserEntryRank } from '../file-browser-entry-groups';
 import { findNearestRectIndex } from '../utils/nearest-rect';
 import { getVirtualRowEntries } from '../utils/file-browser-virtual-rows';
 import {
@@ -54,6 +52,7 @@ import {
   type NavigatorSortSource,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+import { rejectArchiveDestination } from '@/utils/reject-archive-destination';
 
 function createNavigatorSortSettingsComputed(
   getSource: () => NavigatorSortSource,
@@ -78,12 +77,20 @@ export interface UseFileBrowserOptions {
   isDefaultPane?: boolean;
   isActivePane?: () => boolean;
   entryDescription?: (entry: DirEntry) => string | undefined;
+  entryRank?: () => FileBrowserEntryRank | undefined;
   scrollStateKey?: () => string | undefined;
+  entryFilter?: () => ((entry: DirEntry) => boolean) | undefined;
+  interceptFileOpen?: boolean;
+  selectsFirstMatch?: () => boolean;
+  rejectsPath?: (path: string) => boolean;
 }
 
 interface DataSource {
   entries: ComputedRef<DirEntry[]>;
+  entriesBeforeEntryFilter: ComputedRef<DirEntry[]>;
   grouping: ComputedRef<NavigatorGrouping>;
+  sortColumn: ComputedRef<ListSortColumn | null>;
+  showHiddenFiles: ComputedRef<boolean>;
   currentPath: ComputedRef<string>;
   pendingBackSelectionPath: Ref<string | null>;
   isDirectoryEmpty: ComputedRef<boolean>;
@@ -98,12 +105,14 @@ interface DataSource {
   navigateToPath: (path: string) => Promise<void>;
   navigateToEntry: (entry: DirEntry) => Promise<void>;
   navigateToParent: () => Promise<void>;
+  unlockCurrentArchive: () => Promise<void>;
   navigateToHome: () => Promise<void>;
   goBack: () => void;
   goForward: () => void;
   refresh: () => void;
   handlePathSubmit: () => Promise<void>;
   openFile: (path: string) => Promise<void>;
+  openFiles: (paths: string[]) => Promise<void>;
   silentRefresh: () => void;
   filterQuery: Ref<string>;
   isFilterOpen: Ref<boolean>;
@@ -128,6 +137,16 @@ function setupNavigationDataSource(
     options.tab,
     dirEntry => options.onCurrentDirEntryChange(dirEntry),
     onNavigationCleanup,
+    options.rejectsPath,
+  );
+
+  watch(
+    () => (options.isActivePane?.() ?? true) ? navigation.currentDirEntry.value : null,
+    (entry) => {
+      if (entry) {
+        options.onCurrentDirEntryChange(entry);
+      }
+    },
   );
 
   const filter = useFileBrowserFilter({
@@ -177,8 +196,14 @@ function setupNavigationDataSource(
   });
 
   return {
-    entries: computed(() => filteredEntries.value),
+    entries: computed(() => {
+      const entryFilter = options.entryFilter?.();
+      return entryFilter ? filteredEntries.value.filter(entryFilter) : filteredEntries.value;
+    }),
+    entriesBeforeEntryFilter: filteredEntries,
     grouping,
+    sortColumn,
+    showHiddenFiles,
     currentPath: computed(() => navigation.currentPath.value),
     pendingBackSelectionPath: navigation.pendingBackSelectionPath,
     isDirectoryEmpty: computed(() => filteredIsDirectoryEmpty.value),
@@ -193,12 +218,14 @@ function setupNavigationDataSource(
     navigateToPath: navigation.navigateToPath,
     navigateToEntry: navigation.navigateToEntry,
     navigateToParent: navigation.navigateToParent,
+    unlockCurrentArchive: navigation.unlockCurrentArchive,
     navigateToHome: navigation.navigateToHome,
     goBack: navigation.goBack,
     goForward: navigation.goForward,
     refresh: navigation.refresh,
     handlePathSubmit: navigation.handlePathSubmit,
     openFile: navigation.openFile,
+    openFiles: navigation.openFiles,
     silentRefresh: navigation.silentRefresh,
     filterQuery: filter.filterQuery,
     isFilterOpen: filter.isFilterOpen,
@@ -213,11 +240,15 @@ function setupNavigationDataSource(
 
 function setupExternalDataSource(options: UseFileBrowserOptions): DataSource {
   const globalSearchStore = useGlobalSearchStore();
+  const workspacesStore = useWorkspacesStore();
   const userSettingsStore = useUserSettingsStore();
   const getEntries = options.externalEntries ?? (() => []);
   const getBasePath = options.basePath ?? (() => '');
 
   const externalDirContents = computed(() => ({ entries: getEntries() }));
+
+  watch(() => workspacesStore.lastDeletedPaths, () => globalSearchStore.search());
+
   const grouping = computed(() => resolveNavigatorFolderSettings(
     userSettingsStore.userSettings.navigator,
     getBasePath(),
@@ -247,7 +278,10 @@ function setupExternalDataSource(options: UseFileBrowserOptions): DataSource {
 
   return {
     entries: sortedEntries,
+    entriesBeforeEntryFilter: sortedEntries,
     grouping,
+    sortColumn,
+    showHiddenFiles: showAllEntries,
     currentPath: computed(() => getBasePath()),
     pendingBackSelectionPath: ref(null),
     isDirectoryEmpty,
@@ -262,12 +296,14 @@ function setupExternalDataSource(options: UseFileBrowserOptions): DataSource {
     navigateToPath: async () => {},
     navigateToEntry: async () => {},
     navigateToParent: async () => {},
+    unlockCurrentArchive: async () => {},
     navigateToHome: async () => {},
     goBack: () => {},
     goForward: () => {},
     refresh: () => {},
     handlePathSubmit: async () => {},
     openFile: async () => {},
+    openFiles: async () => {},
     silentRefresh: () => {
       globalSearchStore.search();
     },
@@ -304,35 +340,60 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
         selection.resetMouseState();
         boxSelection.stopBoxSelection();
       });
-  const visualEntries = computed(() => dataSource.entries.value);
+  const userStatsStore = useUserStatsStore();
+  const recycleBinStore = useRecycleBinStore();
   const grouping = dataSource.grouping;
 
   let openPropertiesForSelection: (entries: DirEntry[]) => void = () => {};
 
-  const selection = useFileBrowserSelection(
-    visualEntries,
-    dataSource.currentPath,
-    selectedItems => options.onSelectedEntriesChange(selectedItems),
-    async (entry) => {
-      if (isExternalMode) {
-        options.onOpenEntry(entry);
-        return;
-      }
+  async function openEntry(entry: DirEntry) {
+    if (isTrashedEntry(entry)) {
+      showOperationToast({
+        icon: Trash2Icon,
+        title: i18n.global.t('recycleBin.restoreToOpen'),
+        duration: 5000,
+        action: {
+          text: i18n.global.t('recycleBin.restore'),
+          run: () => void recycleBinStore.restore([entry]),
+        },
+      });
+      return;
+    }
 
-      if (entry.is_dir) {
-        await dataSource.navigateToEntry(entry);
-      }
-      else {
-        await dataSource.openFile(entry.path);
-      }
-    },
-    (entries) => {
-      openPropertiesForSelection(entries);
-    },
-    dataSource.silentRefresh,
-    () => grouping.value,
-  );
+    if (isExternalMode) {
+      options.onOpenEntry(entry);
+      return;
+    }
 
+    if (entry.is_dir) {
+      await dataSource.navigateToEntry(entry);
+    }
+    else if (options.interceptFileOpen) {
+      options.onOpenEntry(entry);
+    }
+    else {
+      await dataSource.openFile(entry.path);
+    }
+  }
+
+  async function openEntries(entries: DirEntry[]) {
+    const opensFilesTogether = entries.length > 1
+      && !isExternalMode
+      && !options.interceptFileOpen
+      && entries.every(entry => !entry.is_dir && !isTrashedEntry(entry));
+
+    if (opensFilesTogether) {
+      await dataSource.openFiles(entries.map(entry => entry.path));
+    }
+    else if (entries[0]) {
+      await openEntry(entries[0]);
+    }
+  }
+
+  const pinnedMatcher = computed(() => {
+    if (isExternalMode) return undefined;
+    return userStatsStore.getFolderPinMatcher(dataSource.currentPath.value, userSettingsStore.userSettings.navigator.pinFavorites);
+  });
   watch(dataSource.pendingBackSelectionPath, (entryPath) => {
     if (!entryPath) return;
     selection.requestFocusEntryAfterRefresh(dataSource.currentPath.value, entryPath);
@@ -340,13 +401,29 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
   });
 
   const virtualLayout = useFileBrowserVirtualLayout({
-    entries: visualEntries,
+    entries: dataSource.entries,
     layout: options.layout,
     entryDescription: options.entryDescription,
     increaseFileViewGaps: () => increaseFileViewGaps.value,
     listRowHeight: () => listRowHeight.value,
     grouping: () => grouping.value,
+    entryRank: options.entryRank,
+    pinnedMatcher,
   });
+  // Use the entire layout, including offscreen rows, for focus, ranges and Quick View.
+  const visualEntries = computed(() => getVirtualRowEntries(virtualLayout.rows.value));
+  const selection = useFileBrowserSelection(
+    visualEntries,
+    dataSource.currentPath,
+    selectedItems => options.onSelectedEntriesChange(selectedItems),
+    openEntry,
+    (entries) => {
+      openPropertiesForSelection(entries);
+    },
+    dataSource.silentRefresh,
+    dataSource.error,
+  );
+
   const scrollStateKey = computed(() => options.scrollStateKey?.());
 
   useScrollRestoration({
@@ -363,6 +440,13 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     visibleRows: virtualLayout.visibleRows,
     layout: options.layout,
   });
+  const mediaDetails = useFileBrowserMediaDetails({
+    currentPath: dataSource.currentPath,
+    directoryEntries: computed(() => options.externalEntries?.() ?? dataSource.dirContents.value?.entries ?? []),
+    visibleRows: virtualLayout.visibleRows,
+    layout: options.layout,
+    sortColumn: dataSource.sortColumn,
+  });
   useFileBrowserItemCounts({
     enabled: !isExternalMode,
     currentPath: dataSource.currentPath,
@@ -374,12 +458,17 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     enabled: !isExternalMode,
     currentPath: dataSource.currentPath,
     dirContents: dataSource.dirContents,
-    displayEntries: visualEntries,
+    displayEntries: dataSource.entries,
+    visibleRows: virtualLayout.visibleRows,
+  });
+  useFileBrowserOutdatedFiles({
+    enabled: !isExternalMode,
+    dirContents: dataSource.dirContents,
     visibleRows: virtualLayout.visibleRows,
   });
 
   const { entriesContainerRef, setEntriesContainerRef: setFocusEntriesContainerRef } = useFileBrowserFocus({
-    entries: visualEntries,
+    entries: dataSource.entries,
     pendingFocusRequest: selection.pendingFocusRequest,
     currentPath: dataSource.currentPath,
     isLoading: dataSource.isLoading,
@@ -404,6 +493,13 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
         cancelVideoThumbnail: () => undefined,
         clearThumbnails: () => undefined,
       };
+  const shellThumbnails = !isExternalMode
+    ? useShellThumbnails()
+    : {
+        getShellThumbnail: () => undefined,
+        cancelShellThumbnail: () => undefined,
+        clearThumbnails: () => undefined,
+      };
   const imageThumbnails = !isExternalMode
     ? useNavigatorImageThumbnails()
     : {
@@ -420,6 +516,16 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     confirmRename: selection.confirmRename,
     createNewItem: selection.createNewItem,
   });
+
+  function openNewItemDialog(type: 'directory' | 'file', targetPaths?: string[]) {
+    if (rejectArchiveDestination(targetPaths?.[0] ?? dataSource.currentPath.value)) {
+      return;
+    }
+
+    if (targetPaths || !isRecycleBinVirtualPath(dataSource.currentPath.value)) {
+      dialogs.openNewItemDialog(type, targetPaths);
+    }
+  }
 
   const drag = useFileBrowserDrag({
     selectedEntries: selection.selectedEntries,
@@ -489,29 +595,24 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     lastSelectedEntry: selection.lastSelectedEntry,
     focusedEntry: selection.focusedEntry,
     layout: options.layout,
-    grouping: () => grouping.value,
     selectEntryByPath: selection.selectEntryByPath,
     selectRange: selection.selectRange,
     scrollToPath: virtualLayout.scrollToPath,
     getEntryElement: virtualLayout.getEntryElement,
     getGridNavigationEntry: virtualLayout.getGridNavigationEntry,
     goBack: dataSource.goBack,
-    openEntry: isExternalMode
-      ? (entry) => { options.onOpenEntry(entry); }
-      : async (entry) => {
-        if (entry.is_dir) {
-          await dataSource.navigateToEntry(entry);
-        }
-        else {
-          await dataSource.openFile(entry.path);
-        }
-      },
+    openEntries,
     entriesContainerRef,
   });
 
-  function getFirstEntry(entries: DirEntry[]): DirEntry | undefined {
-    return getFileBrowserEntryOrder(entries, grouping.value)[0];
-  }
+  // Only one entry can be reached with Tab. The arrow keys go to the others.
+  const tabStopPath = computed(() => {
+    const focusedPath = keyboardNav.getFocusedEntry()?.path;
+    const isFocusedEntryRendered = focusedPath !== undefined
+      && getVirtualRowEntries(virtualLayout.visibleRows.value).some(entry => entry.path === focusedPath);
+
+    return isFocusedEntryRendered ? focusedPath : virtualLayout.firstEntryPathInView.value;
+  });
 
   function getFocusedEntryRect(): DOMRect | null {
     const focusedEntry = keyboardNav.getFocusedEntry();
@@ -556,7 +657,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
       }
     }
 
-    return getFirstEntry(visualEntries.value);
+    return visualEntries.value[0];
   }
 
   async function selectEntryNearestTo(sourceRect: DOMRect | null) {
@@ -583,14 +684,14 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     }
   }
 
-  async function applyFilteredFirstEntrySelection(entries: DirEntry[], isCancelled: () => boolean) {
+  async function applyFilteredFirstEntrySelection(isCancelled: () => boolean) {
     await nextTick();
 
     if (isCancelled()) {
       return;
     }
 
-    const firstEntry = getFirstEntry(entries);
+    const firstEntry = visualEntries.value[0];
 
     if (!firstEntry) {
       selection.clearSelection();
@@ -601,14 +702,14 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     await virtualLayout.scrollToPath(firstEntry.path);
   }
 
-  watch([dataSource.filterQuery, visualEntries], ([filterQuery, entries], _oldValue, onCleanup) => {
+  watch([dataSource.filterQuery, dataSource.entries], ([filterQuery], _oldValue, onCleanup) => {
     let isCancelled = false;
 
     onCleanup(() => {
       isCancelled = true;
     });
 
-    if (!filterQuery.trim()) {
+    if (!filterQuery.trim() || options.selectsFirstMatch?.() === false) {
       return;
     }
 
@@ -616,49 +717,35 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
       return;
     }
 
-    applyFilteredFirstEntrySelection(entries, () => isCancelled);
+    applyFilteredFirstEntrySelection(() => isCancelled);
   });
 
   if (!isExternalMode) {
-    onMounted(() => {
-      registerNavigationProvider({
-        getCurrentPath: () => dataSource.currentPath.value || null,
-        getSelectedEntries: () => selection.selectedEntries.value,
-      });
-
-      registerNavigateToPath(dataSource.navigateToPath);
-      registerOpenNavigatorFile(dataSource.openFile);
-    });
-
     onUnmounted(() => {
       imageThumbnails.clearThumbnails();
       videoThumbnails.clearThumbnails();
-      unregisterNavigationProvider();
-      unregisterNavigateToPath();
-      unregisterOpenNavigatorFile();
+      shellThumbnails.clearThumbnails();
     });
 
-    watch(dataSource.currentPath, (newPath) => {
+    watch(dataSource.currentPath, () => {
       imageThumbnails.clearThumbnails();
       videoThumbnails.clearThumbnails();
-      emitPathChange(newPath);
+      shellThumbnails.clearThumbnails();
     });
-
-    watch(selection.selectedEntries, (newSelection) => {
-      emitSelectionChange(newSelection);
-    }, { deep: true });
   }
 
   return {
     isExternalMode,
-
+    showHiddenFiles: dataSource.showHiddenFiles,
     grouping,
     entries: visualEntries,
+    entriesBeforeEntryFilter: dataSource.entriesBeforeEntryFilter,
     currentPath: dataSource.currentPath,
     isDirectoryEmpty: dataSource.isDirectoryEmpty,
     dirContents: dataSource.dirContents,
     isLoading: dataSource.isLoading,
     isLinkMetadataLoading: linkMetadata.isLinkMetadataLoading,
+    isMediaSortLoading: mediaDetails.isMediaSortLoading,
     isRefreshing: dataSource.isRefreshing,
     error: dataSource.error,
 
@@ -668,6 +755,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     parentPath: dataSource.parentPath,
     navigateToPath: dataSource.navigateToPath,
     navigateToParent: dataSource.navigateToParent,
+    unlockCurrentArchive: dataSource.unlockCurrentArchive,
     navigateToHome: dataSource.navigateToHome,
     goBack: dataSource.goBack,
     goForward: dataSource.goForward,
@@ -692,6 +780,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     clearSelection: selection.clearSelection,
     selectAll: selection.selectAll,
     selectEntryByPath: selection.selectEntryByPath,
+    scrollToPath: virtualLayout.scrollToPath,
     requestFocusEntryAfterRefresh: selection.requestFocusEntryAfterRefresh,
     requestSelectEntriesAfterRefresh: selection.requestSelectEntriesAfterRefresh,
     armFocusRevealStaleRestoreGuard: selection.armFocusRevealStaleRestoreGuard,
@@ -715,7 +804,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     handleTopLevelNameConflictRename: selection.handleTopLevelNameConflictRename,
     handleTopLevelNameConflictMerge: selection.handleTopLevelNameConflictMerge,
     handleTopLevelNameConflictCancel: selection.handleTopLevelNameConflictCancel,
-    permanentDeleteConfirm: selection.permanentDeleteConfirm,
+    deleteConfirm: selection.deleteConfirm,
 
     getImageThumbnail: imageThumbnails.getImageThumbnail,
     getImageThumbnailPlaceholder: imageThumbnails.getImageThumbnailPlaceholder,
@@ -723,12 +812,15 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     cancelImageThumbnail: imageThumbnails.cancelImageThumbnail,
     getVideoThumbnail: videoThumbnails.getVideoThumbnail,
     cancelVideoThumbnail: videoThumbnails.cancelVideoThumbnail,
+    getShellThumbnail: shellThumbnails.getShellThumbnail,
+    cancelShellThumbnail: shellThumbnails.cancelShellThumbnail,
     entriesContainerRef,
     setEntriesContainerRef,
     setScrollViewportRef: virtualLayout.setScrollViewportRef,
     handleVirtualScroll,
     virtualRows: virtualLayout.rows,
     visibleVirtualRows: virtualLayout.visibleRows,
+    tabStopPath,
     activeGridSectionRow: virtualLayout.activeGridSectionRow,
     virtualTotalSize: virtualLayout.totalSize,
     virtualOffsetY: virtualLayout.offsetY,
@@ -742,7 +834,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     isNewItemDialogOpen: dialogs.isNewItemDialogOpen,
     openOpenWithDialog: dialogs.openOpenWithDialog,
     closeOpenWithDialog: dialogs.closeOpenWithDialog,
-    openNewItemDialog: dialogs.openNewItemDialog,
+    openNewItemDialog,
     handleRenameConfirm: dialogs.handleRenameConfirm,
     handleRenameCancel: dialogs.handleRenameCancel,
     handleNewItemConfirm: dialogs.handleNewItemConfirm,
@@ -758,7 +850,7 @@ export function useFileBrowser(options: UseFileBrowserOptions) {
     isExternalDragActive: externalDrop.isExternalDragActive,
     externalDragItemCount: externalDrop.externalDragItemCount,
     externalDragOperationType: externalDrop.externalDragOperationType,
-    isUrlDrop: externalDrop.isUrlDrop,
+    isCopyOnlyDrop: externalDrop.isCopyOnlyDrop,
     isCurrentDirLocked: externalDrop.isCurrentDirLocked,
     isTargetingEntry: externalDrop.isTargetingEntry,
 

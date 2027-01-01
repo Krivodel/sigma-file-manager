@@ -14,6 +14,7 @@ import {
   terminalErrorDescription,
   type ResolvedTerminalLaunch,
 } from '@/utils/default-terminal';
+import { getFolderOnDisk } from '@/utils/archive-paths';
 
 interface TerminalInfo {
   id: string;
@@ -102,7 +103,7 @@ export const useTerminalsStore = defineStore('terminals', () => {
   }
 
   function showTerminalError(detail: string, openedFallback = false) {
-    const title = i18n.global.t('terminal.errorTitle');
+    const title = i18n.global.t('terminal.openFailed');
     const description = terminalErrorDescription(
       detail,
       openedFallback ? i18n.global.t('terminal.openedSystemDefault') : null,
@@ -126,7 +127,7 @@ export const useTerminalsStore = defineStore('terminals', () => {
 
     try {
       const result = await invoke<OpenTerminalResult>('open_terminal', {
-        directoryPath,
+        directoryPath: getFolderOnDisk(directoryPath),
         terminalId,
         asAdmin,
       });

@@ -5,16 +5,24 @@
 import { ref } from 'vue';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type { DirEntry } from '@/types/dir-entry';
+import { generateShellThumbnail } from './use-shell-thumbnails';
 
 const MAX_CONCURRENT_THUMBNAILS = 3;
+// The size is part of the disk cache key. 384x271 is taken by older thumbnails that were cropped, so do not go back to it.
 const VIDEO_THUMBNAIL_SIZE = {
   width: 384,
-  height: 271,
+  height: 272,
 };
+const MAX_VIDEO_THUMBNAIL_FRAME_DIMENSION = 1024;
 
 export interface VideoThumbnailSize {
   width: number;
   height: number;
+}
+
+interface CachedVideoThumbnail {
+  path: string | null;
+  isSourceOnlineOnly: boolean;
 }
 
 interface VideoThumbnailRequest {
@@ -32,42 +40,25 @@ export function normalizeVideoThumbnailSize(): VideoThumbnailSize {
 }
 
 function getVideoThumbnailKey(entry: DirEntry, targetSize: VideoThumbnailSize): string {
-  return `${entry.path}|${entry.modified_time}|${entry.size}|${targetSize.width}x${targetSize.height}`;
+  return `${entry.path}|${entry.modified_time}|${entry.size}|${targetSize.width}x${targetSize.height}${entry.is_online_only ? '|online' : ''}`;
 }
 
 function getProcessingVideoThumbnailKey(thumbnailKey: string, generation: number): string {
   return `${generation}|${thumbnailKey}`;
 }
 
-function getCoverDrawRect(
-  sourceWidth: number,
-  sourceHeight: number,
-  targetWidth: number,
-  targetHeight: number,
-) {
-  const sourceAspectRatio = sourceWidth / sourceHeight;
-  const targetAspectRatio = targetWidth / targetHeight;
-
-  if (sourceAspectRatio > targetAspectRatio) {
-    const drawHeight = targetHeight;
-    const drawWidth = drawHeight * sourceAspectRatio;
-
-    return {
-      drawX: (targetWidth - drawWidth) / 2,
-      drawY: 0,
-      drawWidth,
-      drawHeight,
-    };
-  }
-
-  const drawWidth = targetWidth;
-  const drawHeight = drawWidth / sourceAspectRatio;
+export function getVideoThumbnailFrameSize(
+  videoWidth: number,
+  videoHeight: number,
+  targetSize: VideoThumbnailSize,
+): VideoThumbnailSize {
+  const coverScale = Math.max(targetSize.width / videoWidth, targetSize.height / videoHeight);
+  const maxScale = MAX_VIDEO_THUMBNAIL_FRAME_DIMENSION / Math.max(videoWidth, videoHeight);
+  const scale = Math.min(coverScale, maxScale);
 
   return {
-    drawX: 0,
-    drawY: (targetHeight - drawHeight) / 2,
-    drawWidth,
-    drawHeight,
+    width: Math.max(1, Math.round(videoWidth * scale)),
+    height: Math.max(1, Math.round(videoHeight * scale)),
   };
 }
 
@@ -120,24 +111,13 @@ export function useVideoThumbnails() {
 
       video.onseeked = () => {
         const canvas = document.createElement('canvas');
-        canvas.width = request.targetSize.width;
-        canvas.height = request.targetSize.height;
         const canvasContext = canvas.getContext('2d');
 
         if (canvasContext && video.videoWidth > 0 && video.videoHeight > 0) {
-          const drawRect = getCoverDrawRect(
-            video.videoWidth,
-            video.videoHeight,
-            canvas.width,
-            canvas.height,
-          );
-          canvasContext.drawImage(
-            video,
-            drawRect.drawX,
-            drawRect.drawY,
-            drawRect.drawWidth,
-            drawRect.drawHeight,
-          );
+          const frameSize = getVideoThumbnailFrameSize(video.videoWidth, video.videoHeight, request.targetSize);
+          canvas.width = frameSize.width;
+          canvas.height = frameSize.height;
+          canvasContext.drawImage(video, 0, 0, canvas.width, canvas.height);
           resolveThumbnail(canvas.toDataURL('image/jpeg', 0.8));
         }
         else {
@@ -153,16 +133,14 @@ export function useVideoThumbnails() {
     });
   }
 
-  async function getCachedVideoThumbnailPath(request: VideoThumbnailRequest): Promise<string | undefined> {
-    const thumbnailPath = await invoke<string | null>('get_cached_video_thumbnail', {
+  async function getCachedVideoThumbnail(request: VideoThumbnailRequest): Promise<CachedVideoThumbnail> {
+    return await invoke<CachedVideoThumbnail>('get_cached_video_thumbnail', {
       path: request.entry.path,
       modifiedTime: request.entry.modified_time,
       size: request.entry.size,
       width: request.targetSize.width,
       height: request.targetSize.height,
     });
-
-    return thumbnailPath ? convertFileSrc(thumbnailPath) : undefined;
   }
 
   async function cacheVideoThumbnail(request: VideoThumbnailRequest, thumbnailDataUrl: string): Promise<string> {
@@ -182,20 +160,13 @@ export function useVideoThumbnails() {
     const processingKey = getProcessingVideoThumbnailKey(request.thumbnailKey, request.generation);
 
     try {
-      let cachedThumbnail: string | undefined;
+      const cachedThumbnail = await getCachedVideoThumbnail(request).catch(() => null);
 
-      try {
-        cachedThumbnail = await getCachedVideoThumbnailPath(request);
-      }
-      catch {
-        cachedThumbnail = undefined;
-      }
-
-      if (cachedThumbnail) {
+      if (cachedThumbnail?.path) {
         if (request.generation === thumbnailGeneration && !cancelledThumbnails.has(processingKey)) {
           videoThumbnails.value = {
             ...videoThumbnails.value,
-            [request.thumbnailKey]: cachedThumbnail,
+            [request.thumbnailKey]: convertFileSrc(cachedThumbnail.path),
           };
         }
 
@@ -206,24 +177,16 @@ export function useVideoThumbnails() {
         return;
       }
 
-      const thumbnailDataUrl = await createVideoThumbnailDataUrl(request);
+      const canReadVideo = !request.entry.is_online_only && !cachedThumbnail?.isSourceOnlineOnly;
+      const thumbnailDataUrl = canReadVideo ? await createVideoThumbnailDataUrl(request) : '';
 
-      if (!thumbnailDataUrl) {
-        if (request.generation === thumbnailGeneration && !cancelledThumbnails.has(processingKey)) {
-          failedThumbnails.add(request.thumbnailKey);
-        }
-
+      if (request.generation !== thumbnailGeneration || cancelledThumbnails.has(processingKey)) {
         return;
       }
 
-      let thumbnailSrc = thumbnailDataUrl;
-
-      try {
-        thumbnailSrc = await cacheVideoThumbnail(request, thumbnailDataUrl);
-      }
-      catch {
-        thumbnailSrc = thumbnailDataUrl;
-      }
+      const thumbnailSrc = thumbnailDataUrl
+        ? await cacheVideoThumbnail(request, thumbnailDataUrl).catch(() => thumbnailDataUrl)
+        : await generateShellThumbnail(request.entry);
 
       if (request.generation === thumbnailGeneration && !cancelledThumbnails.has(processingKey)) {
         videoThumbnails.value = {

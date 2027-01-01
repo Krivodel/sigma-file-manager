@@ -3,6 +3,7 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import type { DirEntry } from '@/types/dir-entry';
+import type { SplitViewMode } from '@/types/user-settings';
 
 export type Workspace = {
   id: number;
@@ -26,6 +27,7 @@ export type Tab = {
   selectedDirEntries: DirEntry[];
   navigationHistory?: string[];
   navigationHistoryIndex?: number;
+  splitViewMode?: SplitViewMode;
 };
 
 export type TabGroup = Tab[];

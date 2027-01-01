@@ -19,7 +19,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import DashboardConfirmDialog from '@/modules/dashboard/components/dashboard-confirm-dialog.vue';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { getStaggerSlideUpBinding } from '@/utils/stagger-animation';
 
 defineProps<{
@@ -71,14 +71,13 @@ function handleClearAll() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="dashboard-action-bar__menu-button"
               >
                 <EllipsisVerticalIcon :size="16" />
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
           <TooltipContent>
-            {{ t('options') }}
+            {{ t('common.options') }}
           </TooltipContent>
           <DropdownMenuContent align="end">
             <slot
@@ -98,10 +97,11 @@ function handleClearAll() {
         </DropdownMenu>
       </Tooltip>
     </div>
-    <DashboardConfirmDialog
+    <ConfirmDialog
       v-model:open="isConfirmOpen"
       :title="t('dashboard.actions.clearAllConfirmTitle')"
       :description="t('dashboard.actions.clearAllConfirmDescription')"
+      :confirm-label="t('dashboard.actions.confirmRemove')"
       @confirm="handleClearAll"
     />
   </div>
@@ -110,7 +110,7 @@ function handleClearAll() {
 <style>
 .dashboard-action-bar {
   display: flex;
-  min-height: 36px;
+  min-height: var(--control-height);
   align-items: center;
   justify-content: space-between;
   margin-top: 8px;
@@ -157,11 +157,6 @@ function handleClearAll() {
     flex-basis: 100%;
     order: 1;
   }
-}
-
-.dashboard-action-bar__menu-button {
-  width: 2.25rem;
-  height: 2.25rem;
 }
 
 .dashboard-action-bar__menu-item {

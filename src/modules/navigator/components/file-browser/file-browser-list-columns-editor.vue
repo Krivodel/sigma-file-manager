@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { FoldHorizontalIcon, GripVerticalIcon, TriangleAlertIcon } from '@lucide/vue';
@@ -18,8 +19,11 @@ import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useTextDirection } from '@/composables/use-text-direction';
 import { applyDropResult } from '@/utils/reorder-matching-items';
 import { removeSmoothDndCursorStyleOnRelease } from '@/utils/smooth-dnd-cursor';
+import { isRecycleBinVirtualPath } from '@/utils/virtual-path-constants';
+import { useFileBrowserContext } from './composables/use-file-browser-context';
 import { useFileBrowserListColumns } from './composables/use-file-browser-list-columns';
 import { buildCompactListColumnWidths, normalizeListColumnOrder } from './utils/file-browser-list-columns';
+import { getFileBrowserListColumnSettings, isRecycleBinListColumnId } from './utils/file-browser-list-column-settings';
 import { getFileBrowserListColumnLabel } from './utils/file-browser-sort-columns';
 
 const props = defineProps<{
@@ -29,25 +33,40 @@ const props = defineProps<{
 const { t } = useI18n();
 const userSettingsStore = useUserSettingsStore();
 const { setMeasuredColumnWidths } = useFileBrowserListColumns();
+const ctx = useFileBrowserContext();
 const { inlineEndSide } = useTextDirection();
 
-const columnVisibility = computed(() => userSettingsStore.userSettings.navigator.listColumnVisibility);
+const isRecycleBin = computed(() => isRecycleBinVirtualPath(ctx.currentPath.value));
+const columnSettings = computed(() => getFileBrowserListColumnSettings(
+  userSettingsStore.userSettings.navigator,
+  ctx.currentPath.value,
+));
+const columnVisibility = computed(() => columnSettings.value.visibility);
 const listColumnFillWidth = computed(() => userSettingsStore.userSettings.navigator.listColumnFillWidth);
 
-const reorderableColumnIds = computed(() => {
-  return normalizeListColumnOrder(userSettingsStore.userSettings.navigator.listColumnOrder);
-});
+const reorderableColumnIds = computed(() => normalizeColumnOrder(columnSettings.value.order));
+
+function normalizeColumnOrder(columnOrder: readonly string[]): ListReorderableColumnId[] {
+  return isRecycleBin.value
+    ? columnOrder.filter(isRecycleBinListColumnId)
+    : normalizeListColumnOrder(columnOrder);
+}
 
 function getColumnLabel(columnId: ListReorderableColumnId | 'linkTarget') {
   return getFileBrowserListColumnLabel(t, columnId);
 }
 
 function toggleColumnVisibility(column: keyof ListColumnVisibility, checked: boolean) {
+  if (isRecycleBin.value && isRecycleBinListColumnId(column)) {
+    userSettingsStore.set(`navigator.recycleBinColumnVisibility.${column}`, checked);
+    return;
+  }
+
   userSettingsStore.set(`navigator.listColumnVisibility.${column}`, checked);
 }
 
 function getUpdatedColumnOrder(dropResult: DropResult): ListReorderableColumnId[] {
-  return normalizeListColumnOrder(applyDropResult(reorderableColumnIds.value, dropResult));
+  return normalizeColumnOrder(applyDropResult(reorderableColumnIds.value, dropResult));
 }
 
 async function handleColumnOrderDrop(dropResult: DropResult) {
@@ -56,6 +75,11 @@ async function handleColumnOrderDrop(dropResult: DropResult) {
 
   if (nextOrder.length === currentOrder.length
     && nextOrder.every((columnId, index) => columnId === currentOrder[index])) {
+    return;
+  }
+
+  if (isRecycleBin.value) {
+    await userSettingsStore.set('navigator.recycleBinColumnOrder', nextOrder.filter(isRecycleBinListColumnId));
     return;
   }
 
@@ -84,10 +108,10 @@ async function toggleListColumnFillWidth(enabled: boolean) {
 }
 
 async function compactColumnWidths() {
-  const compactWidths = buildCompactListColumnWidths(
-    columnVisibility.value,
-    userSettingsStore.userSettings.navigator.listColumnOrder,
-  );
+  const compactWidths = {
+    ...userSettingsStore.userSettings.navigator.listColumnWidths,
+    ...buildCompactListColumnWidths(columnVisibility.value, columnSettings.value.order),
+  };
 
   await userSettingsStore.set('navigator.listColumnFillWidth', false);
   await userSettingsStore.set('navigator.listColumnFlexWeights', {});
@@ -107,6 +131,7 @@ async function compactColumnWidths() {
       />
     </div>
     <Container
+      :animation-duration="motion.standard"
       class="file-browser-list-view__columns-editor-list"
       drag-class="file-browser-list-view__columns-option--drag-active"
       :get-ghost-parent="getColumnEditorGhostParent"
@@ -159,7 +184,10 @@ async function compactColumnWidths() {
       </Draggable>
     </Container>
 
-    <div class="file-browser-list-view__columns-option file-browser-list-view__columns-option--fixed">
+    <div
+      v-if="!isRecycleBin"
+      class="file-browser-list-view__columns-option file-browser-list-view__columns-option--fixed"
+    >
       <span
         class="file-browser-list-view__columns-drag-handle-spacer"
         aria-hidden="true"
@@ -196,7 +224,7 @@ async function compactColumnWidths() {
       <Button
         type="button"
         variant="secondary"
-        size="xs"
+        size="sm"
         class="file-browser-list-view__columns-minimum-widths-button"
         @click="compactColumnWidths"
       >
@@ -213,6 +241,7 @@ async function compactColumnWidths() {
   width: 100%;
   min-width: 180px;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
 }
 </style>
@@ -230,7 +259,6 @@ async function compactColumnWidths() {
   width: 100%;
   align-items: center;
   gap: 8px;
-  text-transform: capitalize;
 }
 
 .file-browser-list-view__columns-option--fixed {

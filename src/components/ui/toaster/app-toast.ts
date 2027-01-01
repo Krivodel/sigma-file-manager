@@ -2,6 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+import type { ToastType } from './types';
 import { markRaw, toRaw, watch } from 'vue';
 import type { Component } from 'vue';
 import { toast as sonnerToast } from 'vue-sonner';
@@ -79,7 +80,7 @@ function staticDescription(data?: AppToastOptions): string {
   return typeof data.description === 'string' ? data.description : '';
 }
 
-function showStaticToast(title: string, data?: AppToastOptions) {
+function showStaticToast(title: string, data?: AppToastOptions, type?: ToastType) {
   const rest: Record<string, unknown> = data ? { ...data } : {};
   delete rest.description;
   delete rest.componentProps;
@@ -88,6 +89,7 @@ function showStaticToast(title: string, data?: AppToastOptions) {
     ...(rest as AppToastOptions),
     componentProps: {
       data: {
+        type,
         title,
         description: staticDescription(data),
       },
@@ -107,9 +109,9 @@ export const toast = Object.assign(
       ...data,
       category: data?.category ?? 'errors',
       isError: true,
-    }),
-    success: (title: string, data?: AppToastOptions) => showStaticToast(title, data),
-    warning: (title: string, data?: AppToastOptions) => showStaticToast(title, data),
+    }, 'error'),
+    success: (title: string, data?: AppToastOptions) => showStaticToast(title, data, 'success'),
+    warning: (title: string, data?: AppToastOptions) => showStaticToast(title, data, 'warning'),
     info: (title: string, data?: AppToastOptions) => showStaticToast(title, data),
     loading: (title: string, data?: AppToastOptions) => showStaticToast(title, data),
     message: (title: string, data?: AppToastOptions) => showStaticToast(title, data),

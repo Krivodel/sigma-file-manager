@@ -28,6 +28,7 @@ type SettingsEventCallback = (event: {
 
 const {
   emitMock,
+  lazyStoreConstructorMock,
   lazyStoreSaveMock,
   lazyStoreSetMock,
   listenMock,
@@ -35,6 +36,7 @@ const {
   webviewSetZoomMock,
 } = vi.hoisted(() => ({
   emitMock: vi.fn(),
+  lazyStoreConstructorMock: vi.fn(),
   lazyStoreSaveMock: vi.fn(),
   lazyStoreSetMock: vi.fn(),
   listenMock: vi.fn(),
@@ -44,6 +46,14 @@ const {
 
 vi.mock('@tauri-apps/plugin-store', () => ({
   LazyStore: class {
+    constructor(path: string, options?: unknown) {
+      lazyStoreConstructorMock(path, options);
+    }
+
+    async onKeyChange() {
+      return vi.fn();
+    }
+
     async save(): Promise<void> {
       await lazyStoreSaveMock();
     }
@@ -159,10 +169,22 @@ describe('user settings theme sync', () => {
       Reflect.deleteProperty(document.documentElement, 'animate');
     });
 
-    it('animates theme changes after startup', async () => {
+    it('applies theme changes immediately for existing settings without a motion preference', async () => {
       const userSettingsStore = useUserSettingsStore();
 
       await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+      await userSettingsStore.set('theme', 'light');
+      await nextTick();
+
+      expect(startViewTransitionMock).not.toHaveBeenCalled();
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+    });
+
+    it('animates theme changes after opting in', async () => {
+      const userSettingsStore = useUserSettingsStore();
+
+      await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+      await userSettingsStore.set('animations', 'short');
       await userSettingsStore.set('theme', 'light');
       await nextTick();
 
@@ -174,12 +196,26 @@ describe('user settings theme sync', () => {
       const userSettingsStore = useUserSettingsStore();
 
       await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+      await userSettingsStore.set('animations', 'short');
       await userSettingsStore.set('theme', 'light');
       await nextTick();
 
       expect(startViewTransitionMock).not.toHaveBeenCalled();
       expect(document.documentElement.classList.contains('dark')).toBe(false);
     });
+  });
+
+  it('saves the schema version on a new install so that later starts do not migrate it', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init({
+      ...createUserSettingsBootstrap('dark'),
+      status: 'missing',
+      data: null,
+      schemaVersion: null,
+    });
+
+    expect(lazyStoreSetMock).toHaveBeenCalledWith('__schemaVersion', USER_SETTINGS_SCHEMA_VERSION);
   });
 
   it('broadcasts theme changes to secondary windows', async () => {
@@ -208,6 +244,50 @@ describe('user settings theme sync', () => {
     const reloaded = useUserSettingsStore();
     await reloaded.init(bootstrap);
     expect(reloaded.userSettings.navigator.showPrintInContextMenu).toBe(true);
+  });
+
+  it('keeps the last page in the store and leaves the file write to auto-save', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+    lazyStoreSaveMock.mockClear();
+    lazyStoreSetMock.mockClear();
+
+    await userSettingsStore.setWithDelayedSave('lastRoute', {
+      name: 'settings',
+      fullPageId: '',
+    });
+
+    expect(userSettingsStore.userSettings.lastRoute.name).toBe('settings');
+    expect(lazyStoreSetMock).toHaveBeenCalledWith('lastRoute', {
+      name: 'settings',
+      fullPageId: '',
+    });
+    expect(lazyStoreSaveMock).not.toHaveBeenCalled();
+    const storeOptions = lazyStoreConstructorMock.mock.lastCall?.[1] as { autoSave?: unknown } | undefined;
+    expect(storeOptions?.autoSave).toBeGreaterThan(0);
+  });
+
+  it('saves the last page once when the window loses focus', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+    window.dispatchEvent(new Event('blur'));
+    await nextTick();
+    lazyStoreSaveMock.mockClear();
+    window.dispatchEvent(new Event('blur'));
+    await nextTick();
+    expect(lazyStoreSaveMock).not.toHaveBeenCalled();
+
+    await userSettingsStore.setWithDelayedSave('lastRoute', {
+      name: 'settings',
+      fullPageId: '',
+    });
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('blur'));
+    await nextTick();
+
+    expect(lazyStoreSaveMock).toHaveBeenCalledTimes(1);
   });
 
   it('applies theme changes from other windows without writing them back', async () => {
@@ -278,7 +358,10 @@ describe('user settings folder settings path lifecycle', () => {
       'C:/Users/aleks/Old/Nested': folderSettings,
     });
 
-    await userSettingsStore.handlePathRenamed('C:/Users/aleks/Old', 'C:/Users/aleks/New');
+    await userSettingsStore.handlePathsMoved([{
+      from: 'C:/Users/aleks/Old',
+      to: 'C:/Users/aleks/New',
+    }]);
 
     expect(userSettingsStore.userSettings.navigator.folderSettings).toEqual({
       'C:/Users/aleks/New': folderSettings,
@@ -334,7 +417,10 @@ describe('user settings folder settings path lifecycle', () => {
       'C:/Users/aleks/Keep': partialSettings,
     } as unknown as NavigatorFolderSettingsMap);
 
-    await userSettingsStore.handlePathRenamed('C:/Users/aleks/Old', 'C:/Users/aleks/New');
+    await userSettingsStore.handlePathsMoved([{
+      from: 'C:/Users/aleks/Old',
+      to: 'C:/Users/aleks/New',
+    }]);
 
     expect(userSettingsStore.userSettings.navigator.folderSettings).toEqual({
       'C:/Users/aleks/New': fullSettings,

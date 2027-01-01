@@ -4,13 +4,14 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import { createApp, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ExtensionIcon from '@/modules/extensions/components/extension-icon.vue';
 import ExtensionToolbarView from '@/modules/extensions/components/extension-toolbar-view.vue';
 import { getExtensionAPI } from '@/modules/extensions/runtime/loader';
 import { createExtensionApiMethodMap } from '@/modules/extensions/runtime/api-method-map';
-import { clearEmbedHostState, handleEmbedBridgeMessage } from '@/modules/extensions/runtime/embed-host-bridge';
+import { clearEmbedHostState, createEmbedHostState, handleEmbedBridgeMessage } from '@/modules/extensions/runtime/embed-host-bridge';
 import { invokeAsExtension } from '@/modules/extensions/runtime/extension-invoke';
 import {
   buildContentSecurityPolicyMeta,
@@ -27,6 +28,7 @@ function getInlinePathApiScript(): string {
   );
 }
 
+const hostState = createEmbedHostState();
 const props = withDefaults(defineProps<{
   extensionId: string;
   embedScriptPath: string;
@@ -163,7 +165,7 @@ function handleMessage(event: MessageEvent) {
     const api = getExtensionAPI(props.extensionId);
 
     if (api) {
-      void handleEmbedBridgeMessage(props.extensionId, api, message, postMessageToEmbed);
+      void handleEmbedBridgeMessage(hostState, api, message, postMessageToEmbed);
     }
 
     return;
@@ -227,7 +229,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('message', handleMessage);
-  clearEmbedHostState(props.extensionId);
+  clearEmbedHostState(hostState);
   unmountEmbed();
 });
 </script>
@@ -249,7 +251,10 @@ onUnmounted(() => {
         :sandbox="EXTENSION_PAGE_SANDBOX"
         title=""
       />
-      <Transition name="extension-embed-loader">
+      <Transition
+        name="extension-embed-loader"
+        :css="!!motion.standard"
+      >
         <div
           v-if="!isReady"
           class="extension-embed__loader"
@@ -342,7 +347,7 @@ onUnmounted(() => {
 }
 
 .extension-embed-loader-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .extension-embed-loader-leave-to {

@@ -3,13 +3,15 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import type { DirEntry } from '@/types/dir-entry';
-import type { ListSortColumn, ListSortDirection } from '@/types/user-settings';
+import type { ListSortColumn, ListSortDirection, MediaListColumnId } from '@/types/user-settings';
 import type { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import type { ItemTag, TaggedItem } from '@/types/user-stats';
 import {
   getDirEntryLinksSortValueFromFields,
   getDirEntryLinkStatusKeyFromFields,
 } from '@/utils/dir-entry-link-metadata';
+import { getMediaSortValue, isMediaListColumnId } from '@/utils/media-details';
+import type { MediaDetails } from '@/types/media-details';
 import type { LinkMetadataSortFields } from '@/stores/runtime/link-metadata';
 
 export type DirSizesStore = ReturnType<typeof useDirSizesStore>;
@@ -19,6 +21,7 @@ export type FileBrowserEntrySortTagContext = {
   taggedItems: TaggedItem[];
   getLinkSortFields?: (entry: DirEntry) => LinkMetadataSortFields;
   getDirectorySize?: (path: string) => number | null;
+  getMediaDetails?: (entry: DirEntry) => MediaDetails | null | undefined;
 };
 
 const nameCollator = new Intl.Collator(undefined, { numeric: true });
@@ -26,6 +29,10 @@ const nameCollator = new Intl.Collator(undefined, { numeric: true });
 export function getFileBrowserEntryResolvedSizeBytes(entry: DirEntry, dirSizesStore: DirSizesStore): number {
   if (entry.is_file) {
     return Number(entry.size) || 0;
+  }
+
+  if (entry.trash_metadata?.size) {
+    return entry.trash_metadata.size;
   }
 
   const sizeInfo = dirSizesStore.getSize(entry.path);
@@ -42,7 +49,7 @@ function getFileBrowserEntryStaticSizeBytes(entry: DirEntry, getDirectorySize?: 
     return Number(entry.size) || 0;
   }
 
-  return getDirectorySize?.(entry.path) ?? 0;
+  return entry.trash_metadata?.size ?? getDirectorySize?.(entry.path) ?? 0;
 }
 
 export function sortFileBrowserEntries(
@@ -51,8 +58,12 @@ export function sortFileBrowserEntries(
   direction: ListSortDirection,
   tagContext?: FileBrowserEntrySortTagContext,
 ): DirEntry[] {
+  if (isMediaListColumnId(column)) {
+    return sortByMediaDetail(items, column, direction, tagContext?.getMediaDetails);
+  }
+
   const multiplier = direction === 'asc' ? 1 : -1;
-  const tagNamesByPath = tagContext ? createTagNamesByPath(tagContext) : new Map<string, string[]>();
+  const tagNamesByPath = column === 'tags' && tagContext ? createTagNamesByPath(tagContext) : undefined;
   const getLinkSortFields = tagContext?.getLinkSortFields;
 
   return [...items].sort((entryA, entryB) => {
@@ -104,6 +115,15 @@ export function sortFileBrowserEntries(
     else if (column === 'created') {
       comparison = Number(entryA.created_time) - Number(entryB.created_time);
     }
+    else if (column === 'originalLocation') {
+      comparison = nameCollator.compare(
+        entryA.trash_metadata?.original_folder ?? '',
+        entryB.trash_metadata?.original_folder ?? '',
+      );
+    }
+    else if (column === 'deletedAt') {
+      comparison = Number(entryA.trash_metadata?.deleted_at ?? 0) - Number(entryB.trash_metadata?.deleted_at ?? 0);
+    }
     else if (column === 'linkStatus') {
       const linkFieldsA = getLinkSortFields?.(entryA);
       const linkFieldsB = getLinkSortFields?.(entryB);
@@ -121,8 +141,8 @@ export function sortFileBrowserEntries(
     }
     else if (column === 'tags') {
       comparison = compareTagNameLists(
-        tagNamesByPath.get(entryA.path) ?? [],
-        tagNamesByPath.get(entryB.path) ?? [],
+        tagNamesByPath?.get(entryA.path) ?? [],
+        tagNamesByPath?.get(entryB.path) ?? [],
       );
 
       if (comparison === 0) {
@@ -135,6 +155,42 @@ export function sortFileBrowserEntries(
 
     return comparison * multiplier;
   });
+}
+
+/** Items without a value come last in both directions, so that a mixed folder starts with the files that have one. */
+function sortByMediaDetail(
+  items: DirEntry[],
+  column: MediaListColumnId,
+  direction: ListSortDirection,
+  getMediaDetails: FileBrowserEntrySortTagContext['getMediaDetails'],
+): DirEntry[] {
+  const multiplier = direction === 'asc' ? 1 : -1;
+
+  return items
+    .map(entry => ({
+      entry,
+      value: getMediaSortValue(getMediaDetails?.(entry), column),
+    }))
+    .sort((itemA, itemB) => {
+      if (itemA.entry.is_dir !== itemB.entry.is_dir) return itemA.entry.is_dir ? -1 : 1;
+      const comparison = compareMediaValues(itemA.value, itemB.value, multiplier);
+      return comparison || nameCollator.compare(itemA.entry.name, itemB.entry.name);
+    })
+    .map(item => item.entry);
+}
+
+function compareMediaValues(
+  valueA: number | string | null,
+  valueB: number | string | null,
+  multiplier: number,
+): number {
+  if (valueA === null || valueB === null) {
+    return Number(valueA === null) - Number(valueB === null);
+  }
+
+  return multiplier * (typeof valueA === 'number' && typeof valueB === 'number'
+    ? valueA - valueB
+    : nameCollator.compare(String(valueA), String(valueB)));
 }
 
 function createTagNamesByPath(tagContext: FileBrowserEntrySortTagContext): Map<string, string[]> {

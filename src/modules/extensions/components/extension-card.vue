@@ -10,6 +10,7 @@ import {
   DownloadIcon,
   RefreshCwIcon,
   CheckIcon,
+  ClockIcon,
   ArrowBigUpDashIcon,
   TriangleAlertIcon,
   XIcon,
@@ -18,13 +19,14 @@ import { Button } from '@/components/ui/button';
 import ExtensionBadge from './extension-badge.vue';
 import ExtensionIcon from './extension-icon.vue';
 import type { ExtensionWithManifest } from '@/modules/extensions/composables/use-extensions';
+import { isRepeatedClick } from '@/modules/extensions/utils/is-repeated-click';
 import { formatBytes } from '@/modules/navigator/components/file-browser/utils';
 
 const props = defineProps<{
   extension: ExtensionWithManifest;
   isInstalling?: boolean;
   isUpdating?: boolean;
-  isInstallDisabled?: boolean;
+  isQueued?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -70,8 +72,16 @@ const categories = computed(() => {
   return (props.extension.categories || []).slice(0, 3);
 });
 
+const installLabel = computed(() => {
+  if (props.isInstalling) {
+    return isCancelRequested.value ? t('extensions.cancellingInstall') : t('extensions.installing');
+  }
+
+  return props.isQueued ? t('extensions.queued') : t('extensions.install');
+});
+
 const isShowingCancelButton = computed(() => {
-  return Boolean(props.isInstalling || props.isUpdating);
+  return Boolean(props.isInstalling || props.isUpdating || props.isQueued);
 });
 
 watch(isShowingCancelButton, (isShowing) => {
@@ -92,7 +102,7 @@ function handleUpdateClick(event: MouseEvent) {
 
 function handleCancelClick(event: MouseEvent) {
   event.stopPropagation();
-  if (isCancelRequested.value) return;
+  if (isCancelRequested.value || isRepeatedClick(event)) return;
   isCancelRequested.value = true;
   emit('cancel');
 }
@@ -185,30 +195,34 @@ function handleCancelClick(event: MouseEvent) {
         <template v-if="!extension.isInstalled || isInstalling">
           <Button
             variant="default"
-            size="xs"
-            :disabled="(isInstallDisabled ?? isInstalling) || !isInstallAllowed"
+            size="sm"
+            :disabled="isInstalling || isQueued || !isInstallAllowed"
             @click="handleInstallClick"
           >
-            <DownloadIcon
-              v-if="!isInstalling"
-              :size="16"
-            />
             <RefreshCwIcon
-              v-else
+              v-if="isInstalling"
               :size="16"
               class="extension-card__spinner"
             />
-            {{ isInstalling ? (isCancelRequested ? t('extensions.cancellingInstall') : t('extensions.installing')) : t('extensions.install') }}
+            <ClockIcon
+              v-else-if="isQueued"
+              :size="16"
+            />
+            <DownloadIcon
+              v-else
+              :size="16"
+            />
+            {{ installLabel }}
           </Button>
 
           <Button
-            v-if="isInstalling && !isCancelRequested"
+            v-if="(isInstalling || isQueued) && !isCancelRequested"
             variant="outline"
-            size="xs"
+            size="sm"
             @click="handleCancelClick"
           >
             <XIcon :size="16" />
-            {{ t('extensions.cancelInstall') }}
+            {{ t('common.cancel') }}
           </Button>
         </template>
 
@@ -216,8 +230,7 @@ function handleCancelClick(event: MouseEvent) {
           <template v-if="extension.hasUpdate && !isLocal">
             <Button
               variant="outline"
-              size="sm"
-              :disabled="isUpdating"
+              :disabled="isUpdating || isQueued"
               @click="handleUpdateClick"
             >
               <RefreshCwIcon
@@ -225,21 +238,24 @@ function handleCancelClick(event: MouseEvent) {
                 :size="16"
                 class="extension-card__spinner"
               />
+              <ClockIcon
+                v-else-if="isQueued"
+                :size="16"
+              />
               <ArrowBigUpDashIcon
                 v-else
                 :size="16"
               />
-              {{ t('extensions.update') }}
+              {{ isQueued ? t('extensions.queued') : t('extensions.update') }}
             </Button>
 
             <Button
-              v-if="isUpdating && !isCancelRequested"
+              v-if="(isUpdating || isQueued) && !isCancelRequested"
               variant="outline"
-              size="sm"
               @click="handleCancelClick"
             >
               <XIcon :size="16" />
-              {{ t('extensions.cancelInstall') }}
+              {{ t('common.cancel') }}
             </Button>
           </template>
           <span
@@ -278,7 +294,7 @@ function handleCancelClick(event: MouseEvent) {
   background-color: hsl(var(--card));
   cursor: pointer;
   gap: 12px;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color var(--motion-quick) var(--motion-ease), box-shadow var(--motion-quick) var(--motion-ease);
 }
 
 .extension-card:hover {

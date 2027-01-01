@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import {
   computed, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue';
@@ -17,7 +18,10 @@ import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
 import { Skeleton } from '@/components/ui/skeleton';
 import FileBrowserEntryIcon from './file-browser-entry-icon.vue';
+import FileBrowserOnlineOnlyIcon from './file-browser-online-only-icon.vue';
 import FileBrowserGridFolderMeter from './file-browser-grid-folder-meter.vue';
+import { getEntryAccessibleName } from './utils/entry-accessible-name';
+import { formatAbsoluteDateDisplay } from '@/utils/relative-date-display';
 import { getFolderMeterFraction } from './utils/file-browser-folder-meter';
 import { useFileBrowserContext } from './composables/use-file-browser-context';
 import { usePlatformStore } from '@/stores/runtime/platform';
@@ -25,10 +29,16 @@ import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { BUILTIN_NAVIGATOR_ICON_THEME_IDS, normalizeNavigatorIconThemeId } from '@/types/icon-theme';
 import { isVirtualLocationPath } from '@/utils/virtual-locations';
 import { resolveImageDisplaySrc } from '@/modules/navigator/utils/resolve-image-display-src';
+import { useMediaFit } from '@/modules/navigator/composables/use-media-fit';
 import { useDevicePixelPreviewSize } from '@/modules/navigator/composables/use-device-pixel-preview-size';
 import { getImageSrc } from './utils';
-import { getDriveEntryVolumeSizeBytes } from '@/utils/drive-icon';
-import { DIR_SIZE_HINT_MESSAGE_KEYS, getSettledDirSizeDisplay, UNKNOWN_DIR_SIZE } from '@/utils/dir-size-display';
+import {
+  DIR_SIZE_HINT_MESSAGE_KEYS,
+  getKnownDirSizeBytes,
+  getSettledDirSizeDisplay,
+  UNKNOWN_DIR_SIZE,
+} from '@/utils/dir-size-display';
+import { isInsideArchive } from '@/utils/archive-paths';
 
 const DEFAULT_GRID_THUMBNAIL_SIZE = {
   width: 340,
@@ -48,8 +58,11 @@ const clipboardStore = useClipboardStore();
 const dirSizesStore = useDirSizesStore();
 const itemCountsStore = useItemCountsStore();
 const { clipboardItems, clipboardType, showClipboardUi } = storeToRefs(clipboardStore);
-const { t } = useI18n();
+const { mediaFit: thumbnailFit } = useMediaFit('navigator.gridThumbnailFit');
+const { t, locale } = useI18n();
 const previewRef = ref<HTMLElement | null>(null);
+// A portrait photo that fills the card is as wide as the card, so its long side has to be longer.
+const PORTRAIT_PHOTO_RATIO = 1.5;
 const isPreviewInLoadRange = ref(false);
 const loadedImagePreviewSrc = ref<string | undefined>();
 const loadedImagePreviewPlaceholderSrc = ref<string | undefined>();
@@ -101,27 +114,39 @@ const folderMeterFraction = computed(() => {
     return 0;
   }
 
+  const knownSize = getKnownDirSizeBytes(props.entry);
+
+  if (knownSize !== null) {
+    return getFolderMeterFraction(knownSize);
+  }
+
   const sizeInfo = dirSizesStore.getSize(props.entry.path);
   return sizeInfo?.status === 'Complete' || sizeInfo?.status === 'Partial'
     ? getFolderMeterFraction(sizeInfo.size)
     : 0;
 });
-const imageThumbnailMaxDimension = computed(() => Math.max(previewSize.value.width, previewSize.value.height));
+const imageThumbnailMaxDimension = computed(() => {
+  const longestSide = Math.max(previewSize.value.width, previewSize.value.height);
+
+  return thumbnailFit.value === 'contain' ? longestSide : longestSide * PORTRAIT_PHOTO_RATIO;
+});
+// A thumbnail would have to unpack the file first.
+const isInArchive = computed(() => isInsideArchive(props.entry.path));
 const imagePreviewSrc = computed(() => {
-  if (props.variant !== 'image' || !isPreviewInLoadRange.value) {
+  if (props.variant !== 'image' || !isPreviewInLoadRange.value || isInArchive.value) {
     return undefined;
   }
 
   return resolveImageDisplaySrc({
     entry: props.entry,
     preferOriginal: false,
-    originalSrc: getImageSrc(props.entry),
+    originalSrc: props.entry.is_online_only ? '' : getImageSrc(props.entry),
     maxDimension: imageThumbnailMaxDimension.value,
     getThumbnail: (entry, maxDimension) => ctx.getImageThumbnail(entry, maxDimension),
   });
 });
 const imagePreviewPlaceholderSrc = computed(() => {
-  if (props.variant !== 'image' || !isPreviewInLoadRange.value) {
+  if (props.variant !== 'image' || !isPreviewInLoadRange.value || isInArchive.value) {
     return undefined;
   }
 
@@ -130,17 +155,25 @@ const imagePreviewPlaceholderSrc = computed(() => {
 const shouldShowImageFallback = computed(() => props.variant === 'image'
   && isPreviewInLoadRange.value
   && !imagePreviewSrc.value
-  && ctx.shouldShowImageThumbnailFallback(props.entry, imageThumbnailMaxDimension.value));
+  && (isInArchive.value || ctx.shouldShowImageThumbnailFallback(props.entry, imageThumbnailMaxDimension.value)));
 const videoThumbnail = computed(() => {
-  if (props.variant !== 'video' || !isPreviewInLoadRange.value) {
+  if (props.variant !== 'video' || !isPreviewInLoadRange.value || isInArchive.value) {
     return undefined;
   }
 
   return ctx.getVideoThumbnail(props.entry);
 });
+const shellThumbnail = computed(() => {
+  if (props.variant !== 'other' || !isPreviewInLoadRange.value || isInArchive.value) {
+    return undefined;
+  }
+
+  return ctx.getShellThumbnail(props.entry);
+});
+const fileThumbnail = computed(() => videoThumbnail.value ?? shellThumbnail.value);
 
 function shouldLoadPreviewNearViewport(): boolean {
-  return props.variant === 'image' || props.variant === 'video';
+  return props.variant !== 'dir';
 }
 
 function disconnectPreviewIntersectionObserver(): void {
@@ -219,7 +252,12 @@ function handleImagePreviewLoad(): void {
   const loadedSource = imagePreviewSrc.value;
   cancelImagePreviewLoadFrame();
 
-  if (!loadedSource || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+  if (
+    !motion.value.standard
+    || !loadedSource
+    || typeof window === 'undefined'
+    || typeof window.requestAnimationFrame !== 'function'
+  ) {
     loadedImagePreviewSrc.value = loadedSource;
     return;
   }
@@ -236,7 +274,12 @@ function handleImagePreviewPlaceholderLoad(): void {
   const loadedSource = imagePreviewPlaceholderSrc.value;
   cancelImagePreviewPlaceholderLoadFrame();
 
-  if (!loadedSource || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+  if (
+    !motion.value.standard
+    || !loadedSource
+    || typeof window === 'undefined'
+    || typeof window.requestAnimationFrame !== 'function'
+  ) {
     loadedImagePreviewPlaceholderSrc.value = loadedSource;
     return;
   }
@@ -256,15 +299,18 @@ function cancelPreviewThumbnail(): void {
   else if (props.variant === 'video') {
     ctx.cancelVideoThumbnail(props.entry);
   }
+  else if (props.variant === 'other') {
+    ctx.cancelShellThumbnail(props.entry);
+  }
 }
 
 function getDirSizeDisplay(entry: DirEntry): string | null {
   const itemCount = getDirItemCount(entry);
-  const itemCountStr = itemCount !== null ? t('fileBrowser.itemCountShort', { count: itemCount }) : null;
-  const driveVolumeSize = getDriveEntryVolumeSizeBytes(entry);
+  const itemCountStr = itemCount !== null ? t('common.itemCount', { count: itemCount }) : null;
+  const knownSize = getKnownDirSizeBytes(entry);
 
-  if (driveVolumeSize !== null) {
-    const sizeStr = formatBytes(driveVolumeSize);
+  if (knownSize !== null) {
+    const sizeStr = formatBytes(knownSize);
     return itemCountStr ? `${itemCountStr} · ${sizeStr}` : sizeStr;
   }
 
@@ -292,13 +338,23 @@ function getDirSizeDisplay(entry: DirEntry): string | null {
   return itemCountStr || UNKNOWN_DIR_SIZE;
 }
 
+const accessibleName = computed(() => getEntryAccessibleName({
+  entry: props.entry,
+  clipboardType: clipboardPathsMap.value.get(props.entry.path),
+  size: props.entry.is_dir ? getDirSizeDisplay(props.entry) : formatBytes(props.entry.size),
+  date: props.entry.modified_time > 0
+    ? formatAbsoluteDateDisplay(props.entry.modified_time, userSettingsStore.userSettings.dateTime, locale.value)
+    : '',
+  translate: t,
+}));
+
 function getDirSizeHint(entry: DirEntry): string | undefined {
   const hint = getSettledDirSizeDisplay(dirSizesStore.getSize(entry.path))?.hint;
   return hint ? t(DIR_SIZE_HINT_MESSAGE_KEYS[hint]) : undefined;
 }
 
 function getDirItemCount(entry: DirEntry): number | null {
-  return itemCountsStore.getItemCount(entry.path) ?? entry.item_count;
+  return itemCountsStore.getItemCount(entry.path, ctx.showHiddenFiles.value) ?? entry.item_count;
 }
 
 function shouldShowSizeSkeleton(entry: DirEntry): boolean {
@@ -308,7 +364,8 @@ function shouldShowSizeSkeleton(entry: DirEntry): boolean {
 
 function isDirLoadingWithProgress(entry: DirEntry): boolean {
   const sizeInfo = dirSizesStore.getSize(entry.path);
-  return !!(sizeInfo && sizeInfo.status === 'Loading' && sizeInfo.size > 0);
+  return dirSizesStore.isRefreshing(entry.path)
+    || !!(sizeInfo && sizeInfo.status === 'Loading' && sizeInfo.size > 0);
 }
 
 onMounted(() => {
@@ -349,15 +406,20 @@ watch(imagePreviewPlaceholderSrc, () => {
 <template>
   <button
     type="button"
+    role="option"
+    :tabindex="ctx.tabStopPath.value === props.entry.path ? 0 : -1"
+    :aria-selected="ctx.isEntrySelected(props.entry)"
+    :aria-label="accessibleName"
     class="file-browser-grid-card"
     :class="[
       `file-browser-grid-card--${props.variant}`,
       {
         'file-browser-grid-card--hidden': props.entry.is_hidden,
-        'file-browser-grid-card--image': props.variant === 'video' && videoThumbnail,
-        'file-browser-grid-card--icon-full': props.variant === 'other'
-          || shouldShowImageFallback
-          || (props.variant === 'video' && !videoThumbnail),
+        'file-browser-grid-card--dimmed': ctx.isEntryDimmed(props.entry),
+        'file-browser-grid-card--thumbnail-contain': thumbnailFit === 'contain',
+        'file-browser-grid-card--image': fileThumbnail,
+        'file-browser-grid-card--icon-full': shouldShowImageFallback
+          || ((props.variant === 'video' || props.variant === 'other') && !fileThumbnail),
         'file-browser-grid-card--folder-meter': showFolderMeter,
         'file-browser-grid-card--folder-meter-large': showFolderMeter && isFolderMeterLarge,
         'file-browser-grid-card--folder-meter-icon': showFolderMeterIcon,
@@ -367,7 +429,7 @@ watch(imagePreviewPlaceholderSrc, () => {
     :data-selected="ctx.isEntrySelected(props.entry) || undefined"
     :data-in-clipboard="clipboardPathsMap.has(props.entry.path) || undefined"
     :data-clipboard-type="clipboardPathsMap.get(props.entry.path) || undefined"
-    :data-drop-target="props.variant === 'dir' || undefined"
+    :data-drop-target="(props.variant === 'dir' && !props.entry.trash_metadata) || undefined"
     @mousedown="ctx.onEntryMouseDown(props.entry, $event)"
     @mouseup="ctx.onEntryMouseUp(props.entry, $event)"
     @focus="ctx.handleEntryFocus(props.entry, $event)"
@@ -424,19 +486,17 @@ watch(imagePreviewPlaceholderSrc, () => {
           class="file-browser-grid-card__icon"
         />
       </template>
-      <template v-else-if="props.variant === 'video'">
-        <img
-          v-if="videoThumbnail"
-          :src="videoThumbnail"
-          :alt="props.entry.name"
-          class="file-browser-grid-card__image animate-fade-in-x2"
-        >
-        <FileVideoIcon
-          v-else
-          :size="48"
-          class="file-browser-grid-card__icon"
-        />
-      </template>
+      <img
+        v-else-if="fileThumbnail"
+        :src="fileThumbnail"
+        :alt="props.entry.name"
+        class="file-browser-grid-card__image animate-fade-in"
+      >
+      <FileVideoIcon
+        v-else-if="props.variant === 'video'"
+        :size="48"
+        class="file-browser-grid-card__icon"
+      />
       <FileBrowserEntryIcon
         v-else
         :entry="props.entry"
@@ -449,8 +509,8 @@ watch(imagePreviewPlaceholderSrc, () => {
     <div
       class="file-browser-grid-card__info"
       :class="{
-        'file-browser-grid-card__info--overlay': props.variant === 'image' || props.variant === 'video',
-        'file-browser-grid-card__info--bottom': props.variant === 'other',
+        'file-browser-grid-card__info--overlay': props.variant === 'image' || props.variant === 'video' || shellThumbnail,
+        'file-browser-grid-card__info--bottom': props.variant === 'other' && !shellThumbnail,
       }"
     >
       <FileBrowserEntryIcon
@@ -459,7 +519,7 @@ watch(imagePreviewPlaceholderSrc, () => {
         :size="24"
         class="file-browser-grid-card__icon file-browser-grid-card__icon--folder file-browser-grid-card__folder-meter-icon"
       />
-      <span class="file-browser-grid-card__name">{{ entry.name }}</span>
+      <span class="file-browser-grid-card__name"><bdi>{{ entry.name }}</bdi></span>
       <div class="file-browser-grid-card__meta">
         <LoaderCircleIcon
           v-if="props.variant === 'dir' && !showFolderMeter && isDirLoadingWithProgress(props.entry)"
@@ -484,16 +544,17 @@ watch(imagePreviewPlaceholderSrc, () => {
           <span
             v-if="props.variant === 'other'"
             class="file-browser-grid-card__type"
-          >{{ props.entry.ext?.toUpperCase() || t('file') }}</span>
+          >{{ props.entry.ext?.toUpperCase() || t('common.file') }}</span>
           <span
             v-else-if="props.variant === 'video'"
             class="file-browser-grid-card__type"
-          >{{ t('fileBrowser.video') }}</span>
+          >{{ t('common.video') }}</span>
           <span
             v-else
             class="file-browser-grid-card__type"
           >{{ props.entry.ext?.toUpperCase() }}</span>
           <span class="file-browser-grid-card__size">{{ formatBytes(props.entry.size) }}</span>
+          <FileBrowserOnlineOnlyIcon v-if="props.entry.is_online_only" />
         </template>
       </div>
     </div>
@@ -524,6 +585,10 @@ watch(imagePreviewPlaceholderSrc, () => {
 
 .file-browser-grid-card--hidden {
   opacity: 0.5;
+}
+
+.file-browser-grid-card--dimmed {
+  opacity: 0.4;
 }
 
 .file-browser-grid-card--dir {
@@ -645,9 +710,7 @@ watch(imagePreviewPlaceholderSrc, () => {
   z-index: 1;
   filter: blur(12px);
   opacity: 0;
-  transition:
-    opacity 3s ease,
-    filter 3s ease;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .file-browser-grid-card__image--placeholder-loaded {
@@ -657,11 +720,19 @@ watch(imagePreviewPlaceholderSrc, () => {
 .file-browser-grid-card__image--final {
   z-index: 2;
   opacity: 0;
-  transition: opacity 0.5s ease-out;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .file-browser-grid-card__image--final-loaded {
   opacity: 1;
+}
+
+.file-browser-grid-card--thumbnail-contain .file-browser-grid-card__image {
+  object-fit: contain;
+}
+
+.file-browser-grid-card--thumbnail-contain .file-browser-grid-card__image--placeholder:has(+ .file-browser-grid-card__image--final-loaded) {
+  opacity: 0;
 }
 
 .file-browser-grid-card__icon {

@@ -4,11 +4,14 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { motion } from '@/utils/motion';
+import {
+  computed, onUnmounted, ref, useId, watch,
+} from 'vue';
 import { LoaderCircleIcon, XIcon, RefreshCwIcon, TriangleAlertIcon } from '@lucide/vue';
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import DateHoverDisplay from '@/components/ui/date-hover-display/date-hover-display.vue';
 import { useI18n } from 'vue-i18n';
@@ -17,20 +20,26 @@ import {
   formatRelativeTime,
 } from '@/modules/navigator/components/file-browser/utils';
 import { useRelativeDateDisplayClock } from '@/composables/use-relative-date-display';
+import { getUncServerName, isVirtualLocationPath } from '@/utils/virtual-path-constants';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { DirEntry } from '@/types/dir-entry';
 import type { RelativeTimeTranslations } from '@/modules/navigator/components/file-browser/utils';
+import { isolateLeftToRight } from '@/utils/bidi';
 import { getPathDisplayValue } from '@/utils/normalize-path';
+import { getOriginalLocationDisplay } from '@/utils/trash-entry';
 import { formatRelativeDateDisplay } from '@/utils/relative-date-display';
-import { isImageFile, isVideoFile } from '@/modules/navigator/components/file-browser/utils';
 import { DIR_SIZE_HINT_MESSAGE_KEYS, getSettledDirSizeDisplay, UNKNOWN_DIR_SIZE } from '@/utils/dir-size-display';
 import {
   getDirEntryKindKey,
   getDirEntryLinksDisplay,
   getDirEntryLinkStatusKey,
 } from '@/utils/dir-entry-link-metadata';
+import { isArchiveEntry, isArchiveLocation } from '@/utils/archive-paths';
+import { formatMediaDimensions, formatMediaDuration, getMediaDetailRows } from '@/utils/media-details';
+import { useInfoPanelMediaDetails } from './composables/use-info-panel-media-details';
+
 const props = withDefaults(defineProps<{
   selectedEntry: DirEntry | null;
   orientation?: 'vertical' | 'compact';
@@ -46,95 +55,18 @@ const { t, locale } = useI18n();
 const dirSizesStore = useDirSizesStore();
 const linkMetadataStore = useLinkMetadataStore();
 const userSettingsStore = useUserSettingsStore();
-const mediaDimensions = ref<{
-  width: number;
-  height: number;
-} | null>(null);
-const dimensionsCache = new Map<string, {
-  width: number;
-  height: number;
-}>();
-
-watch(
-  () => props.selectedEntry,
-  (entry, _previous, onCleanup) => {
-    mediaDimensions.value = null;
-
-    if (!entry?.is_file || (!isImageFile(entry) && !isVideoFile(entry))) return;
-
-    const cacheKey = `${entry.path}|${entry.modified_time}|${entry.size}`;
-    const cached = dimensionsCache.get(cacheKey);
-
-    if (cached) {
-      mediaDimensions.value = cached;
-      return;
-    }
-
-    const source = convertFileSrc(entry.path);
-    let cancelled = false;
-
-    function setDimensions(width: number, height: number) {
-      if (cancelled || width <= 0 || height <= 0) return;
-
-      const dimensions = {
-        width,
-        height,
-      };
-      dimensionsCache.set(cacheKey, dimensions);
-      mediaDimensions.value = dimensions;
-    }
-
-    if (isImageFile(entry)) {
-      let image: HTMLImageElement | null = null;
-
-      function loadBrowserImage() {
-        if (cancelled) return;
-
-        image = new Image();
-        image.onload = () => setDimensions(image?.naturalWidth ?? 0, image?.naturalHeight ?? 0);
-        image.src = source;
-      }
-
-      void invoke<[number, number] | null>('read_image_dimensions', { path: entry.path })
-        .then((dimensions) => {
-          if (dimensions && dimensions[0] > 0 && dimensions[1] > 0) {
-            setDimensions(dimensions[0], dimensions[1]);
-          }
-          else {
-            loadBrowserImage();
-          }
-        })
-        .catch(loadBrowserImage);
-
-      onCleanup(() => {
-        cancelled = true;
-
-        if (image) {
-          image.onload = null;
-          image.src = '';
-        }
-      });
-      return;
-    }
-
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    video.onloadedmetadata = () => setDimensions(video.videoWidth, video.videoHeight);
-    video.src = source;
-    onCleanup(() => {
-      cancelled = true;
-      video.onloadedmetadata = null;
-      video.removeAttribute('src');
-      video.load();
-    });
-  },
-  { immediate: true },
-);
 
 const selectedEntryWithMetadata = computed(() => {
   return props.selectedEntry
     ? linkMetadataStore.mergeEntry(props.selectedEntry)
     : null;
+});
+
+const mediaHeadingId = useId();
+const mediaDetails = useInfoPanelMediaDetails(() => props.selectedEntry);
+const areMediaDetailsLoading = computed(() => mediaDetails.value === undefined);
+const mediaRows = computed(() => {
+  return mediaDetails.value ? getMediaDetailRows(mediaDetails.value, locale.value, t) : [];
 });
 
 const { clockRef: relativeDateClock } = useRelativeDateDisplayClock(() => {
@@ -157,6 +89,18 @@ function formatPropertyDate(timestamp: number, relativeDisplay = true): string {
     relativeDisplay,
   });
 }
+
+const isVirtualLocation = computed(() => !!props.selectedEntry && isVirtualLocationPath(props.selectedEntry.path));
+
+const canShowSize = computed(() => {
+  const entry = props.selectedEntry;
+  return !!entry && (entry.is_file || (!isVirtualLocation.value && !getUncServerName(entry.path)));
+});
+
+const listedSize = computed(() => {
+  const entry = selectedEntryWithMetadata.value;
+  return (entry && (entry.is_file || isArchiveEntry(entry)) ? entry.size : entry?.trash_metadata?.size) ?? null;
+});
 
 const dirSizeInfo = computed(() => {
   if (!props.selectedEntry?.is_dir) return null;
@@ -208,7 +152,6 @@ const calculatedAgo = computed(() => {
 
 // A small folder finishes in a few milliseconds. Without a minimum, the calculating
 // state flashes and the click looks like it did nothing.
-const MINIMUM_SIZE_CALCULATION_DISPLAY_MS = 500;
 const heldCalculationPath = ref<string | null>(null);
 let heldCalculationTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -238,7 +181,7 @@ async function handleGetSize() {
   await dirSizesStore.requestSizeForce(path);
 
   if (heldCalculationPath.value !== path) return;
-  const remainingMs = MINIMUM_SIZE_CALCULATION_DISPLAY_MS - (Date.now() - startedAt);
+  const remainingMs = motion.value.standard - (Date.now() - startedAt);
 
   if (remainingMs <= 0) {
     releaseHeldCalculation();
@@ -275,53 +218,61 @@ const properties = computed<PropertyItem[]>(() => {
   const linkStatusKey = getDirEntryLinkStatusKey(entry);
 
   items.push({
-    title: t('type'),
-    value: entry.is_dir ? t('directory') : entry.mime || t('file'),
+    title: t('fileProperties.type'),
+    value: entry.is_dir ? t('common.directory') : entry.mime || t('common.file'),
   });
 
-  if (mediaDimensions.value) {
+  if (entry.trash_metadata) {
     items.push({
-      title: t('resolution'),
-      value: `${mediaDimensions.value.width} × ${mediaDimensions.value.height}`,
+      title: t('recycleBin.originalLocation'),
+      value: getOriginalLocationDisplay(entry, t),
+    });
+
+    if (entry.trash_metadata.deleted_at) {
+      items.push({
+        title: t('recycleBin.dateDeleted'),
+        dateTimestamp: entry.trash_metadata.deleted_at,
+      });
+    }
+  }
+  else if (!isVirtualLocation.value) {
+    items.push({
+      title: t('fileProperties.path'),
+      value: getPathDisplayValue(entry.path),
     });
   }
 
-  items.push({
-    title: t('path'),
-    value: getPathDisplayValue(entry.path),
-  });
-
   if (entry.is_dir && entry.item_count !== null) {
     items.push({
-      title: t('items'),
-      value: t('fileBrowser.itemCount', { count: entry.item_count }),
+      title: t('fileProperties.items'),
+      value: t('common.itemCount', { count: entry.item_count }),
     });
   }
 
   if (entry.ext) {
     items.push({
-      title: t('fileExtension'),
+      title: t('fileProperties.extension'),
       value: `.${entry.ext}`,
     });
   }
 
   if (entry.modified_time) {
     items.push({
-      title: t('modified'),
+      title: t('fileProperties.contentsModified'),
       dateTimestamp: entry.modified_time,
     });
   }
 
   if (entry.created_time) {
     items.push({
-      title: t('created'),
+      title: t('fileProperties.created'),
       dateTimestamp: entry.created_time,
     });
   }
 
   if (entry.accessed_time) {
     items.push({
-      title: t('accessed'),
+      title: t('fileProperties.accessed'),
       dateTimestamp: entry.accessed_time,
       relativeDisplay: false,
     });
@@ -329,32 +280,36 @@ const properties = computed<PropertyItem[]>(() => {
 
   if (entry.is_symlink && !entry.link_type) {
     items.push({
-      title: t('symlink'),
-      value: t('yes'),
+      title: t('fileProperties.symlink'),
+      value: t('common.yes'),
     });
   }
 
   if (entry.is_hidden) {
     items.push({
-      title: t('hidden'),
-      value: t('yes'),
+      title: t('fileProperties.hidden'),
+      value: t('common.yes'),
     });
   }
 
+  if (isVirtualLocation.value) {
+    return items;
+  }
+
   items.push({
-    title: t('fileBrowser.kind'),
+    title: t('fileProperties.kind'),
     value: t(getDirEntryKindKey(entry)),
   });
   items.push({
-    title: t('fileBrowser.links'),
+    title: t('fileProperties.links'),
     value: getDirEntryLinksDisplay(entry),
   });
   items.push({
-    title: t('fileBrowser.linkTarget'),
+    title: t('fileProperties.linkTarget'),
     value: entry.link_target ? getPathDisplayValue(entry.link_target) : '—',
   });
   items.push({
-    title: t('fileBrowser.linkStatus'),
+    title: t('fileProperties.linkStatus'),
     value: linkStatusKey ? t(linkStatusKey) : '—',
   });
 
@@ -369,25 +324,27 @@ const compactItems = computed<string[]>(() => {
 
   const kindDisplay = entry.link_type
     ? t(getDirEntryKindKey(entry))
-    : (entry.is_dir ? t('directory') : (entry.ext ? `.${entry.ext}` : t('file')));
+    : (entry.is_dir ? t('common.directory') : (entry.ext ? `.${entry.ext}` : t('common.file')));
 
   items.push(kindDisplay);
 
-  if (entry.is_file) {
-    items.push(formatBytes(entry.size));
-
-    if (mediaDimensions.value) {
-      items.push(`${mediaDimensions.value.width} × ${mediaDimensions.value.height}`);
-    }
+  if (listedSize.value !== null) {
+    items.push(formatBytes(listedSize.value));
   }
-  else if (entry.is_dir) {
-    if (dirSizeDisplay.value) {
-      items.push(dirSizeDisplay.value);
-    }
+  else if (dirSizeDisplay.value) {
+    items.push(dirSizeDisplay.value);
+  }
 
-    if (entry.item_count !== null) {
-      items.push(t('fileBrowser.itemCount', { count: entry.item_count }));
-    }
+  if (entry.is_dir && entry.item_count !== null) {
+    items.push(t('common.itemCount', { count: entry.item_count }));
+  }
+
+  if (mediaDetails.value) {
+    const { duration } = mediaDetails.value;
+    const dimensions = formatMediaDimensions(mediaDetails.value);
+
+    if (dimensions) items.push(isolateLeftToRight(dimensions));
+    if (duration !== null) items.push(isolateLeftToRight(formatMediaDuration(duration)));
   }
 
   if (entry.modified_time) {
@@ -400,7 +357,7 @@ const compactItems = computed<string[]>(() => {
 watch(
   () => props.selectedEntry?.path,
   (path) => {
-    if (!path) {
+    if (!path || isVirtualLocationPath(path) || getUncServerName(path) || isArchiveLocation(path)) {
       return;
     }
 
@@ -443,28 +400,29 @@ watch(
       v-if="!selectedEntry"
       class="info-panel-properties__empty"
     >
-      {{ t('noData') }}
+      {{ t('common.noData') }}
     </div>
     <div
       v-else
       class="info-panel-properties__list"
     >
       <div
-        v-if="selectedEntryWithMetadata?.is_file || selectedEntry?.is_dir"
+        v-if="canShowSize"
         class="info-panel-properties__item info-panel-properties__item--size"
       >
         <div class="info-panel-properties__title">
-          {{ t('size') }}
+          {{ t('fileProperties.size') }}
         </div>
         <div class="info-panel-properties__value info-panel-properties__value--action">
-          <template v-if="selectedEntryWithMetadata?.is_file">
-            {{ formatBytes(selectedEntryWithMetadata.size) }}
+          <template v-if="listedSize !== null">
+            {{ formatBytes(listedSize) }}
           </template>
           <div
             v-else
             class="info-panel-properties__size-states"
           >
             <Transition
+              :css="!!motion.standard"
               name="info-panel-size-state"
               mode="out-in"
             >
@@ -485,12 +443,12 @@ watch(
                   <span
                     v-else
                     class="info-panel-properties__size-value"
-                  >{{ t('calculating') }}...</span>
+                  >{{ t('infoPanel.calculating') }}...</span>
                 </div>
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="ghost"
                       class="info-panel-properties__cancel-btn"
                       @click="handleCancelSize"
@@ -499,7 +457,7 @@ watch(
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {{ t('cancel') }}
+                    {{ t('common.cancel') }}
                   </TooltipContent>
                 </Tooltip>
               </div>
@@ -525,12 +483,12 @@ watch(
                   <span
                     v-if="calculatedAgo"
                     class="info-panel-properties__calculated-ago"
-                  >{{ t('calculatedAgo', { time: calculatedAgo }) }}</span>
+                  >{{ t('infoPanel.calculatedAgo', { time: calculatedAgo }) }}</span>
                 </div>
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="ghost"
                       class="info-panel-properties__recalculate-btn"
                       @click="handleGetSize"
@@ -539,7 +497,7 @@ watch(
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {{ t('recalculate') }}
+                    {{ t('infoPanel.recalculate') }}
                   </TooltipContent>
                 </Tooltip>
               </div>
@@ -569,7 +527,7 @@ watch(
                 <Tooltip v-if="dirSizeDisplay || dirSizeHint">
                   <TooltipTrigger as-child>
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="ghost"
                       class="info-panel-properties__recalculate-btn info-panel-properties__recalculate-btn--prominent"
                       @click="handleGetSize"
@@ -578,16 +536,16 @@ watch(
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {{ t('getSize') }}
+                    {{ t('infoPanel.getSize') }}
                   </TooltipContent>
                 </Tooltip>
                 <Button
                   v-else
-                  size="xs"
+                  size="sm"
                   variant="secondary"
                   @click="handleGetSize"
                 >
-                  {{ t('getSize') }}
+                  {{ t('infoPanel.getSize') }}
                 </Button>
               </div>
             </Transition>
@@ -610,11 +568,58 @@ watch(
             :reference-now="relativeDateClock"
             :relative-display="item.relativeDisplay ?? true"
           />
-          <template v-else>
-            {{ item.value }}
-          </template>
+          <bdi v-else>{{ item.value }}</bdi>
         </div>
       </div>
+
+      <section
+        v-if="areMediaDetailsLoading || mediaRows.length > 0"
+        class="info-panel-properties__section"
+        :aria-labelledby="mediaHeadingId"
+        :aria-busy="areMediaDetailsLoading"
+      >
+        <h3
+          :id="mediaHeadingId"
+          class="info-panel-properties__section-heading"
+        >
+          {{ t('mediaDetails.heading') }}
+        </h3>
+        <template v-if="areMediaDetailsLoading">
+          <div
+            v-for="rowIndex in 3"
+            :key="rowIndex"
+            class="info-panel-properties__item"
+          >
+            <Skeleton class="info-panel-properties__skeleton-title" />
+            <Skeleton class="info-panel-properties__skeleton-value" />
+          </div>
+        </template>
+        <div
+          v-for="row in mediaRows"
+          v-else
+          :key="row.title"
+          class="info-panel-properties__item"
+        >
+          <div class="info-panel-properties__title">
+            {{ row.title }}
+          </div>
+          <div class="info-panel-properties__value info-panel-properties__value--words">
+            <DateHoverDisplay
+              v-if="'dateTimestamp' in row"
+              :timestamp="row.dateTimestamp"
+              :reference-now="relativeDateClock"
+            />
+            <template v-else>
+              <template
+                v-for="(part, partIndex) in row.parts"
+                :key="partIndex"
+              >
+                {{ partIndex > 0 ? ' · ' : '' }}<bdi :dir="row.isLeftToRight ? 'ltr' : undefined">{{ part }}</bdi>
+              </template>
+            </template>
+          </div>
+        </div>
+      </section>
     </div>
   </component>
 </template>
@@ -687,6 +692,41 @@ watch(
   word-break: break-all;
 }
 
+.info-panel-properties__value--words {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.info-panel-properties__section {
+  display: flex;
+  flex-direction: column;
+  padding-top: 12px;
+  border-top: 1px solid hsl(var(--border) / 50%);
+  margin-top: 4px;
+  gap: 8px;
+}
+
+.info-panel-properties__section-heading {
+  margin: 0;
+  color: hsl(var(--foreground));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.info-panel-properties__skeleton-title {
+  width: 60px;
+  max-width: 100%;
+  height: 11px;
+  margin-block: 3px;
+}
+
+.info-panel-properties__skeleton-value {
+  width: 120px;
+  max-width: 100%;
+  height: 13px;
+  margin-block: 2px;
+}
+
 .info-panel-properties__compact-text {
   overflow: hidden;
   color: hsl(var(--muted-foreground));
@@ -728,31 +768,24 @@ watch(
 
 .info-panel-size-state-enter-active {
   transition:
-    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.18s ease-out;
+    transform var(--motion-standard) var(--motion-ease),
+    opacity var(--motion-standard) var(--motion-ease);
 }
 
 .info-panel-size-state-leave-active {
   transition:
-    transform 0.14s cubic-bezier(0.4, 0, 1, 1),
-    opacity 0.12s ease-in;
+    transform var(--motion-quick) var(--motion-ease),
+    opacity var(--motion-quick) ease-in;
 }
 
 .info-panel-size-state-enter-from {
   opacity: 0;
-  transform: translateY(60%);
+  transform: translateY(4px);
 }
 
 .info-panel-size-state-leave-to {
   opacity: 0;
-  transform: translateY(-60%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .info-panel-size-state-enter-active,
-  .info-panel-size-state-leave-active {
-    transition-duration: 0.01ms;
-  }
+  transform: translateY(-4px);
 }
 
 .info-panel-properties__size-value-line {
@@ -788,12 +821,10 @@ watch(
 }
 
 .info-panel-properties__calculated-ago {
-  overflow: hidden;
   color: hsl(var(--muted-foreground) / 70%);
   font-size: 11px;
   line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .info-panel-properties__spinner {
@@ -820,7 +851,7 @@ watch(
   margin-left: auto;
   color: hsl(var(--muted-foreground));
   opacity: 0.5;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .info-panel-properties__recalculate-btn--prominent {

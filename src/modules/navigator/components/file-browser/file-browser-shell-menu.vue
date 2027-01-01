@@ -94,8 +94,7 @@ async function invokeMenuItem(item: ShellContextMenuItem) {
     if (item.source === 'modern') {
       const result = await invoke<InvocationResult>('invoke_modern_context_menu_item', {
         filePaths: paths,
-        commandId: item.id,
-        commandPath: item.commandPath,
+        commandVerb: item.verb,
       });
 
       if (!result.success) console.error('Failed to invoke modern shell command:', result.error);
@@ -104,7 +103,6 @@ async function invokeMenuItem(item: ShellContextMenuItem) {
 
     const result = await invoke<InvocationResult>('invoke_shell_context_menu_item', {
       filePaths: paths,
-      commandId: item.id,
       commandVerb: item.verb,
       commandPath: item.commandPath,
     });

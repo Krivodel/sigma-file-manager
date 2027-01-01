@@ -4,6 +4,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
+import { motion } from '@/utils/motion';
 import {
   computed,
   nextTick,
@@ -12,18 +13,26 @@ import {
   watch,
 } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ActivityIcon, ChevronDownIcon, ChevronRightIcon, LoaderCircleIcon } from '@lucide/vue';
+import {
+  ActivityIcon, ChevronDownIcon, ChevronRightIcon, LoaderCircleIcon, PauseIcon,
+} from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useStatusCenterStore } from '@/stores/runtime/status-center';
+import { useCopyMoveJobsStore } from '@/stores/runtime/copy-move-jobs';
+import { useInterruptedTransfersStore } from '@/stores/runtime/interrupted-transfers';
+import InterruptedTransfers from './interrupted-transfers.vue';
+import SpeedLimitControl from './speed-limit-control.vue';
 import StatusCenterOperationRow from './status-center-operation-row.vue';
 import { useCancelOperation } from './use-cancel-operation';
 
 const { t } = useI18n();
 const statusCenterStore = useStatusCenterStore();
+const copyMoveJobsStore = useCopyMoveJobsStore();
+const interruptedTransfersStore = useInterruptedTransfersStore();
 const { cancelOperations } = useCancelOperation();
 
 const statusCenterPopoverOpen = computed({
@@ -32,7 +41,10 @@ const statusCenterPopoverOpen = computed({
     statusCenterStore.setOpen(open);
   },
 });
-const hasOperations = computed(() => statusCenterStore.operationsList.length > 0);
+const hasInterruptedTransfers = computed(() => interruptedTransfersStore.transfers.length > 0);
+const hasOperations = computed(
+  () => statusCenterStore.operationsList.length > 0 || hasInterruptedTransfers.value,
+);
 const hasCompletedOperations = computed(() => statusCenterStore.completedOperations.length > 0);
 const hasActiveOperations = computed(() => statusCenterStore.activeCount > 0);
 const isPopoverOpenWithoutActiveOperations = computed(
@@ -42,7 +54,6 @@ const isPopoverOpenWithoutActiveOperations = computed(
 const activeOperationsToolbarLabel = computed(() =>
   t(
     'statusCenter.toolbarActiveCount',
-    { n: statusCenterStore.activeCount },
     statusCenterStore.activeCount,
   ),
 );
@@ -52,14 +63,22 @@ const statusCenterTriggerAriaLabel = computed(() => {
     return `${t('statusCenter.title')}: ${activeOperationsToolbarLabel.value}`;
   }
 
-  return t('statusCenter.title');
+  return hasInterruptedTransfers.value
+    ? `${t('statusCenter.title')}: ${t('interruptedTransfers.title')}`
+    : t('statusCenter.title');
 });
 
 const hasCancellableActiveOperations = computed(() =>
-  statusCenterStore.activeOperations.some(
-    operation => operation.status === 'in-progress' || operation.status === 'pending',
-  ),
+  statusCenterStore.activeOperations.some(operation => operation.status !== 'cancelling'),
 );
+const isEverythingPaused = computed(() =>
+  statusCenterStore.activeOperations.every(operation => operation.status === 'paused'),
+);
+const canResumeAll = computed(() =>
+  statusCenterStore.pausableOperations.length > 0
+  && statusCenterStore.pausableOperations.every(operation => operation.status === 'paused'),
+);
+const hasSeveralPausableOperations = computed(() => statusCenterStore.pausableOperations.length > 1);
 
 const completedSectionOpen = ref(true);
 const scrollAreaRef = ref<InstanceType<typeof ScrollArea> | null>(null);
@@ -109,21 +128,20 @@ watch(hasActiveOperations, async (active) => {
 
   expandedPillMaxWidthPx.value = 28;
   await nextTick();
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      measureExpandedPillMaxWidthPx();
-      const inner = pillInnerRef.value;
 
-      if (!inner) {
-        return;
-      }
+  if (motion.value.layout) {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  }
 
-      pillResizeObserver = new ResizeObserver(() => {
-        measureExpandedPillMaxWidthPx();
-      });
-      pillResizeObserver.observe(inner);
-    });
-  });
+  const inner = pillInnerRef.value;
+
+  if (!inner || !hasActiveOperations.value || pillResizeObserver) {
+    return;
+  }
+
+  measureExpandedPillMaxWidthPx();
+  pillResizeObserver = new ResizeObserver(measureExpandedPillMaxWidthPx);
+  pillResizeObserver.observe(inner);
 });
 
 watch(activeOperationsToolbarLabel, async () => {
@@ -169,6 +187,13 @@ async function handleCancelAllActive() {
   await cancelOperations(statusCenterStore.activeOperations);
 }
 
+function togglePauseAll() {
+  return copyMoveJobsStore.setJobsPaused(
+    statusCenterStore.pausableOperations.map(operation => operation.id),
+    !canResumeAll.value,
+  );
+}
+
 function handleClearCompleted() {
   statusCenterStore.clearCompleted();
 }
@@ -200,9 +225,18 @@ function handleClearCompleted() {
                     class="status-center-toolbar-button__icon"
                     :class="{ 'status-center-toolbar-button__icon--active': hasActiveOperations }"
                   />
+                  <span
+                    v-if="hasInterruptedTransfers && !hasActiveOperations"
+                    class="status-center-toolbar-button__badge"
+                  />
                 </span>
+                <PauseIcon
+                  v-if="hasActiveOperations && isEverythingPaused"
+                  :size="12"
+                  class="status-center-toolbar-button__paused"
+                />
                 <LoaderCircleIcon
-                  v-if="hasActiveOperations"
+                  v-else-if="hasActiveOperations"
                   :size="12"
                   class="status-center-toolbar-button__loader"
                 />
@@ -228,7 +262,7 @@ function handleClearCompleted() {
               </h3>
               <Button
                 variant="secondary"
-                size="xs"
+                size="sm"
                 class="status-center__clear-btn"
                 :class="{ 'status-center__clear-btn--hidden': !hasCompletedOperations }"
                 :disabled="!hasCompletedOperations"
@@ -245,12 +279,37 @@ function handleClearCompleted() {
             >
               <div class="status-center__sections">
                 <section
+                  v-if="hasInterruptedTransfers"
+                  class="status-center__section"
+                >
+                  <div class="status-center__section-title-wrapper">
+                    <PauseIcon
+                      :size="14"
+                      class="status-center__section-icon"
+                    />
+                    <span class="status-center__section-title">
+                      {{ t('interruptedTransfers.title') }}
+                    </span>
+                    <span class="status-center__section-count">
+                      {{ interruptedTransfersStore.transfers.length }}
+                    </span>
+                  </div>
+                  <InterruptedTransfers />
+                </section>
+
+                <section
                   v-if="hasActiveOperations"
                   class="status-center__section"
                 >
                   <div class="status-center__section-header">
                     <div class="status-center__section-title-wrapper">
+                      <PauseIcon
+                        v-if="isEverythingPaused"
+                        :size="14"
+                        class="status-center__section-icon"
+                      />
                       <LoaderCircleIcon
+                        v-else
                         :size="14"
                         class="status-center__section-icon status-center__section-icon--spinning"
                       />
@@ -261,15 +320,26 @@ function handleClearCompleted() {
                         {{ statusCenterStore.activeCount }}
                       </span>
                     </div>
-                    <Button
-                      v-if="hasCancellableActiveOperations"
-                      variant="ghost"
-                      size="xs"
-                      class="status-center__section-cancel"
-                      @click="handleCancelAllActive"
-                    >
-                      {{ t('statusCenter.cancelAll') }}
-                    </Button>
+                    <div class="status-center__section-actions">
+                      <Button
+                        v-if="hasSeveralPausableOperations"
+                        variant="ghost"
+                        size="sm"
+                        class="status-center__section-action"
+                        @click="togglePauseAll"
+                      >
+                        {{ canResumeAll ? t('transferQueue.resumeAll') : t('transferQueue.pauseAll') }}
+                      </Button>
+                      <Button
+                        v-if="hasCancellableActiveOperations"
+                        variant="ghost"
+                        size="sm"
+                        class="status-center__section-action status-center__section-action--destructive"
+                        @click="handleCancelAllActive"
+                      >
+                        {{ t('statusCenter.cancelAll') }}
+                      </Button>
+                    </div>
                   </div>
 
                   <div class="status-center__operations">
@@ -335,6 +405,7 @@ function handleClearCompleted() {
               />
               <span>{{ t('statusCenter.noOperations') }}</span>
             </div>
+            <SpeedLimitControl class="status-center__speed-limit" />
           </div>
         </PopoverContent>
       </Popover>
@@ -354,10 +425,10 @@ function handleClearCompleted() {
   padding: 0;
   border-radius: var(--radius);
   transition:
-    max-width 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-    border-radius 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-    background-color 0.25s ease,
-    color 0.25s ease;
+    max-width var(--motion-layout) var(--motion-ease),
+    border-radius var(--motion-layout) var(--motion-ease),
+    background-color var(--motion-quick) var(--motion-ease),
+    color var(--motion-quick) var(--motion-ease);
 }
 
 .status-center-toolbar-button :deep(.sigma-ui-button.status-center-toolbar-button__button--open-idle) {
@@ -385,14 +456,25 @@ function handleClearCompleted() {
   max-width: 100%;
   align-items: center;
   gap: 0;
-  transition: gap 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: gap var(--motion-layout) var(--motion-ease);
 }
 
 .status-center-toolbar-button :deep(.sigma-ui-button.status-center-toolbar-button__button--expanded) .status-center-toolbar-button__inner {
   gap: 6px;
 }
 
+.status-center-toolbar-button__badge {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+}
+
 .status-center-toolbar-button__icon-wrap {
+  position: relative;
   display: flex;
   width: 28px;
   height: 28px;
@@ -404,10 +486,15 @@ function handleClearCompleted() {
 .status-center-toolbar-button__icon {
   flex-shrink: 0;
   stroke: hsl(var(--foreground) / 50%);
-  transition: stroke 0.25s ease;
+  transition: stroke var(--motion-quick) var(--motion-ease);
 }
 
 .status-center-toolbar-button__icon--active {
+  stroke: hsl(var(--primary));
+}
+
+.status-center-toolbar-button__paused {
+  flex-shrink: 0;
   stroke: hsl(var(--primary));
 }
 
@@ -416,7 +503,7 @@ function handleClearCompleted() {
   animation: spin 1s linear infinite;
   opacity: 0;
   stroke: hsl(var(--primary));
-  transition: opacity 0.28s ease;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .status-center-toolbar-button__button--expanded .status-center-toolbar-button__loader {
@@ -432,7 +519,7 @@ function handleClearCompleted() {
   letter-spacing: 0.01em;
   line-height: 1;
   opacity: 0;
-  transition: opacity 0.28s ease, margin-left 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity var(--motion-standard) var(--motion-ease), margin-left var(--motion-layout) var(--motion-ease);
 }
 
 .status-center-toolbar-button__button--expanded .status-center-toolbar-button__label {
@@ -471,7 +558,7 @@ function handleClearCompleted() {
   height: 22px;
   padding: 0 8px;
   font-size: 11px;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .status-center__clear-btn--hidden {
@@ -554,15 +641,30 @@ function handleClearCompleted() {
   font-weight: 500;
 }
 
-.status-center__section-cancel {
+.status-center__section-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.status-center__section-action {
   height: 22px;
   padding: 0 8px;
   color: hsl(var(--muted-foreground));
   font-size: 11px;
 }
 
-.status-center__section-cancel:hover {
+.status-center__section-action--destructive:hover {
   color: hsl(var(--destructive));
+}
+
+.status-center__speed-limit {
+  --control-height: 24px;
+
+  padding: 6px 10px;
+  border-top: 1px solid hsl(var(--border));
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  gap: 4px 12px;
 }
 
 .status-center__operations {

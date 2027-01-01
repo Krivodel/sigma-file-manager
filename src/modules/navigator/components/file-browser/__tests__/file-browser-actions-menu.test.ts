@@ -40,6 +40,7 @@ vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key }),
 }));
+vi.mock('@/stores/runtime/shelf', () => ({ useShelfStore: () => ({ areAllOnShelf: () => false }) }));
 vi.mock('@/stores/runtime/clipboard', () => ({ useClipboardStore: () => ({ hasItems: false }) }));
 vi.mock('@/stores/runtime/platform', () => ({
   usePlatformStore: () => ({
@@ -50,19 +51,21 @@ vi.mock('@/stores/runtime/platform', () => ({
 vi.mock('@/stores/runtime/shortcuts', () => ({ useShortcutsStore: () => ({ getShortcutLabel: () => '' }) }));
 vi.mock('@/stores/storage/user-stats', () => ({
   useUserStatsStore: () => ({
+    isPinned: () => false,
     isFavorite: () => false,
     tags: [],
     taggedItems: [],
   }),
 }));
+vi.mock('@/stores/runtime/archive-password', () => ({ useArchivePasswordStore: () => ({ runUnlocked: vi.fn() }) }));
 vi.mock('@/stores/runtime/archive-jobs', () => ({ useArchiveJobsStore: () => ({ startJob: vi.fn() }) }));
 vi.mock('@/modules/settings', () => ({ SettingsItem: defineComponent({ template: '<section><slot name="nested" /></section>' }) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 function entry(isDirectory = false, ext = 'png'): DirEntry {
   return {
-    path: 'F:/Загрузки/item',
-    name: 'item',
+    path: isDirectory ? 'F:/Загрузки/item' : 'F:/Загрузки/item.' + ext,
+    name: isDirectory ? 'item' : 'item.' + ext,
     is_file: !isDirectory,
     is_dir: isDirectory,
     is_hidden: false,
@@ -152,15 +155,15 @@ describe('file context menu preferences', () => {
   it.each([entry(), entry(true), entry(false, 'zip')])('removes terminal, compression and Quick View while hiding Print by default for $name', async (selected) => {
     await openActions([selected]);
     expect(document.body.textContent).not.toContain('terminal.openInTerminal');
-    expect(document.body.textContent).not.toContain('fileBrowser.archive.compress');
+    expect(document.body.textContent).not.toContain('archive.compress');
     expect(document.body.textContent).not.toContain('fileBrowser.actions.quickView');
     expect(document.body.textContent).not.toContain('fileBrowser.actions.print');
   });
 
   it('keeps ZIP extraction available after removing compression', async () => {
     await openActions([entry(false, 'zip')]);
-    expect(document.body.textContent).toContain('fileBrowser.archive.extract');
-    expect(document.body.textContent).not.toContain('fileBrowser.archive.compress');
+    expect(document.body.textContent).toContain('archive.extract');
+    expect(document.body.textContent).not.toContain('archive.compress');
   });
 
   it('shows exactly one Print action when enabled and emits the original print action', async () => {

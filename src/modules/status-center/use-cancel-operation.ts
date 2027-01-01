@@ -3,7 +3,7 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import { useI18n } from 'vue-i18n';
-import { useStatusCenterStore, type Operation } from '@/stores/runtime/status-center';
+import { isActiveOperationStatus, useStatusCenterStore, type Operation } from '@/stores/runtime/status-center';
 import { useArchiveJobsStore } from '@/stores/runtime/archive-jobs';
 import { useCopyMoveJobsStore } from '@/stores/runtime/copy-move-jobs';
 import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
@@ -27,25 +27,31 @@ export function useCancelOperation() {
       return;
     }
 
+    if (operation.type === 'deleteTrash' || operation.type === 'deletePermanent') {
+      const accepted = await deleteJobsStore.cancelJob(operation.id);
+      const current = statusCenterStore.getOperation(operation.id);
+
+      if (!accepted || (current?.status !== 'in-progress' && current?.status !== 'pending')) {
+        return;
+      }
+    }
+
     statusCenterStore.updateOperation(operation.id, {
       status: 'cancelling',
-      message: t('statusCenter.cancelling'),
+      message: t('statusCenter.operationStatusShort.cancelling'),
     });
 
     if (operation.type === 'archive') {
       await archiveJobsStore.cancelJob(operation.id);
     }
-    else if (operation.type === 'deleteTrash' || operation.type === 'deletePermanent') {
-      await deleteJobsStore.cancelJob(operation.id);
-    }
-    else if (operation.type === 'copy' || operation.type === 'move') {
+    else if (operation.type !== 'deleteTrash' && operation.type !== 'deletePermanent') {
       await copyMoveJobsStore.cancelJob(operation.id);
     }
   }
 
   async function cancelOperations(operations: Operation[]) {
     const cancellableOperations = operations.filter(
-      operation => operation.status === 'in-progress' || operation.status === 'pending',
+      operation => isActiveOperationStatus(operation.status) && operation.status !== 'cancelling',
     );
 
     await Promise.all(cancellableOperations.map(operation => cancelOperation(operation)));

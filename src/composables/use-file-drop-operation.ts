@@ -2,6 +2,11 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+import type { MoveFollower } from '@/composables/file-operation-undo';
+// SPDX-License-Identifier: GPL-3.0-or-later
+// License: GNU GPLv3 or later. See the license file in the project root for more information.
+// Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
+
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
 
@@ -22,11 +27,12 @@ export function useFileDropOperation() {
     sourcePaths: string[],
     targetPath: string,
     operation: 'copy' | 'move',
+    follower?: MoveFollower,
   ): Promise<{
     transferred: boolean;
     destinationPaths: string[];
   }> {
-    const result = await performCopyMoveWithConflicts(sourcePaths, targetPath, operation);
+    const result = await performCopyMoveWithConflicts(sourcePaths, targetPath, operation, follower);
 
     if (!result || result.cancelled) {
       return {
@@ -53,8 +59,8 @@ export function useFileDropOperation() {
     };
   }
 
-  async function performDrop(sourcePaths: string[], targetPath: string, operation: 'copy' | 'move'): Promise<boolean> {
-    return (await performDropWithPaths(sourcePaths, targetPath, operation)).transferred;
+  async function performDrop(sourcePaths: string[], targetPath: string, operation: 'copy' | 'move', follower?: MoveFollower): Promise<boolean> {
+    return (await performDropWithPaths(sourcePaths, targetPath, operation, follower)).transferred;
   }
 
   return {

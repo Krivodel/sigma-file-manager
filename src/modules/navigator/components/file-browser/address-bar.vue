@@ -11,7 +11,6 @@ import {
   nextTick,
   onMounted,
   onUnmounted,
-  markRaw,
 } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Button } from '@/components/ui/button';
@@ -37,11 +36,11 @@ import {
   FolderRootIcon,
   ChevronRightIcon,
 } from '@lucide/vue';
-import { toast, ToastStatic } from '@/components/ui/toaster';
 import { DirEntryInteractive } from '@/components/dir-entry-interactive';
 import { registerDropContainer, unregisterDropContainer } from '@/composables/use-drop-target-registry';
 import { useShortcutsStore } from '@/stores/runtime/shortcuts';
 import { usePlatformStore } from '@/stores/runtime/platform';
+import { copyTextWithToast } from '@/utils/copy-text-with-toast';
 import { getPathDisplayName } from '@/utils/normalize-path';
 import {
   buildLocationsDirectoryFromDrives,
@@ -82,7 +81,8 @@ const openSeparatorIndex = ref<number | null>(null);
 const addressParts = computed(() => buildAddressBarParts(
   props.currentPath,
   platformStore.currentPlatform,
-  t('locations'),
+  t('drives.locationsTitle'),
+  t('recycleBin.title'),
 ));
 
 watch(() => props.currentPath, () => {
@@ -141,22 +141,7 @@ function openEditor() {
 }
 
 async function copyPathToClipboard() {
-  try {
-    await navigator.clipboard.writeText(props.currentPath);
-    toast.custom(markRaw(ToastStatic), {
-      category: 'clipboard',
-      componentProps: {
-        data: {
-          title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
-          description: props.currentPath,
-        },
-      },
-      duration: 2000,
-    });
-  }
-  catch (error) {
-    console.error('Failed to copy path:', error);
-  }
+  await copyTextWithToast(props.currentPath, t('lanShare.addressCopied'));
 }
 
 let dropContainerId: number | null = null;
@@ -208,7 +193,7 @@ onUnmounted(() => {
             @select="copyPathToClipboard"
           >
             <CopyIcon :size="16" />
-            <span>{{ t('settings.addressBar.copyPathToClipboard') }}</span>
+            <span>{{ t('addressBar.copyPathToClipboard') }}</span>
             <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('copyCurrentDirectoryPath') }}</ContextMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -216,12 +201,12 @@ onUnmounted(() => {
             @select="openCopiedPath"
           >
             <ClipboardPasteIcon :size="16" />
-            <span>{{ t('settings.addressBar.openCopiedPath') }}</span>
+            <span>{{ t('addressBar.openCopiedPath') }}</span>
             <ContextMenuShortcut>{{ openCopiedPathShortcutLabel }}</ContextMenuShortcut>
           </DropdownMenuItem>
         </DropdownMenuContent>
         <TooltipContent>
-          {{ t('settings.addressBar.addressBarActions') }}
+          {{ t('addressBar.addressBarActions') }}
         </TooltipContent>
       </Tooltip>
     </DropdownMenu>
@@ -246,8 +231,8 @@ onUnmounted(() => {
             <button
               class="address-bar__part"
               :class="{ 'address-bar__part--last': part.isLast }"
-              :title="part.displayRootIcon ? t('locations') : part.path"
-              :aria-label="part.displayRootIcon ? t('locations') : part.name"
+              :title="part.displayRootIcon ? t('drives.locationsTitle') : part.path"
+              :aria-label="part.displayRootIcon ? t('drives.locationsTitle') : part.name"
               @click.stop="!part.isLast && navigateToPart(part.path)"
             >
               <FolderRootIcon
@@ -255,9 +240,7 @@ onUnmounted(() => {
                 :size="14"
                 class="address-bar__part-icon"
               />
-              <template v-else>
-                {{ part.name }}
-              </template>
+              <bdi v-else>{{ part.name }}</bdi>
             </button>
           </DirEntryInteractive>
           <DropdownMenu
@@ -274,7 +257,7 @@ onUnmounted(() => {
             <DropdownMenuTrigger as-child>
               <button
                 class="address-bar__separator"
-                :title="t('settings.addressBar.showSiblingDirectories')"
+                :title="t('addressBar.showSiblingDirectories')"
                 @click.stop
               >
                 <ChevronRightIcon
@@ -301,7 +284,7 @@ onUnmounted(() => {
                     :size="14"
                     class="address-bar__separator-menu-icon"
                   />
-                  <span class="address-bar__separator-menu-path">{{ getPathDisplayName(dirPath) || dirPath }}</span>
+                  <span class="address-bar__separator-menu-path"><bdi>{{ getPathDisplayName(dirPath) || dirPath }}</bdi></span>
                 </DropdownMenuItem>
               </ScrollArea>
             </DropdownMenuContent>
@@ -327,7 +310,7 @@ onUnmounted(() => {
       </TooltipTrigger>
       <TooltipContent>
         <div class="address-bar__tooltip-row">
-          {{ t('settings.addressBar.editAddress') }}
+          {{ t('addressBar.editAddress') }}
           <ContextMenuShortcut>{{ shortcutsStore.getShortcutLabel('toggleAddressBar') }}</ContextMenuShortcut>
         </div>
       </TooltipContent>
@@ -349,7 +332,7 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
   background-color: hsl(var(--background) / 50%);
   gap: 2px;
-  transition: background-color 0.15s, border-color 0.15s;
+  transition: background-color var(--motion-quick) var(--motion-ease), border-color var(--motion-quick) var(--motion-ease);
 }
 
 .address-bar:hover {
@@ -414,7 +397,7 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: 13px;
   line-height: 18px;
-  transition: background-color 0.1s, color 0.1s;
+  transition: background-color var(--motion-quick) var(--motion-ease), color var(--motion-quick) var(--motion-ease);
   white-space: nowrap;
 }
 
@@ -444,7 +427,7 @@ onUnmounted(() => {
   color: hsl(var(--muted-foreground) / 60%);
   cursor: pointer;
   font-size: 13px;
-  transition: background-color 0.1s, color 0.1s;
+  transition: background-color var(--motion-quick) var(--motion-ease), color var(--motion-quick) var(--motion-ease);
 }
 
 .address-bar__separator:hover {
@@ -462,7 +445,7 @@ onUnmounted(() => {
 }
 
 .address-bar__separator svg {
-  transition: transform 0.1s ease-in-out;
+  transition: transform var(--motion-quick) var(--motion-ease);
 }
 </style>
 

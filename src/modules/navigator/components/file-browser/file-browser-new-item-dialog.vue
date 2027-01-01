@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { isValidFileName } from '@/utils/is-valid-file-name';
 
 const props = defineProps<{
   type: 'directory' | 'file';
@@ -35,23 +36,13 @@ const isSubmitting = ref(false);
 
 const dialogTitle = computed(() => {
   return props.type === 'directory'
-    ? t('navigator.newDirectory')
-    : t('navigator.newFile');
+    ? t('fileBrowser.newItem.directory')
+    : t('fileBrowser.newItem.file');
 });
 
 const trimmedName = computed(() => name.value.trim());
 
-const isValid = computed(() => {
-  if (!trimmedName.value) return false;
-
-  const invalidChars = /[<>:"/\\|?*\x00-\x1f]/;
-
-  if (invalidChars.test(trimmedName.value)) return false;
-
-  if (trimmedName.value === '.' || trimmedName.value === '..') return false;
-
-  return true;
-});
+const isValid = computed(() => isValidFileName(trimmedName.value));
 
 watch(name, () => {
   if (isSubmitting.value) {
@@ -61,7 +52,7 @@ watch(name, () => {
 
 watch(isOpen, (open) => {
   if (open) {
-    name.value = props.type === 'directory' ? t('navigator.newDirectory') : '';
+    name.value = props.type === 'directory' ? t('fileBrowser.newItem.directory') : '';
     isSubmitting.value = false;
 
     nextTick(() => {
@@ -120,7 +111,7 @@ function handleKeydown(event: KeyboardEvent) {
             for="new-item-input"
             class="file-browser-new-item-dialog__label"
           >
-            {{ t('name') }}
+            {{ t('fileProperties.name') }}
           </label>
           <div class="file-browser-new-item-dialog__field">
             <Input
@@ -134,7 +125,7 @@ function handleKeydown(event: KeyboardEvent) {
               :disabled="!isValid || isSubmitting"
               @click="handleSubmit"
             >
-              {{ t('create') }}
+              {{ t('common.create') }}
             </Button>
           </div>
         </div>

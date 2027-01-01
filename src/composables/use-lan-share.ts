@@ -4,7 +4,6 @@
 
 import { markRaw } from 'vue';
 import { useI18n } from 'vue-i18n';
-import QRCode from 'qrcode';
 import { invoke } from '@tauri-apps/api/core';
 import { toast, ToastStatic } from '@/components/ui/toaster';
 import { useLanShareStore } from '@/stores/runtime/lan-share';
@@ -12,6 +11,7 @@ import { useNavigatorSelectionStore } from '@/stores/runtime/navigator-selection
 import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import type { LanShareMode } from '@/types/lan-share';
 import type { DirEntry } from '@/types/dir-entry';
+import { copyTextWithToast } from '@/utils/copy-text-with-toast';
 import { getParentDirectory } from '@/utils/normalize-path';
 
 type LanShareResult = {
@@ -75,6 +75,8 @@ function getEffectivePath(path: string, mode: LanShareMode, isFile: boolean): st
 }
 
 async function buildLanShareQrDataUrl(address: string): Promise<string> {
+  const { default: QRCode } = await import('qrcode');
+
   return QRCode.toDataURL(address, {
     width: 128,
     margin: 1,
@@ -155,7 +157,7 @@ export function useLanShare() {
       lanShareStore.setQrDataUrl(null);
       const sharedPathLabel
         = hubPathsPayload && hubPathsPayload.length >= 2
-          ? t('lanShare.hubSharedSelectionCount', { count: hubPathsPayload.length })
+          ? t('common.selectedItemCount', hubPathsPayload.length)
           : effectivePath;
 
       lanShareStore.setActiveSession({
@@ -204,18 +206,7 @@ export function useLanShare() {
   }
 
   function copyLanShareAddress(value: string) {
-    navigator.clipboard.writeText(value).then(() => {
-      toast.custom(markRaw(ToastStatic), {
-        category: 'sharing',
-        componentProps: {
-          data: {
-            title: t('dialogs.localShareManagerDialog.addressCopiedToClipboard'),
-            description: value,
-          },
-        },
-        duration: 2000,
-      });
-    });
+    void copyTextWithToast(value, t('lanShare.addressCopied'));
   }
 
   function showErrorToast(errorMessage: string) {
@@ -224,6 +215,7 @@ export function useLanShare() {
       isError: true,
       componentProps: {
         data: {
+          type: 'error',
           title: t('lanShare.failedToStart'),
           description: errorMessage,
         },

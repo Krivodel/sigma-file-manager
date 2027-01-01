@@ -26,12 +26,12 @@ import { registerDropContainer, unregisterDropContainer } from '@/composables/us
 import type { QuickAccessSectionId } from '@/types/user-settings';
 import type { FavoriteItem, TaggedItem } from '@/types/user-stats';
 import { getOrphanedTaggedItems, getTaggedSections, ORPHANED_TAG_ID } from '@/utils/tagged-sections';
-import { isVirtualLocationPath } from '@/utils/virtual-locations';
 import { openDashboardTagged } from '@/utils/open-dashboard-tagged';
 import { openNavigatorNavigablePath } from '@/utils/open-navigator-directory';
 import { arePathsEquivalent } from '@/utils/file-operation-paths';
 import { haveSameKeyOrder, reorderMatchingItems } from '@/utils/reorder-matching-items';
 import { normalizeQuickAccessSectionOrder } from '../utils/quick-access-section-order';
+import { isFavoriteFile } from '../utils/is-favorite-file';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -95,14 +95,6 @@ const tagsOpen = computed({
 const sectionOrder = computed(() => {
   return normalizeQuickAccessSectionOrder(userSettingsStore.userSettings.quickAccessSectionOrder);
 });
-
-function isFavoriteFile(item: FavoriteItem): boolean {
-  if (isVirtualLocationPath(item.path)) {
-    return false;
-  }
-
-  return !item.path.endsWith('/') && item.path.includes('.');
-}
 
 function isCurrentDirectoryItem(path: string, isFile: boolean): boolean {
   const currentPath = workspacesStore.currentTab?.path;
@@ -195,7 +187,7 @@ function handleTaggedItemsReorder(nextItems: TaggedItem[]) {
               v-if="sectionId === 'favorites'"
               v-model:open="favoritesOpen"
               :icon="StarIcon"
-              :title="t('quickAccess.favorites')"
+              :title="t('dashboard.tabs.favorites')"
               :count="favoriteItems.length"
               :empty-text="t('quickAccess.emptyFavorites')"
               :is-empty="favoriteItems.length === 0"
@@ -220,7 +212,7 @@ function handleTaggedItemsReorder(nextItems: TaggedItem[]) {
               v-else-if="sectionId === 'tagged'"
               v-model:open="tagsOpen"
               :icon="TagIcon"
-              :title="t('quickAccess.tagged')"
+              :title="t('dashboard.tabs.tagged')"
               :count="totalTaggedItemCount"
               :empty-text="t('quickAccess.emptyTagged')"
               :is-empty="!hasTaggedSectionContent"
@@ -267,7 +259,7 @@ function handleTaggedItemsReorder(nextItems: TaggedItem[]) {
                   @click="openTagInDashboard(ORPHANED_TAG_ID)"
                 >
                   <span class="quick-access-list__tag-dot quick-access-list__tag-dot--muted" />
-                  <span class="quick-access-list__tag-name">{{ t('quickAccess.unknownTagGroup') }}</span>
+                  <span class="quick-access-list__tag-name">{{ t('tags.unknownTag') }}</span>
                   <span class="quick-access-list__tag-count">{{ orphanedTaggedItems.length }}</span>
                 </button>
                 <SortableList

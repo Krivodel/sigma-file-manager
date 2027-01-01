@@ -42,7 +42,7 @@ import {
   type TextFileSourceEncoding,
 } from '@/utils/decode-text-file-bytes';
 import { rewriteMarkdownAssetUrls } from '@/utils/readme-relative-urls';
-import { renderMarkdownToSafeHtml } from '@/utils/safe-html';
+import { renderMarkdownToSafeHtml } from '@/utils/safe-markdown';
 import type { DirContents, DirEntry } from '@/types/dir-entry';
 import { getParentDirectory } from '@/utils/normalize-path';
 import {
@@ -52,13 +52,21 @@ import {
 } from '@/utils/auxiliary-windows';
 import { useImageThumbnails } from '@/modules/navigator/components/file-browser/composables/use-image-thumbnails';
 import { useHorizontalFixedVirtualList } from '@/composables/use-horizontal-fixed-virtual-list';
+import QuickViewBar from '@/modules/quick-view/components/quick-view-bar.vue';
+import QuickViewImage from '@/modules/quick-view/components/quick-view-image.vue';
+import { useConvertedImageView } from '@/modules/quick-view/composables/use-converted-image-view';
+import { useImageView } from '@/modules/quick-view/composables/use-image-view';
+import { isRawImageExtension } from '@/modules/navigator/utils/resolve-image-display-src';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
+import { toggleCurrentWindowFullscreen } from '@/utils/window-fullscreen';
 
 const { t } = useI18n();
+const userSettingsStore = useUserSettingsStore();
+const imageView = useImageView();
+const isFullscreen = ref(false);
 
 const QUICK_VIEW_TEXT_PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
-const userSettingsStore = useUserSettingsStore();
-const showTextFilePreviews = computed(() => userSettingsStore.userSettings.navigator.infoPanel.autoPreviewFileTypes.text);
+const OPAQUE_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'bmp']);
 
 const currentFilePath = ref<string | null>(null);
 const resolvedSiblingPaths = ref<string[]>([]);
@@ -223,6 +231,56 @@ const fileAssetUrl = computed((): string => {
   if (!currentFilePath.value) return '';
   return getQuickViewDisplayUrl(currentFilePath.value);
 });
+
+const {
+  isConvertedImage,
+  viewSrc: convertedImageViewSrc,
+  isLoading: isConvertedImageViewLoading,
+  hasFailed: hasConvertedImageViewFailed,
+} = useConvertedImageView(currentFilePath);
+
+const imageSrc = computed((): string => {
+  return isConvertedImage.value ? convertedImageViewSrc.value : fileAssetUrl.value;
+});
+
+const failedImageSrc = ref('');
+const hasImageFailed = computed(() =>
+  hasConvertedImageViewFailed.value || Boolean(imageSrc.value && failedImageSrc.value === imageSrc.value),
+);
+
+const imageExtension = computed(() => currentFilePath.value ? getFileExtension(currentFilePath.value) : '');
+const isRawImage = computed(() => isRawImageExtension(imageExtension.value));
+const canImageBeTransparent = computed(
+  () => !isRawImage.value && !OPAQUE_IMAGE_EXTENSIONS.has(imageExtension.value),
+);
+
+const filePixelSize = computed(() => {
+  const isPreviewOrVector = isRawImage.value || imageExtension.value === 'svg';
+
+  return isPreviewOrVector ? null : imageView.imageSize.value;
+});
+
+const fileSize = computed(() => {
+  return currentFilePath.value ? stripDirEntryByPath.value[currentFilePath.value]?.size ?? null : null;
+});
+
+const fileIndex = computed(() => {
+  return currentFilePath.value ? resolvedSiblingPaths.value.indexOf(currentFilePath.value) : -1;
+});
+
+const isStripVisible = computed(() => userSettingsStore.userSettings.quickView.showFileStrip);
+
+function toggleStrip() {
+  void userSettingsStore.set('quickView.showFileStrip', !isStripVisible.value);
+}
+
+async function syncFullscreenState() {
+  isFullscreen.value = await getCurrentWindow().isFullscreen();
+}
+
+async function toggleFullscreen() {
+  isFullscreen.value = await toggleCurrentWindowFullscreen();
+}
 
 const textIsDirty = computed(() => {
   if (!currentFilePath.value || determineFileType(currentFilePath.value) !== 'text') {
@@ -398,8 +456,8 @@ function cancelQuickViewStripThumbnailForPath(path: string | undefined) {
   }
 }
 
-const QUICK_VIEW_STRIP_THUMB_WIDTH = 64;
-const QUICK_VIEW_STRIP_THUMB_GAP = 8;
+const QUICK_VIEW_STRIP_THUMB_WIDTH = 48;
+const QUICK_VIEW_STRIP_THUMB_GAP = 6;
 
 const stripVirtualItemCount = computed(() => resolvedSiblingPaths.value.length);
 
@@ -697,7 +755,7 @@ async function ensureResolvedSiblingPaths(): Promise<string[]> {
 function stashCurrentTextIfDirty() {
   const path = currentFilePath.value;
 
-  if (!path || determineFileType(path) !== 'text' || !showTextFilePreviews.value) {
+  if (!path || determineFileType(path) !== 'text') {
     return;
   }
 
@@ -851,13 +909,10 @@ async function saveTextFile() {
     });
     textSavedBaseline.value = textEditorValue.value;
     removePendingEditForPath(path);
-    toast.success(t('quickView.textSaved'), {
-      category: 'preview',
-      duration: 2500,
-    });
+    toast.success(t('quickView.textSaved'), { duration: 2500 });
   }
   catch {
-    toast.error(t('quickView.textSaveFailed'), { category: 'preview' });
+    toast.error(t('quickView.textSaveFailed'));
   }
   finally {
     textSaveInProgress.value = false;
@@ -903,6 +958,8 @@ async function goToSibling(offset: number) {
   );
 }
 
+watch(isStripVisible, scrollActiveThumbIntoView);
+
 function scrollActiveThumbIntoView() {
   const activePath = currentFilePath.value;
 
@@ -921,6 +978,46 @@ function scrollActiveThumbIntoView() {
       stripVirtual.scrollItemIntoViewCentered(activeIndex, 'auto');
     });
   });
+}
+
+function getImageShortcutAction(event: KeyboardEvent): (() => void) | null {
+  if (fileType.value !== 'image') {
+    return null;
+  }
+
+  if (event.key === '+' || event.key === '=') {
+    return imageView.zoomIn;
+  }
+
+  if (event.key === '-') {
+    return imageView.zoomOut;
+  }
+
+  if (event.code === 'Digit0' || event.code === 'Numpad0') {
+    return imageView.fit;
+  }
+
+  if (event.code === 'Digit1' || event.code === 'Numpad1') {
+    return imageView.zoomToActualSize;
+  }
+
+  return null;
+}
+
+function getWindowShortcutAction(event: KeyboardEvent): (() => void) | null {
+  if (event.ctrlKey || event.metaKey) {
+    return null;
+  }
+
+  if (event.code === 'F11' || event.code === 'KeyF') {
+    return event.repeat ? null : () => void toggleFullscreen();
+  }
+
+  if (event.code === 'KeyT' && resolvedSiblingPaths.value.length > 1) {
+    return event.repeat ? null : toggleStrip;
+  }
+
+  return null;
 }
 
 async function handleKeydown(event: KeyboardEvent) {
@@ -962,6 +1059,12 @@ async function handleKeydown(event: KeyboardEvent) {
 
   if (event.code === 'Escape') {
     event.preventDefault();
+
+    if (isFullscreen.value) {
+      await toggleFullscreen();
+      return;
+    }
+
     await closeWindow();
     return;
   }
@@ -970,6 +1073,16 @@ async function handleKeydown(event: KeyboardEvent) {
     event.preventDefault();
     await closeWindow();
     return;
+  }
+
+  if (!event.altKey && !isEditableKeyboardTarget(event.target)) {
+    const shortcutAction = getImageShortcutAction(event) ?? getWindowShortcutAction(event);
+
+    if (shortcutAction) {
+      event.preventDefault();
+      shortcutAction();
+      return;
+    }
   }
 
   if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
@@ -996,6 +1109,7 @@ async function setupEventListeners() {
       resolvedSiblingPaths.value = uniqueSiblingPaths(event.payload.siblingPaths ?? []);
       siblingPathsProvidedByMain.value = event.payload.siblingPaths !== null;
       isLoading.value = false;
+      void syncFullscreenState();
       await setQuickViewWindowTitle(event.payload.path);
       await ensureResolvedSiblingPaths();
       await nextTick();
@@ -1044,6 +1158,8 @@ watch(
 );
 
 watch(currentFilePath, (path) => {
+  failedImageSrc.value = '';
+
   void nextTick(() => {
     scrollActiveThumbIntoView();
   });
@@ -1064,6 +1180,7 @@ watch(currentFilePath, (path) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeydown, true);
+  window.addEventListener('resize', syncFullscreenState);
   await setupEventListeners();
   void emitTo(
     {
@@ -1079,6 +1196,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown, true);
+  window.removeEventListener('resize', syncFullscreenState);
   teardownMarkdownScrollSync();
   stripThumbnails.clearThumbnails();
 
@@ -1107,15 +1225,39 @@ onUnmounted(() => {
     <template v-else-if="currentFilePath">
       <div
         class="quick-view__body"
-        :class="{ 'quick-view__body--stretch': fileType === 'text' }"
+        :class="{
+          'quick-view__body--stretch': fileType === 'text',
+          'quick-view__body--image': fileType === 'image',
+        }"
       >
-        <img
-          v-if="fileType === 'image'"
-          :key="`${currentFilePath}-image`"
-          :src="fileAssetUrl"
-          :alt="fileName"
-          class="quick-view__image"
-        >
+        <template v-if="fileType === 'image'">
+          <div
+            v-if="hasImageFailed"
+            class="quick-view__unsupported"
+          >
+            <FileWarningIcon
+              :size="64"
+              class="quick-view__unsupported-icon"
+            />
+            <p class="quick-view__unsupported-text">
+              {{ t('quickView.unsupportedFileType') }}
+            </p>
+          </div>
+          <QuickViewImage
+            v-else-if="imageSrc"
+            :key="`${currentFilePath}-image`"
+            :src="imageSrc"
+            :alt="fileName"
+            :can-be-transparent="canImageBeTransparent"
+            :controller="imageView"
+            @error="failedImageSrc = imageSrc"
+          />
+          <Loader2Icon
+            v-else-if="isConvertedImageViewLoading"
+            :size="48"
+            class="quick-view__loading-icon"
+          />
+        </template>
 
         <video
           v-else-if="fileType === 'video'"
@@ -1144,13 +1286,13 @@ onUnmounted(() => {
         />
 
         <div
-          v-else-if="fileType === 'text' && showTextFilePreviews"
+          v-else-if="fileType === 'text'"
           :key="`${currentFilePath}-text`"
           class="quick-view__text-panel"
         >
           <div class="quick-view__text-toolbar">
             <Button
-              size="xs"
+              size="sm"
               variant="outline"
               :disabled="!canSaveText"
               @click="void revertTextChanges()"
@@ -1160,10 +1302,10 @@ onUnmounted(() => {
                 class="quick-view__toolbar-icon"
                 aria-hidden="true"
               />
-              {{ t('quickView.revertText') }}
+              {{ t('quickView.revert') }}
             </Button>
             <Button
-              size="xs"
+              size="sm"
               :disabled="!canSaveText"
               :is-loading="textSaveInProgress"
               @click="void saveTextFile()"
@@ -1174,7 +1316,7 @@ onUnmounted(() => {
                 class="quick-view__toolbar-icon"
                 aria-hidden="true"
               />
-              {{ t('quickView.saveText') }}
+              {{ t('common.save') }}
             </Button>
             <span
               v-if="textWasTruncated"
@@ -1273,7 +1415,7 @@ onUnmounted(() => {
       </div>
 
       <div
-        v-if="resolvedSiblingPaths.length > 0"
+        v-if="isStripVisible && resolvedSiblingPaths.length > 1"
         class="quick-view__strip"
       >
         <ScrollArea
@@ -1316,32 +1458,32 @@ onUnmounted(() => {
                 >
                 <Loader2Icon
                   v-else-if="thumb.kind === 'image' && quickViewStripImageShowsSpinner(thumb.path)"
-                  :size="28"
+                  :size="22"
                   class="quick-view__thumb-loading-icon"
                   aria-hidden="true"
                 />
                 <FileImageIcon
                   v-else-if="thumb.kind === 'image'"
                   class="quick-view__thumb-icon"
-                  :size="28"
+                  :size="22"
                   aria-hidden="true"
                 />
                 <VideoIcon
                   v-else-if="thumb.kind === 'video'"
                   class="quick-view__thumb-icon"
-                  :size="28"
+                  :size="22"
                   aria-hidden="true"
                 />
                 <Music2Icon
                   v-else-if="thumb.kind === 'audio'"
                   class="quick-view__thumb-icon"
-                  :size="28"
+                  :size="22"
                   aria-hidden="true"
                 />
                 <FileTextIcon
                   v-else-if="thumb.kind === 'document'"
                   class="quick-view__thumb-icon"
-                  :size="28"
+                  :size="22"
                   aria-hidden="true"
                 />
                 <span
@@ -1354,6 +1496,19 @@ onUnmounted(() => {
           </div>
         </ScrollArea>
       </div>
+
+      <QuickViewBar
+        :file-name="fileName"
+        :file-size="fileSize"
+        :image-size="filePixelSize"
+        :file-index="fileIndex"
+        :file-count="resolvedSiblingPaths.length"
+        :image-controller="fileType === 'image' ? imageView : null"
+        :is-fullscreen="isFullscreen"
+        :is-strip-visible="isStripVisible"
+        @toggle-fullscreen="void toggleFullscreen()"
+        @toggle-strip="toggleStrip"
+      />
     </template>
 
     <div
@@ -1361,10 +1516,6 @@ onUnmounted(() => {
       class="quick-view__empty"
     >
       <p>{{ t('quickView.noFileSelected') }}</p>
-    </div>
-
-    <div class="quick-view__hint">
-      {{ t('quickView.closeHint') }}
     </div>
   </div>
 </template>
@@ -1418,10 +1569,8 @@ onUnmounted(() => {
   align-self: stretch;
 }
 
-.quick-view__image {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+.quick-view__body--image {
+  padding: 0;
 }
 
 .quick-view__video {
@@ -1602,14 +1751,12 @@ onUnmounted(() => {
 .quick-view__strip {
   width: 100%;
   flex: 0 0 auto;
-  padding: 10px 12px 6px;
-  border-top: 1px solid hsl(var(--border, 0 0% 90%));
-  background: hsl(var(--background, 0 0% 100%) / 95%);
+  padding: 8px 12px 0;
 }
 
 .quick-view__strip-scroll {
   width: 100%;
-  height: 92px;
+  height: 60px;
 }
 
 .quick-view__strip-scroll :deep(.sigma-ui-scroll-area__viewport > div) {
@@ -1639,8 +1786,8 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   overflow: hidden;
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
@@ -1650,9 +1797,9 @@ onUnmounted(() => {
   background: hsl(var(--muted, 0 0% 96%));
   cursor: pointer;
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    opacity 0.15s ease;
+    border-color var(--motion-quick) var(--motion-ease),
+    box-shadow var(--motion-quick) var(--motion-ease),
+    opacity var(--motion-quick) var(--motion-ease);
 }
 
 .quick-view__thumb-unsaved-badge {
@@ -1693,13 +1840,10 @@ onUnmounted(() => {
   opacity: 0.85;
 }
 
-.quick-view__hint {
-  flex: 0 0 auto;
-  padding: 8px;
-  background: hsl(var(--background, 0 0% 100%) / 90%);
-  color: hsl(var(--muted-foreground, 0 0% 45%));
-  font-size: 12px;
-  text-align: center;
+@media (height <= 360px) {
+  .quick-view__strip {
+    display: none;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1720,21 +1864,12 @@ onUnmounted(() => {
     border-right-color: hsl(var(--border, 0 0% 20%));
   }
 
-  .quick-view__strip {
-    border-top-color: hsl(var(--border, 0 0% 20%));
-    background: hsl(var(--background, 0 0% 10%) / 95%);
-  }
-
   .quick-view__thumb {
     background: hsl(var(--muted, 0 0% 18%));
   }
 
   .quick-view__thumb-unsaved-badge {
     box-shadow: 0 0 0 2px hsl(var(--background, 0 0% 10%));
-  }
-
-  .quick-view__hint {
-    background: hsl(var(--background, 0 0% 10%) / 90%);
   }
 
   .quick-view__markdown-preview {

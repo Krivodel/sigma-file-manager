@@ -31,6 +31,7 @@ export function useFileBrowserExternalDrop(options: {
   const isExternalDragActive = ref(false);
   const externalDragItemCount = ref(0);
   const externalDragOperationType = ref<DragOperationType>('move');
+  const isCopyOnlyDrop = ref(false);
   const isUrlDrop = ref(false);
   const isCurrentDirLocked = ref(false);
   const isTargetingEntry = ref(false);
@@ -177,7 +178,7 @@ export function useFileBrowserExternalDrop(options: {
   }
 
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Shift' && !isUrlDrop.value) {
+    if (event.key === 'Shift' && !isCopyOnlyDrop.value) {
       externalDragOperationType.value = 'copy';
     }
 
@@ -190,7 +191,7 @@ export function useFileBrowserExternalDrop(options: {
   }
 
   function handleKeyUp(event: KeyboardEvent) {
-    if (event.key === 'Shift' && !isUrlDrop.value) {
+    if (event.key === 'Shift' && !isCopyOnlyDrop.value) {
       externalDragOperationType.value = 'move';
     }
 
@@ -255,6 +256,7 @@ export function useFileBrowserExternalDrop(options: {
     if (event.type === 'enter') {
       externalDragItemCount.value = event.paths.length || event.urls?.length || 1;
       draggingUrls = Boolean(event.urls?.length);
+      isCopyOnlyDrop.value = draggingUrls || !!event.virtualFiles;
     }
 
     if (!isPhysicalPositionWithinComponent(x, y)) {
@@ -295,6 +297,7 @@ export function useFileBrowserExternalDrop(options: {
     externalDragItemCount,
     externalDragOperationType,
     isUrlDrop,
+    isCopyOnlyDrop,
     isCurrentDirLocked,
     isTargetingEntry,
     refreshDropTargets,

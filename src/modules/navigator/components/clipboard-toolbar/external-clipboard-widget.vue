@@ -17,11 +17,13 @@ import {
   ClipboardIcon,
   ChevronsUpDownIcon,
   ImageIcon,
+  InboxIcon,
   ScissorsIcon,
   XIcon,
 } from '@lucide/vue';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { useClipboardStore } from '@/stores/runtime/clipboard';
+import { useShelfStore } from '@/stores/runtime/shelf';
 import ExternalClipboardItemsPopover from './external-clipboard-items-popover.vue';
 import ExternalClipboardPasteButton from './external-clipboard-paste-button.vue';
 import { getClipboardImageSubtitle } from './clipboard-toolbar-items';
@@ -45,6 +47,7 @@ const EXPANDED_ICON_PLATE_SIZE = 28;
 
 const { t } = useI18n();
 const clipboardStore = useClipboardStore();
+const shelfStore = useShelfStore();
 const externalClipboardContext = useExternalClipboardContext();
 const isClipboardItemDragActive = useClipboardItemDragActive();
 
@@ -103,21 +106,21 @@ const titleLabel = computed(() => {
 
   if (sourceAppName) {
     return clipboardStore.isMoveOperation
-      ? t('fileBrowser.cutInApp', { app: sourceAppName })
-      : t('fileBrowser.copiedInApp', { app: sourceAppName });
+      ? t('clipboard.cutInApp', { app: sourceAppName })
+      : t('clipboard.copiedInApp', { app: sourceAppName });
   }
 
   return clipboardStore.isMoveOperation
-    ? t('fileBrowser.cutInAnotherApp')
-    : t('fileBrowser.copiedInAnotherApp');
+    ? t('clipboard.cutInAnotherApp')
+    : t('clipboard.copiedInAnotherApp');
 });
 
 const subtitleLabel = computed(() => {
   if (clipboardStore.clipboardImage) {
-    return `${t('image')} · ${getClipboardImageSubtitle(clipboardStore.clipboardImage)}`;
+    return `${t('common.image')} · ${getClipboardImageSubtitle(clipboardStore.clipboardImage)}`;
   }
 
-  return t('fileBrowser.itemsPrepared', { count: clipboardStore.itemCount });
+  return t('common.itemCount', { count: clipboardStore.itemCount });
 });
 const pasteTargets = computed(() => externalClipboardContext?.pasteTargets.value ?? []);
 
@@ -288,9 +291,20 @@ onBeforeUnmount(() => {
                 @paste="pasteTo"
               />
               <button
+                v-if="clipboardStore.hasFileItems"
                 type="button"
-                class="external-clipboard-widget__discard"
-                :aria-label="t('fileBrowser.discardClipboard')"
+                class="external-clipboard-widget__icon-button external-clipboard-widget__add-to-shelf"
+                :title="t('shelf.addToShelf')"
+                :aria-label="t('shelf.addToShelf')"
+                :disabled="shelfStore.areAllOnShelf(clipboardStore.clipboardItems)"
+                @click="shelfStore.addEntriesWithToast(clipboardStore.clipboardItems)"
+              >
+                <InboxIcon :size="14" />
+              </button>
+              <button
+                type="button"
+                class="external-clipboard-widget__icon-button external-clipboard-widget__discard"
+                :aria-label="t('clipboard.discard')"
                 @click="clipboardStore.discardClipboard()"
               >
                 <XIcon :size="14" />
@@ -315,8 +329,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .external-clipboard-widget {
   --external-clipboard-accent: var(--warning);
-  --clipboard-morph-duration: 0.4s;
-  --clipboard-morph-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --clipboard-morph-duration: var(--motion-layout);
+  --clipboard-morph-ease: var(--motion-ease);
   --expanded-icon-size: 16px;
 
   position: absolute;
@@ -436,12 +450,12 @@ onBeforeUnmount(() => {
   pointer-events: none;
   text-align: center;
   transform: translateY(-50%);
-  transition: opacity 0.2s ease 0.14s;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .external-clipboard-widget__pill--expanded .external-clipboard-widget__badge {
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .external-clipboard-widget__summary {
@@ -456,7 +470,7 @@ onBeforeUnmount(() => {
   gap: 9px;
   pointer-events: auto;
   text-align: left;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--motion-quick) var(--motion-ease);
 }
 
 .external-clipboard-widget__summary:hover,
@@ -468,14 +482,14 @@ onBeforeUnmount(() => {
 .external-clipboard-widget__disclosure,
 .external-clipboard-widget__actions {
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--motion-quick) var(--motion-ease);
 }
 
 .external-clipboard-widget__pill--expanded .external-clipboard-widget__text,
 .external-clipboard-widget__pill--expanded .external-clipboard-widget__disclosure,
 .external-clipboard-widget__pill--expanded .external-clipboard-widget__actions {
   opacity: 1;
-  transition: opacity 0.28s ease 0.06s;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
 
 .external-clipboard-widget__text {
@@ -537,7 +551,7 @@ onBeforeUnmount(() => {
   background-color: hsl(var(--border));
 }
 
-.external-clipboard-widget__discard {
+.external-clipboard-widget__icon-button {
   display: inline-flex;
   width: 30px;
   height: 30px;
@@ -548,8 +562,8 @@ onBeforeUnmount(() => {
   color: hsl(var(--muted-foreground));
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    background-color var(--motion-quick) var(--motion-ease),
+    color var(--motion-quick) var(--motion-ease);
 }
 
 .external-clipboard-widget__discard:hover {
@@ -557,25 +571,20 @@ onBeforeUnmount(() => {
   color: hsl(var(--destructive));
 }
 
-.external-clipboard-widget__summary:focus-visible,
-.external-clipboard-widget__discard:focus-visible {
-  outline: 2px solid hsl(var(--ring) / 50%);
-  outline-offset: var(--ring-outline-offset);
+.external-clipboard-widget__add-to-shelf:hover {
+  background-color: hsl(var(--foreground) / 8%);
+  color: hsl(var(--foreground));
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .external-clipboard-widget__pill,
-  .external-clipboard-widget__icon-plate,
-  .external-clipboard-widget__icon-glyph,
-  .external-clipboard-widget__text,
-  .external-clipboard-widget__disclosure,
-  .external-clipboard-widget__actions,
-  .external-clipboard-widget__badge,
-  .external-clipboard-widget__pill--expanded .external-clipboard-widget__text,
-  .external-clipboard-widget__pill--expanded .external-clipboard-widget__disclosure,
-  .external-clipboard-widget__pill--expanded .external-clipboard-widget__actions,
-  .external-clipboard-widget__pill--expanded .external-clipboard-widget__badge {
-    transition: none;
-  }
+.external-clipboard-widget__add-to-shelf:disabled {
+  cursor: default;
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.external-clipboard-widget__summary:focus-visible,
+.external-clipboard-widget__icon-button:focus-visible {
+  outline: 2px solid hsl(var(--ring) / 50%);
+  outline-offset: var(--ring-outline-offset);
 }
 </style>

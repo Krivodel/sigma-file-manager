@@ -462,6 +462,15 @@ impl IDropTarget_Impl for UrlAwareDropTarget_Impl {
             return self.DragLeave();
         }
         let paths = unsafe { extract_file_paths(data) };
+        // Only delayed streams need staging. Physical paths (including 7-Zip)
+        // remain owned by the sender until receive_drop returns.
+        let staged =
+            if paths.is_empty() && unsafe { crate::virtual_files::count_virtual_files(data) } > 0 {
+                unsafe { crate::virtual_files::stage_virtual_files(data) }.ok()
+            } else {
+                None
+            };
+        let paths = staged.clone().unwrap_or(paths);
         let urls = if paths.is_empty() {
             unsafe { extract_urls(data) }
         } else {
@@ -471,10 +480,16 @@ impl IDropTarget_Impl for UrlAwareDropTarget_Impl {
         if paths.is_empty() && urls.is_empty() && !virtual_files {
             return self.DragLeave();
         }
-        if paths.is_empty() || paths.iter().any(|path| is_ephemeral_drop_path(path)) {
+        if staged.is_some()
+            || paths.is_empty()
+            || paths.iter().any(|path| is_ephemeral_drop_path(path))
+        {
             effect = choose_effect(self.allowed.get(), DROPEFFECT_COPY, true);
         }
         if effect == DROPEFFECT_NONE {
+            if let Some(paths) = staged {
+                crate::virtual_files::discard_staged_virtual_files(&paths);
+            }
             return self.DragLeave();
         }
         let mut payload = self.payload(pt, keys, effect);
@@ -487,6 +502,9 @@ impl IDropTarget_Impl for UrlAwareDropTarget_Impl {
         } else {
             receive_drop(self.hwnd, data, *pt, payload)
         };
+        if let Some(paths) = staged {
+            crate::virtual_files::discard_staged_virtual_files(&paths);
+        }
         // Sigma performs the move itself. Never ask the source to delete
         // the original selection, which can include skipped or cancelled items.
         if ok && effect == DROPEFFECT_COPY {

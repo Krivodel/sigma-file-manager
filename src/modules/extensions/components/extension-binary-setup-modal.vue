@@ -32,6 +32,7 @@ import {
 import { validateBinaryPath } from '@/modules/extensions/utils/binary-path-validation';
 import { useBinaryEditAvailability } from '@/modules/extensions/utils/binary-edit-availability';
 import { showBinarySetupSavedToast, showBinaryEditBlockedToast } from '@/modules/extensions/utils/toast-utils';
+import { formatBytes } from '@/modules/navigator/components/file-browser/utils';
 
 const { t } = useI18n();
 const { isBinaryEditBlocked, isBinaryRowEditBlocked } = useBinaryEditAvailability();
@@ -71,6 +72,36 @@ const canContinue = computed(() => {
     return row.validationStatus === 'valid';
   });
 });
+
+const downloadRows = computed(() => modalState.value.rows.filter(row => row.useManagedDownload));
+
+/** Null while a size is loading or missing, because a partial total would be wrong. */
+const totalDownloadSize = computed(() => {
+  let totalBytes = 0;
+
+  for (const { downloadState } of downloadRows.value) {
+    if (!downloadState || downloadState.kind === 'unknown') {
+      return null;
+    }
+
+    totalBytes += downloadState.kind === 'needed' ? downloadState.sizeBytes : 0;
+  }
+
+  return totalBytes;
+});
+
+function getDownloadLabel(row: BinarySetupRowState): string {
+  switch (row.downloadState?.kind) {
+    case 'downloaded':
+      return t('extensions.installed');
+    case 'needed':
+      return formatBytes(row.downloadState.sizeBytes);
+    case 'unknown':
+      return t('extensions.binaries.unknownDownloadSize');
+    default:
+      return '\u2026';
+  }
+}
 
 async function validateRowPath(row: BinarySetupRowState): Promise<void> {
   const currentSequence = ++row.validationGeneration;
@@ -306,6 +337,27 @@ watch(isOpen, (open) => {
           </div>
         </div>
 
+        <dl
+          v-if="!isEditMode && autoSetupEnabled"
+          class="extension-binary-setup-modal__downloads"
+        >
+          <div
+            v-for="row in downloadRows"
+            :key="row.binaryId"
+            class="extension-binary-setup-modal__download"
+          >
+            <dt>{{ row.name }}</dt>
+            <dd>{{ getDownloadLabel(row) }}</dd>
+          </div>
+          <div
+            v-if="totalDownloadSize && downloadRows.length > 1"
+            class="extension-binary-setup-modal__download extension-binary-setup-modal__download--total"
+          >
+            <dt>{{ t('extensions.binaries.downloadSize') }}</dt>
+            <dd>{{ formatBytes(totalDownloadSize) }}</dd>
+          </div>
+        </dl>
+
         <p
           v-if="hasSharedBinaryWarning"
           class="extension-binary-setup-modal__shared-warning"
@@ -338,6 +390,10 @@ watch(isOpen, (open) => {
                     <span>{{ t('extensions.versionPrefix') }}{{ row.version }}</span>
                     <span class="extension-binary-setup-modal__meta-separator">{{ t('extensions.metaSeparator') }}</span>
                     <span>{{ row.platformLabel }}</span>
+                    <template v-if="!isEditMode && row.useManagedDownload">
+                      <span class="extension-binary-setup-modal__meta-separator">{{ t('extensions.metaSeparator') }}</span>
+                      <span>{{ getDownloadLabel(row) }}</span>
+                    </template>
                   </div>
 
                   <span
@@ -390,7 +446,7 @@ watch(isOpen, (open) => {
                     <Button
                       variant="outline"
                       size="icon"
-                      :title="t('extensions.binaries.browse')"
+                      :title="t('common.browse')"
                       :disabled="isRowEditLocked(row)"
                       @click="browseForBinary(row)"
                     >
@@ -419,13 +475,13 @@ watch(isOpen, (open) => {
           variant="ghost"
           @click="handleCancel"
         >
-          {{ t('cancel') }}
+          {{ t('common.cancel') }}
         </Button>
         <Button
           :disabled="!canContinue"
           @click="handleContinue"
         >
-          {{ isEditMode ? t('save') : t('extensions.binaries.continue') }}
+          {{ isEditMode ? t('common.save') : t('common.continue') }}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -553,6 +609,35 @@ watch(isOpen, (open) => {
   line-height: 1.4;
 }
 
+.extension-binary-setup-modal__downloads {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 0 14px;
+  margin: 0;
+  font-size: 0.8125rem;
+  gap: 6px;
+}
+
+.extension-binary-setup-modal__download {
+  display: flex;
+  justify-content: space-between;
+  color: hsl(var(--muted-foreground));
+  gap: 1rem;
+}
+
+.extension-binary-setup-modal__download dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.extension-binary-setup-modal__download--total {
+  padding-top: 6px;
+  border-top: 1px solid hsl(var(--border) / 60%);
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+
 .extension-binary-setup-modal__shared-warning {
   flex-shrink: 0;
   margin: 0;
@@ -582,7 +667,7 @@ watch(isOpen, (open) => {
   border-radius: var(--radius);
   background-color: hsl(var(--card));
   gap: 14px;
-  transition: border-color 0.2s;
+  transition: border-color var(--motion-quick) var(--motion-ease);
 }
 
 .extension-binary-setup-modal__card-top {

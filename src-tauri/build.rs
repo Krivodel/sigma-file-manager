@@ -9,40 +9,95 @@ use std::process::Command;
 
 fn main() {
     #[cfg(target_os = "windows")]
-    build_default_file_manager_launcher();
+    {
+        build_helper_artifact(&HelperArtifact {
+            package: "sigma-file-manager-launcher",
+            target_subdirectory: "default-file-manager-launcher",
+            file_name: "sigma-file-manager-launcher.exe",
+            static_crt: false,
+            watched_paths: &[
+                "default-file-manager-common/src/lib.rs",
+                "default-file-manager-common/Cargo.toml",
+                "default-file-manager-launcher/src",
+                "default-file-manager-launcher/Cargo.toml",
+            ],
+        });
+        build_helper_artifact(&HelperArtifact {
+            package: "sigma-file-manager-shell-extension",
+            target_subdirectory: "default-file-manager-launcher",
+            file_name: "sigma_file_manager_shell_extension.dll",
+            static_crt: false,
+            watched_paths: &[
+                "default-file-manager-common/src",
+                "default-file-manager-common/Cargo.toml",
+                "default-file-manager-shell-extension/src",
+                "default-file-manager-shell-extension/Cargo.toml",
+            ],
+        });
+        build_helper_artifact(&HelperArtifact {
+            package: "sigma-file-manager-dialog",
+            target_subdirectory: "file-dialog-dll",
+            file_name: "sigma_file_manager_dialog.dll",
+            static_crt: true,
+            watched_paths: &[
+                "file-dialog-common/src",
+                "file-dialog-common/Cargo.toml",
+                "file-dialog-dll/src",
+                "file-dialog-dll/Cargo.toml",
+            ],
+        });
+    }
 
     tauri_build::build();
 }
 
+/// A program of its own that the app embeds and writes out at runtime. It is built into a
+/// separate target directory: building it into the app's own would deadlock on the build lock.
 #[cfg(target_os = "windows")]
-fn build_default_file_manager_launcher() {
+struct HelperArtifact {
+    package: &'static str,
+    target_subdirectory: &'static str,
+    file_name: &'static str,
+    /// Loaded into other apps, some of which ship no Visual C++ runtime: it must not import
+    /// VCRUNTIME140.dll.
+    static_crt: bool,
+    watched_paths: &'static [&'static str],
+}
+
+#[cfg(target_os = "windows")]
+fn build_helper_artifact(artifact: &HelperArtifact) {
     let manifest_dir =
         PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let target = std::env::var("TARGET").expect("TARGET");
     let profile = std::env::var("PROFILE").expect("PROFILE");
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    let launcher_target_dir = launcher_target_directory(&manifest_dir);
-    let launcher_source = launcher_source_path(&launcher_target_dir, &target, &profile);
-    let launcher_destination = out_dir.join("sigma-file-manager-launcher.exe");
-    let shell_extension_source = shell_extension_source_path(&launcher_target_dir, &target, &profile);
-    let shell_extension_destination = out_dir.join("sigma-file-manager-shell-extension.dll");
+    let target_dir = helper_target_directory(&manifest_dir, artifact.target_subdirectory);
+    let source = target_dir
+        .join(&target)
+        .join(&profile)
+        .join(artifact.file_name);
+    let destination = out_dir.join(artifact.file_name);
 
-    println!("cargo:rerun-if-changed=default-file-manager-common/src/lib.rs");
-    println!("cargo:rerun-if-changed=default-file-manager-common/Cargo.toml");
-    println!("cargo:rerun-if-changed=default-file-manager-launcher/src/main.rs");
-    println!("cargo:rerun-if-changed=default-file-manager-launcher/src/shell_reveal_bridge.rs");
-    println!("cargo:rerun-if-changed=default-file-manager-launcher/src/delegate_execute.rs");
-    println!("cargo:rerun-if-changed=default-file-manager-launcher/Cargo.toml");
-    println!("cargo:rerun-if-changed=default-file-manager-shell-extension/src/lib.rs");
-    println!("cargo:rerun-if-changed=default-file-manager-shell-extension/Cargo.toml");
+    for watched_path in artifact.watched_paths {
+        println!("cargo:rerun-if-changed={watched_path}");
+    }
     println!("cargo:rerun-if-changed=Cargo.lock");
 
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let mut command = Command::new(cargo);
     command
         .current_dir(&manifest_dir)
-        .env("CARGO_TARGET_DIR", &launcher_target_dir)
-        .args(["build", "-p", "sigma-file-manager-launcher", "-p", "sigma-file-manager-shell-extension", "--target", target.as_str()]);
+        .env("CARGO_TARGET_DIR", &target_dir)
+        .args(["build", "-p", artifact.package, "--target", target.as_str()]);
+
+    if artifact.static_crt {
+        let mut rustflags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+        if !rustflags.is_empty() {
+            rustflags.push('\x1f');
+        }
+        rustflags.push_str("-Ctarget-feature=+crt-static");
+        command.env("CARGO_ENCODED_RUSTFLAGS", rustflags);
+    }
 
     match profile.as_str() {
         "debug" => {}
@@ -56,71 +111,42 @@ fn build_default_file_manager_launcher() {
 
     let status = command
         .status()
-        .expect("failed to build sigma-file-manager-launcher");
+        .unwrap_or_else(|error| panic!("failed to build {}: {error}", artifact.package));
 
     if !status.success() {
-        panic!("sigma-file-manager-launcher build failed");
+        panic!("{} build failed", artifact.package);
     }
 
-    if !launcher_source.is_file() {
+    if !source.is_file() {
         panic!(
-            "Expected launcher binary at {} after build",
-            launcher_source.display()
-        );
-    }
-
-    if !shell_extension_source.is_file() {
-        panic!(
-            "Expected shell extension binary at {} after build",
-            shell_extension_source.display()
+            "Expected {} at {} after build",
+            artifact.file_name,
+            source.display()
         );
     }
 
-    std::fs::copy(&launcher_source, &launcher_destination).unwrap_or_else(|error| {
+    if artifact.package == "sigma-file-manager-shell-extension" {
+        let bytes = std::fs::read(&source).expect("read shell extension");
+        let fingerprint = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+        println!("cargo:rustc-env=SFM_SHELL_EXTENSION_DLL_NAME=sigma-file-manager-shell-extension-{fingerprint:016x}.dll");
+    }
+    std::fs::copy(&source, &destination).unwrap_or_else(|error| {
         panic!(
-            "Failed to copy launcher from {} to {}: {error}",
-            launcher_source.display(),
-            launcher_destination.display()
+            "Failed to copy {} from {} to {}: {error}",
+            artifact.file_name,
+            source.display(),
+            destination.display()
         );
     });
-    std::fs::copy(&shell_extension_source, &shell_extension_destination).unwrap_or_else(|error| {
-        panic!(
-            "Failed to copy shell extension from {} to {}: {error}",
-            shell_extension_source.display(),
-            shell_extension_destination.display()
-        );
-    });
-
-    // Explorer can keep an older in-process DLL loaded for the entire session.
-    // Use a content-versioned filename instead of trying to overwrite it.
-    let extension_bytes = std::fs::read(&shell_extension_source).expect("read shell extension");
-    let fingerprint = extension_bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
-    });
-    println!("cargo:rustc-env=SFM_SHELL_EXTENSION_DLL_NAME=sigma-file-manager-shell-extension-{fingerprint:016x}.dll");
 }
 
 #[cfg(target_os = "windows")]
-fn launcher_target_directory(manifest_dir: &Path) -> PathBuf {
+fn helper_target_directory(manifest_dir: &Path, subdirectory: &str) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .filter(|target| target.is_absolute())
         .unwrap_or_else(|| manifest_dir.join("target"))
-        .join("default-file-manager-launcher")
-}
-
-#[cfg(target_os = "windows")]
-fn launcher_source_path(launcher_target_dir: &Path, target: &str, profile: &str) -> PathBuf {
-    launcher_target_dir
-        .join(target)
-        .join(profile)
-        .join("sigma-file-manager-launcher.exe")
-}
-
-#[cfg(target_os = "windows")]
-fn shell_extension_source_path(launcher_target_dir: &Path, target: &str, profile: &str) -> PathBuf {
-    launcher_target_dir
-        .join(target)
-        .join(profile)
-        .join("sigma_file_manager_shell_extension.dll")
+        .join(subdirectory)
 }

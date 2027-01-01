@@ -4,7 +4,6 @@
 
 use super::types::{
     GlobalSearchQueryOptions, GlobalSearchResultEntry, GlobalSearchSettings, GlobalSearchStatus,
-    IndexPathsSettings,
 };
 
 #[tauri::command]
@@ -33,27 +32,28 @@ pub async fn global_search_start_scan(
 }
 
 #[tauri::command]
-pub async fn global_search_index_paths(
-    app: tauri::AppHandle,
-    settings: IndexPathsSettings,
-) -> Result<u64, String> {
-    super::scan::global_search_index_paths(app, settings).await
+pub async fn global_search_watch_folders(folders: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || super::watch::global_search_watch_folders(folders))
+        .await
+        .map_err(|join_error| format!("Search folder watch task failed: {join_error}"))?
 }
 
 #[tauri::command]
 pub async fn global_search_query(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     query: String,
     options: GlobalSearchQueryOptions,
 ) -> Result<Vec<GlobalSearchResultEntry>, String> {
-    super::query::global_search_query(app, query, options).await
+    super::query::global_search_query(window.label(), app, query, options).await
 }
 
 #[tauri::command]
 pub async fn global_search_query_paths(
+    window: tauri::WebviewWindow,
     paths: Vec<String>,
     query: String,
     options: GlobalSearchQueryOptions,
 ) -> Result<Vec<GlobalSearchResultEntry>, String> {
-    super::query::global_search_query_paths(paths, query, options).await
+    super::query::global_search_query_paths(window.label(), paths, query, options).await
 }

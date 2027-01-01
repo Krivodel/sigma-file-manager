@@ -14,9 +14,10 @@ import type {
   HistoryItem,
   FrequentItem,
   ItemTag,
+  ShelfItem,
   TaggedItem,
 } from '@/types/user-stats';
-import { DEFAULT_USER_STATS } from '@/types/user-stats';
+import { DEFAULT_TAG_NAME_KEYS, DEFAULT_USER_STATS } from '@/types/user-stats';
 import {
   canUseStartupStorageFastPath,
   getStartupStorageFile,
@@ -27,30 +28,130 @@ import { i18n } from '@/localization';
 import {
   createMovedPathResolver,
   normalizePathForComparison,
-  replacePathPrefix,
 } from '@/utils/file-operation-paths';
 import { getTagsByIdsInListOrder } from '@/utils/item-tag-order';
 import { reconcileMissingTagDefinitions as mergeTagDefinitionsFromTaggedItems } from '@/utils/reconcile-user-stats-tags';
 import { haveSameKeyOrder, haveSameKeys } from '@/utils/reorder-matching-items';
+import { canonicalizePath, getParentPath, isWslPath } from '@/utils/normalize-path';
 import { isVirtualLocationPath } from '@/utils/virtual-path-constants';
 
 export const HISTORY_MAX_ITEMS = 100;
 export const FREQUENT_ITEMS_MAX = 100;
 const PATH_EXISTS_BATCH_SIZE = 4;
+let localWrites = Promise.resolve();
 
-type StoredPathItems = Pick<UserStats, 'favorites' | 'taggedItems' | 'history' | 'frequentItems'>;
+function serializeStatsUpdate<T>(update: () => Promise<T>): Promise<T> {
+  if (globalThis.navigator?.locks) {
+    return navigator.locks.request('sfm-user-stats', update);
+  }
+
+  // Keep callers in this context ordered on webviews without Web Locks.
+  const pending = localWrites.then(update);
+  localWrites = pending.then(() => {}, () => {});
+  return pending;
+}
+
+const prunedPathFields = ['pins', 'favorites', 'taggedItems', 'history', 'frequentItems'] as const;
+const pathFields = [...prunedPathFields, 'shelf'] as const;
+
+type StoredPathItems = Pick<UserStats, typeof pathFields[number]>;
+
+function itemPathKey(path: string): string {
+  return isWslPath(path) ? canonicalizePath(path) : normalizePathForComparison(path);
+}
+
+function getTagDisplayName(tag: ItemTag): string {
+  const nameKey = DEFAULT_TAG_NAME_KEYS[tag.id];
+  const defaultTag = DEFAULT_USER_STATS.tags.find(candidate => candidate.id === tag.id);
+
+  if (!nameKey || tag.name !== defaultTag?.name) {
+    return tag.name;
+  }
+
+  return String(i18n.global.t(nameKey));
+}
 
 export const useUserStatsStore = defineStore('userStats', () => {
   const userPathsStore = useUserPathsStore();
   const userStatsStorage = ref<LazyStore | null>(null);
   const userStats = ref<UserStats>(structuredClone(DEFAULT_USER_STATS));
+  let listeningForSavedItems = false;
   let deferredMaintenancePromise: Promise<void> | null = null;
 
   const favorites = computed(() => userStats.value.favorites);
-  const tags = computed(() => userStats.value.tags);
+  const pins = computed(() => userStats.value.pins);
+  const favoritePathsByFolder = computed(() => indexByParent(favorites.value));
+  const pinPathsByFolder = computed(() => indexByParent(pins.value));
+
+  function indexByParent(items: { path: string }[]) {
+    const index = new Map<string, Set<string>>();
+
+    for (const { path } of items) {
+      const parent = getParentPath(path);
+      if (!parent) continue;
+
+      const key = itemPathKey(parent);
+      const paths = index.get(key) ?? new Set<string>();
+      paths.add(itemPathKey(path));
+      index.set(key, paths);
+    }
+
+    return index;
+  }
+
+  function getFolderPinMatcher(path: string, includeFavorites: boolean) {
+    const parentKey = itemPathKey(path);
+    const pinned = pinPathsByFolder.value.get(parentKey);
+    const starred = includeFavorites ? favoritePathsByFolder.value.get(parentKey) : undefined;
+
+    if (!pinned && !starred) return undefined;
+
+    return (entryPath: string) => {
+      const key = itemPathKey(entryPath);
+      return pinned?.has(key) || starred?.has(key) || false;
+    };
+  }
+
+  function isPinned(path: string): boolean {
+    const parent = getParentPath(path);
+    return parent !== null && (pinPathsByFolder.value.get(itemPathKey(parent))?.has(itemPathKey(path)) ?? false);
+  }
+
+  async function togglePins(paths: string[]) {
+    const selected = new Map<string, string>();
+
+    for (const path of paths) {
+      if (getParentPath(path)) selected.set(itemPathKey(path), path);
+    }
+
+    if (!selected.size) return;
+
+    const missing = [...selected.values()].filter(path => !isPinned(path));
+
+    if (missing.length) {
+      userStats.value.pins.push(...missing.map(path => ({ path })));
+    }
+    else {
+      userStats.value.pins = pins.value.filter(item => !selected.has(itemPathKey(item.path)));
+    }
+
+    await saveStats('pins');
+  }
+
+  const tags = computed(() => userStats.value.tags.map((tag) => {
+    const displayName = getTagDisplayName(tag);
+    return displayName === tag.name
+      ? tag
+      : {
+          ...tag,
+          name: displayName,
+        };
+  }));
   const taggedItems = computed(() => userStats.value.taggedItems);
   const history = computed(() => userStats.value.history);
   const frequentItems = computed(() => userStats.value.frequentItems);
+  const shelf = computed(() => userStats.value.shelf);
+  const shelfPathKeys = computed(() => new Set(shelf.value.map(item => itemPathKey(item.path))));
 
   const sortedHistory = computed(() => {
     return [...userStats.value.history].sort((itemA, itemB) => itemB.openedAt - itemA.openedAt);
@@ -63,8 +164,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
   async function initStorage() {
     try {
       if (!userStatsStorage.value) {
-        userStatsStorage.value = await new LazyStore(userPathsStore.customPaths.appUserDataStatsPath);
-        await userStatsStorage.value.save();
+        userStatsStorage.value = new LazyStore(userPathsStore.customPaths.appUserDataStatsPath);
       }
     }
     catch (error) {
@@ -90,7 +190,12 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
 
     for (const [key, value] of Object.entries(statsRecord)) {
-      if (key in userStats.value) {
+      if (key === 'favorites' || key === 'pins' || key === 'shelf') {
+        userStats.value[key] = Array.isArray(value)
+          ? value.filter(item => typeof item?.path === 'string' && item.path.length > 0)
+          : [];
+      }
+      else if (key in userStats.value) {
         (userStats.value as Record<string, unknown>)[key] = value;
       }
     }
@@ -117,11 +222,17 @@ export const useUserStatsStore = defineStore('userStats', () => {
     );
 
     if (didChange) {
-      await saveStats();
+      await saveStats('tags');
     }
   }
 
   async function deduplicateHistory() {
+    const history = userStats.value.history;
+    if (new Set(history.map(item => item.path)).size === history.length) return;
+    await withLatest(['history'], removeDuplicateHistoryEntries)();
+  }
+
+  async function removeDuplicateHistoryEntries() {
     const seenPaths = new Set<string>();
     const deduplicatedHistory: HistoryItem[] = [];
 
@@ -134,7 +245,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
 
     if (deduplicatedHistory.length !== userStats.value.history.length) {
       userStats.value.history = deduplicatedHistory;
-      await saveStats();
+      await saveStats('history');
     }
   }
 
@@ -155,18 +266,19 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
   }
 
-  async function saveStats() {
+  async function saveStats(...keys: (keyof UserStats)[]) {
+    const storage = userStatsStorage.value;
+
+    if (!storage || !keys.length) return;
+
     try {
       enforceUserStatsListLimits();
 
-      if (userStatsStorage.value) {
-        await userStatsStorage.value.set('favorites', userStats.value.favorites);
-        await userStatsStorage.value.set('tags', userStats.value.tags);
-        await userStatsStorage.value.set('taggedItems', userStats.value.taggedItems);
-        await userStatsStorage.value.set('history', userStats.value.history);
-        await userStatsStorage.value.set('frequentItems', userStats.value.frequentItems);
-        await userStatsStorage.value.save();
+      for (const key of keys) {
+        await storage.set(key, userStats.value[key]);
       }
+
+      await storage.save();
     }
     catch (error) {
       console.error('Failed to save user stats:', error);
@@ -174,28 +286,45 @@ export const useUserStatsStore = defineStore('userStats', () => {
   }
 
   function isFavorite(path: string): boolean {
-    return userStats.value.favorites.some(item => item.path === path);
+    const parent = getParentPath(path);
+    const key = itemPathKey(path);
+
+    if (parent) {
+      return favoritePathsByFolder.value.get(itemPathKey(parent))?.has(key) ?? false;
+    }
+
+    return favorites.value.some(item => itemPathKey(item.path) === key);
+  }
+
+  async function setFavoritePaths(paths: string[], enabled: boolean) {
+    const selected = new Map(paths.map(path => [itemPathKey(path), path]));
+    const current = favorites.value;
+
+    if (enabled) {
+      for (const item of current) selected.delete(itemPathKey(item.path));
+      if (!selected.size) return;
+      const addedAt = Date.now();
+      userStats.value.favorites = current.concat([...selected.values()].map(path => ({
+        path,
+        addedAt,
+      })));
+    }
+    else {
+      const remaining = current.filter(item => !selected.has(itemPathKey(item.path)));
+
+      if (remaining.length === current.length) return;
+      userStats.value.favorites = remaining;
+    }
+
+    await saveStats('favorites');
   }
 
   async function addToFavorites(path: string) {
-    if (isFavorite(path)) return;
-
-    const newFavorite: FavoriteItem = {
-      path,
-      addedAt: Date.now(),
-    };
-
-    userStats.value.favorites.push(newFavorite);
-    await saveStats();
+    await setFavoritePaths([path], true);
   }
 
   async function removeFromFavorites(path: string) {
-    const favoriteIndex = userStats.value.favorites.findIndex(item => item.path === path);
-
-    if (favoriteIndex !== -1) {
-      userStats.value.favorites.splice(favoriteIndex, 1);
-      await saveStats();
-    }
+    await setFavoritePaths([path], false);
   }
 
   async function toggleFavorite(path: string): Promise<boolean> {
@@ -209,48 +338,95 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
   }
 
+  function isOnShelf(path: string): boolean {
+    return shelfPathKeys.value.has(itemPathKey(path));
+  }
+
+  async function addToShelf(items: ShelfItem[]): Promise<number> {
+    const added = new Map(items.map(item => [itemPathKey(item.path), item]));
+
+    for (const item of shelf.value) added.delete(itemPathKey(item.path));
+
+    if (added.size > 0) {
+      userStats.value.shelf = [...added.values(), ...shelf.value];
+      await saveStats('shelf');
+    }
+
+    return added.size;
+  }
+
+  async function removeFromShelf(paths: string[]): Promise<ShelfItem[]> {
+    const removedKeys = new Set(paths.map(itemPathKey));
+    const removedItems = shelf.value.filter(item => removedKeys.has(itemPathKey(item.path)));
+
+    if (removedItems.length > 0) {
+      userStats.value.shelf = shelf.value.filter(item => !removedKeys.has(itemPathKey(item.path)));
+      await saveStats('shelf');
+    }
+
+    return removedItems;
+  }
+
   function getItemTags(path: string): ItemTag[] {
-    const taggedItem = userStats.value.taggedItems.find(item => item.path === path);
+    const key = itemPathKey(path);
+    const taggedItem = userStats.value.taggedItems.find(item => itemPathKey(item.path) === key);
 
     if (!taggedItem) return [];
 
-    return getTagsByIdsInListOrder(userStats.value.tags, taggedItem.tagIds);
+    return getTagsByIdsInListOrder(tags.value, taggedItem.tagIds);
+  }
+
+  async function setItemTag(entries: {
+    path: string;
+    isFile?: boolean;
+  }[], tagId: string, enabled: boolean) {
+    const items = userStats.value.taggedItems;
+    const byPath = new Map(items.map(item => [itemPathKey(item.path), item]));
+    let changed = false;
+
+    for (const { path, isFile = false } of entries) {
+      const key = itemPathKey(path);
+      const item = byPath.get(key);
+
+      if (item) {
+        if (item.tagIds.includes(tagId) === enabled) continue;
+        item.tagIds = enabled ? [...item.tagIds, tagId] : item.tagIds.filter(id => id !== tagId);
+      }
+      else if (enabled) {
+        const added = {
+          path,
+          tagIds: [tagId],
+          addedAt: Date.now(),
+          isFile,
+        };
+        items.push(added);
+        byPath.set(key, added);
+      }
+      else {
+        continue;
+      }
+
+      changed = true;
+    }
+
+    if (!changed) return;
+
+    if (!enabled) {
+      userStats.value.taggedItems = items.filter(item => item.tagIds.length);
+    }
+
+    await saveStats('taggedItems');
   }
 
   async function addTagToItem(path: string, tagId: string, isFile = false) {
-    const existingItem = userStats.value.taggedItems.find(item => item.path === path);
-
-    if (existingItem) {
-      if (!existingItem.tagIds.includes(tagId)) {
-        existingItem.tagIds.push(tagId);
-      }
-    }
-    else {
-      const newTaggedItem: TaggedItem = {
-        path,
-        tagIds: [tagId],
-        addedAt: Date.now(),
-        isFile,
-      };
-      userStats.value.taggedItems.push(newTaggedItem);
-    }
-
-    await saveStats();
+    await setItemTag([{
+      path,
+      isFile,
+    }], tagId, true);
   }
 
   async function removeTagFromItem(path: string, tagId: string) {
-    const existingItem = userStats.value.taggedItems.find(item => item.path === path);
-
-    if (existingItem) {
-      existingItem.tagIds = existingItem.tagIds.filter(id => id !== tagId);
-
-      if (existingItem.tagIds.length === 0) {
-        const itemIndex = userStats.value.taggedItems.findIndex(item => item.path === path);
-        userStats.value.taggedItems.splice(itemIndex, 1);
-      }
-
-      await saveStats();
-    }
+    await setItemTag([{ path }], tagId, false);
   }
 
   async function removeTagFromAllItems(tagId: string) {
@@ -272,18 +448,18 @@ export const useUserStatsStore = defineStore('userStats', () => {
     userStats.value.taggedItems = userStats.value.taggedItems.filter(
       item => item.tagIds.length > 0,
     );
-    await saveStats();
+    await saveStats('taggedItems');
   }
 
   async function removeTaggedItem(path: string) {
-    const itemIndex = userStats.value.taggedItems.findIndex(item => item.path === path);
+    const itemIndex = userStats.value.taggedItems.findIndex(item => itemPathKey(item.path) === itemPathKey(path));
 
     if (itemIndex === -1) {
       return;
     }
 
     userStats.value.taggedItems.splice(itemIndex, 1);
-    await saveStats();
+    await saveStats('taggedItems');
   }
 
   async function createTag(name: string, color: string): Promise<ItemTag> {
@@ -294,7 +470,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
     };
 
     userStats.value.tags.push(newTag);
-    await saveStats();
+    await saveStats('tags');
     return newTag;
   }
 
@@ -312,7 +488,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
         item => item.tagIds.length > 0,
       );
 
-      await saveStats();
+      await saveStats('tags', 'taggedItems');
     }
   }
 
@@ -329,7 +505,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
       return;
     }
 
-    const hasConflict = userStats.value.tags.some(
+    const hasConflict = tags.value.some(
       (tag, index) =>
         index !== tagIndex && tag.name.toLowerCase() === trimmed.toLowerCase(),
     );
@@ -339,7 +515,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
 
     userStats.value.tags[tagIndex].name = trimmed;
-    await saveStats();
+    await saveStats('tags');
   }
 
   async function replaceListIfMembershipMatches<T>(
@@ -347,6 +523,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
     nextItems: T[],
     getKey: (item: T) => string,
     assign: (items: T[]) => void,
+    key: keyof UserStats,
   ) {
     if (!haveSameKeys(currentItems, nextItems, getKey)) {
       return;
@@ -357,7 +534,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
 
     assign(nextItems);
-    await saveStats();
+    await saveStats(key);
   }
 
   async function setFavorites(nextFavorites: FavoriteItem[]) {
@@ -368,28 +545,35 @@ export const useUserStatsStore = defineStore('userStats', () => {
       (items) => {
         userStats.value.favorites = items;
       },
+      'favorites',
     );
   }
 
   async function setTaggedItems(nextTaggedItems: TaggedItem[]) {
+    const current = new Map(userStats.value.taggedItems.map(item => [item.path, item]));
+
     await replaceListIfMembershipMatches(
       userStats.value.taggedItems,
-      nextTaggedItems,
+      nextTaggedItems.map(item => current.get(item.path) ?? item),
       item => item.path,
       (items) => {
         userStats.value.taggedItems = items;
       },
+      'taggedItems',
     );
   }
 
   async function setTags(nextTags: ItemTag[]) {
+    const storedTagsById = new Map(userStats.value.tags.map(tag => [tag.id, tag]));
+
     await replaceListIfMembershipMatches(
       userStats.value.tags,
-      nextTags,
+      nextTags.map(tag => storedTagsById.get(tag.id) ?? tag),
       tag => tag.id,
       (items) => {
         userStats.value.tags = items;
       },
+      'tags',
     );
   }
 
@@ -401,11 +585,33 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
 
     tag.color = color;
-    await saveStats();
+    await saveStats('tags');
+  }
+
+  // The main window and picker have separate stores. Refresh inside the lock
+  // so delayed change events cannot turn an edit into a stale array overwrite.
+  function withLatest<Args extends unknown[], Result>(
+    fields: readonly (keyof UserStats)[],
+    mutate: (...args: Args) => Promise<Result>,
+  ) {
+    return (...args: Args) => serializeStatsUpdate(async () => {
+      const storage = userStatsStorage.value;
+
+      if (storage) {
+        const values = await Promise.all(fields.map(key => storage.get(key)));
+
+        fields.forEach((key, index) => {
+          if (Array.isArray(values[index])) applyStatsRecord({ [key]: values[index] });
+        });
+      }
+
+      return mutate(...args);
+    });
   }
 
   async function recordItemOpen(path: string, isFile: boolean) {
-    const existingHistoryIndex = userStats.value.history.findIndex(item => item.path === path);
+    const key = itemPathKey(path);
+    const existingHistoryIndex = userStats.value.history.findIndex(item => itemPathKey(item.path) === key);
 
     if (existingHistoryIndex !== -1) {
       userStats.value.history.splice(existingHistoryIndex, 1);
@@ -419,7 +625,7 @@ export const useUserStatsStore = defineStore('userStats', () => {
 
     userStats.value.history.unshift(historyItem);
 
-    const existingFrequent = userStats.value.frequentItems.find(item => item.path === path);
+    const existingFrequent = userStats.value.frequentItems.find(item => itemPathKey(item.path) === key);
 
     if (existingFrequent) {
       existingFrequent.openCount++;
@@ -435,42 +641,38 @@ export const useUserStatsStore = defineStore('userStats', () => {
       userStats.value.frequentItems.push(newFrequent);
     }
 
-    await saveStats();
+    await saveStats('history', 'frequentItems');
   }
 
   async function clearHistory() {
     userStats.value.history = [];
-    await saveStats();
+    await saveStats('history');
   }
 
   async function removeFromHistory(path: string, openedAt: number) {
     const historyIndex = userStats.value.history.findIndex(
-      item => item.path === path && item.openedAt === openedAt,
+      item => itemPathKey(item.path) === itemPathKey(path) && item.openedAt === openedAt,
     );
 
     if (historyIndex !== -1) {
       userStats.value.history.splice(historyIndex, 1);
-      await saveStats();
+      await saveStats('history');
     }
   }
 
   async function clearAllFavorites() {
     userStats.value.favorites = [];
-    await saveStats();
+    await saveStats('favorites');
   }
 
   async function clearAllTagged() {
     userStats.value.taggedItems = [];
-    await saveStats();
+    await saveStats('taggedItems');
   }
 
   async function clearAllFrequent() {
     userStats.value.frequentItems = [];
-    await saveStats();
-  }
-
-  async function handlePathRenamed(oldPath: string, newPath: string) {
-    await remapStoredPaths(path => replacePathPrefix(path, oldPath, newPath));
+    await saveStats('frequentItems');
   }
 
   async function handlePathsMoved(movedPaths: MovedPathPair[]) {
@@ -478,14 +680,8 @@ export const useUserStatsStore = defineStore('userStats', () => {
   }
 
   async function remapStoredPaths(resolvePath: (path: string) => string | null) {
-    const { favorites, taggedItems, history, frequentItems } = userStats.value;
-    const results = [favorites, taggedItems, history, frequentItems].map(
-      items => remapItemPaths(items, resolvePath),
-    );
-
-    if (results.includes(true)) {
-      await saveStats();
-    }
+    const changed = pathFields.filter(key => remapItemPaths(userStats.value[key], resolvePath));
+    await saveStats(...changed);
   }
 
   function remapItemPaths(
@@ -507,12 +703,12 @@ export const useUserStatsStore = defineStore('userStats', () => {
       return false;
     }
 
-    const remappedPaths = new Set([...remappedItems].map(item => normalizePathForComparison(item.path)));
+    const remappedPaths = new Set([...remappedItems].map(item => itemPathKey(item.path)));
 
     for (let itemIndex = items.length - 1; itemIndex >= 0; itemIndex--) {
       const item = items[itemIndex];
 
-      if (!remappedItems.has(item) && remappedPaths.has(normalizePathForComparison(item.path))) {
+      if (!remappedItems.has(item) && remappedPaths.has(itemPathKey(item.path))) {
         items.splice(itemIndex, 1);
       }
     }
@@ -520,78 +716,91 @@ export const useUserStatsStore = defineStore('userStats', () => {
     return true;
   }
 
-  function isPathAffectedByDeletion(path: string | null, deletedPaths: string[]): boolean {
-    if (path == null) return true;
-    return deletedPaths.some(deletedPath =>
-      path === deletedPath || path.startsWith(deletedPath + '/'),
-    );
+  function matchDeletedPaths(paths: string[]) {
+    const roots = new Set(paths.map(itemPathKey));
+
+    return (item: { path: string }) => {
+      let path: string | null = item.path;
+
+      while (path) {
+        if (roots.has(itemPathKey(path))) return true;
+        path = getParentPath(path);
+      }
+
+      return false;
+    };
+  }
+
+  function getProtectedPaths(paths: string[]): string[] {
+    if (!favorites.value.length && !pins.value.length) return [];
+
+    const isAffected = matchDeletedPaths(paths);
+    const matches = new Map<string, string>();
+
+    for (const items of [pins.value, favorites.value]) {
+      for (const item of items) {
+        if (isAffected(item)) matches.set(itemPathKey(item.path), item.path);
+      }
+    }
+
+    return [...matches.values()];
   }
 
   function getItemsUnderPaths(paths: string[]): StoredPathItems {
-    function isAffected(item: { path: string }) {
-      return isPathAffectedByDeletion(item.path, paths);
-    }
+    const isAffected = matchDeletedPaths(paths);
 
     return {
+      pins: userStats.value.pins.filter(isAffected),
       favorites: userStats.value.favorites.filter(isAffected),
       taggedItems: userStats.value.taggedItems.filter(isAffected),
       history: userStats.value.history.filter(isAffected),
       frequentItems: userStats.value.frequentItems.filter(isAffected),
+      shelf: userStats.value.shelf.filter(isAffected),
     };
   }
 
   function restoreMissingItems<Item extends { path: string }>(currentItems: Item[], items: Item[]): Item[] {
-    const currentPaths = new Set(currentItems.map(item => item.path));
-    return [...currentItems, ...items.filter(item => !currentPaths.has(item.path))];
+    const currentPaths = new Set(currentItems.map(item => itemPathKey(item.path)));
+    return [...currentItems, ...items.filter(item => !currentPaths.has(itemPathKey(item.path)))];
   }
 
-  async function restoreItems(items: StoredPathItems) {
+  async function restoreItems(items: StoredPathItems, restoredPaths: string[]) {
+    const isRestored = matchDeletedPaths(restoredPaths);
     const stats = userStats.value;
-    stats.favorites = restoreMissingItems(stats.favorites, items.favorites);
-    stats.taggedItems = restoreMissingItems(stats.taggedItems, items.taggedItems);
-    stats.history = restoreMissingItems(stats.history, items.history);
-    stats.frequentItems = restoreMissingItems(stats.frequentItems, items.frequentItems);
-    await saveStats();
+    const counts = pathFields.map(key => stats[key].length);
+    stats.pins = restoreMissingItems(stats.pins, items.pins.filter(isRestored));
+    stats.favorites = restoreMissingItems(stats.favorites, items.favorites.filter(isRestored));
+    stats.taggedItems = restoreMissingItems(stats.taggedItems, items.taggedItems.filter(isRestored));
+    stats.history = restoreMissingItems(stats.history, items.history.filter(isRestored));
+    stats.frequentItems = restoreMissingItems(stats.frequentItems, items.frequentItems.filter(isRestored));
+    stats.shelf = restoreMissingItems(stats.shelf, items.shelf.filter(isRestored));
+    await saveStats(...pathFields.filter((key, index) => stats[key].length !== counts[index]));
   }
 
   async function handlePathsDeleted(paths: string[]) {
-    const originalCounts = {
-      favorites: userStats.value.favorites.length,
-      taggedItems: userStats.value.taggedItems.length,
-      history: userStats.value.history.length,
-      frequentItems: userStats.value.frequentItems.length,
-    };
+    await removeMatchingItems(matchDeletedPaths(paths));
+  }
 
-    userStats.value.favorites = userStats.value.favorites.filter(
-      item => !isPathAffectedByDeletion(item.path, paths),
-    );
+  async function removeMatchingItems(
+    matches: (item: { path: string }) => boolean,
+    fields: readonly (typeof pathFields[number])[] = pathFields,
+  ) {
+    const changed = fields.filter((key) => {
+      const items = userStats.value[key];
+      const remaining = items.filter(item => !matches(item));
 
-    userStats.value.taggedItems = userStats.value.taggedItems.filter(
-      item => !isPathAffectedByDeletion(item.path, paths),
-    );
+      if (remaining.length === items.length) return false;
+      Object.assign(userStats.value, { [key]: remaining });
+      return true;
+    });
 
-    userStats.value.history = userStats.value.history.filter(
-      item => !isPathAffectedByDeletion(item.path, paths),
-    );
-
-    userStats.value.frequentItems = userStats.value.frequentItems.filter(
-      item => !isPathAffectedByDeletion(item.path, paths),
-    );
-
-    const hasChanges
-      = userStats.value.favorites.length !== originalCounts.favorites
-        || userStats.value.taggedItems.length !== originalCounts.taggedItems
-        || userStats.value.history.length !== originalCounts.history
-        || userStats.value.frequentItems.length !== originalCounts.frequentItems;
-
-    if (hasChanges) {
-      await saveStats();
-    }
+    await saveStats(...changed);
   }
 
   async function removeNonExistentPaths() {
     const allPaths = new Set<string>();
 
+    for (const item of userStats.value.pins) allPaths.add(item.path);
     for (const item of userStats.value.favorites) allPaths.add(item.path);
     for (const item of userStats.value.taggedItems) allPaths.add(item.path);
     for (const item of userStats.value.history) allPaths.add(item.path);
@@ -642,23 +851,10 @@ export const useUserStatsStore = defineStore('userStats', () => {
       return;
     }
 
-    userStats.value.favorites = userStats.value.favorites.filter(
-      item => !nonExistentPaths.has(item.path),
+    await withLatest(prunedPathFields, removeMatchingItems)(
+      item => nonExistentPaths.has(item.path),
+      prunedPathFields,
     );
-
-    userStats.value.taggedItems = userStats.value.taggedItems.filter(
-      item => !nonExistentPaths.has(item.path),
-    );
-
-    userStats.value.history = userStats.value.history.filter(
-      item => !nonExistentPaths.has(item.path),
-    );
-
-    userStats.value.frequentItems = userStats.value.frequentItems.filter(
-      item => !nonExistentPaths.has(item.path),
-    );
-
-    await saveStats();
   }
 
   async function init(bootstrapFile?: StartupStorageFileBootstrap) {
@@ -670,7 +866,21 @@ export const useUserStatsStore = defineStore('userStats', () => {
       await loadStats();
     }
 
-    await reconcileMissingTagDefinitions();
+    const knownTags = new Set(userStats.value.tags.map(tag => tag.id));
+
+    if (userStats.value.taggedItems.some(item => item.tagIds.some(id => !knownTags.has(id)))) {
+      await withLatest(['tags', 'taggedItems'], reconcileMissingTagDefinitions)();
+    }
+
+    if (userStatsStorage.value && !listeningForSavedItems) {
+      for (const key of ['tags', ...pathFields]) {
+        await userStatsStorage.value.onKeyChange(key, (value) => {
+          applyStatsRecord({ [key]: value });
+        });
+      }
+
+      listeningForSavedItems = true;
+    }
   }
 
   async function runDeferredMaintenance() {
@@ -690,36 +900,45 @@ export const useUserStatsStore = defineStore('userStats', () => {
     taggedItems,
     history,
     frequentItems,
+    shelf,
     sortedHistory,
     sortedFrequentItems,
     init,
     runDeferredMaintenance,
     isFavorite,
-    addToFavorites,
-    removeFromFavorites,
-    toggleFavorite,
+    getFolderPinMatcher,
+    isPinned,
+    togglePins: withLatest(['pins'], togglePins),
+    setFavoritePaths: withLatest(['favorites'], setFavoritePaths),
+    addToFavorites: withLatest(['favorites'], addToFavorites),
+    removeFromFavorites: withLatest(['favorites'], removeFromFavorites),
+    toggleFavorite: withLatest(['favorites'], toggleFavorite),
+    isOnShelf,
+    addToShelf: withLatest(['shelf'], addToShelf),
+    removeFromShelf: withLatest(['shelf'], removeFromShelf),
     getItemTags,
-    addTagToItem,
-    removeTagFromItem,
-    removeTagFromAllItems,
-    removeTaggedItem,
-    createTag,
-    deleteTag,
-    renameTag,
-    setFavorites,
-    setTaggedItems,
-    setTags,
-    updateTagColor,
-    recordItemOpen,
-    clearHistory,
-    removeFromHistory,
-    clearAllFavorites,
-    clearAllTagged,
-    clearAllFrequent,
-    handlePathRenamed,
-    handlePathsMoved,
+    setItemTag: withLatest(['taggedItems'], setItemTag),
+    addTagToItem: withLatest(['taggedItems'], addTagToItem),
+    removeTagFromItem: withLatest(['taggedItems'], removeTagFromItem),
+    removeTagFromAllItems: withLatest(['taggedItems'], removeTagFromAllItems),
+    removeTaggedItem: withLatest(['taggedItems'], removeTaggedItem),
+    createTag: withLatest(['tags'], createTag),
+    deleteTag: withLatest(['tags', 'taggedItems'], deleteTag),
+    renameTag: withLatest(['tags'], renameTag),
+    setFavorites: withLatest(['favorites'], setFavorites),
+    setTaggedItems: withLatest(['taggedItems'], setTaggedItems),
+    setTags: withLatest(['tags'], setTags),
+    updateTagColor: withLatest(['tags'], updateTagColor),
+    recordItemOpen: withLatest(['history', 'frequentItems'], recordItemOpen),
+    clearHistory: withLatest(['history'], clearHistory),
+    removeFromHistory: withLatest(['history'], removeFromHistory),
+    clearAllFavorites: withLatest(['favorites'], clearAllFavorites),
+    clearAllTagged: withLatest(['taggedItems'], clearAllTagged),
+    clearAllFrequent: withLatest(['frequentItems'], clearAllFrequent),
+    handlePathsMoved: withLatest(pathFields, handlePathsMoved),
+    getProtectedPaths,
     getItemsUnderPaths,
-    restoreItems,
-    handlePathsDeleted,
+    restoreItems: withLatest(pathFields, restoreItems),
+    handlePathsDeleted: withLatest(pathFields, handlePathsDeleted),
   };
 });

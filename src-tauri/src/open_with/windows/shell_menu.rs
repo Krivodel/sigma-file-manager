@@ -9,12 +9,13 @@ use crate::open_with::utils::{
     prepare_shell_path, shell_path_candidates,
 };
 use crate::open_with::windows::icon_utils::hbitmap_to_base64_png;
+use crate::open_with::windows::stuck_extensions::{failed_menu, SkippedExtensionsGuard};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use windows::core::PSTR;
 use windows::core::{Interface, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, TRUE, WPARAM};
+use windows::Win32::Foundation::{ERROR_CANCELLED, HWND, LPARAM, TRUE, WPARAM};
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, CreateBindCtx, IBindCtx,
     COINIT_APARTMENTTHREADED,
@@ -24,12 +25,13 @@ use windows::Win32::UI::Shell::{
     BHID_SFObject, BHID_SFUIObject, FOLDERID_Profile, IContextMenu, IContextMenu2, IContextMenu3,
     ILCreateFromPathW, IShellFolder, IShellItem, SHBindToParent, SHCreateItemFromParsingName,
     SHGetIDListFromObject, SHGetKnownFolderIDList, SHGetKnownFolderItem, SHParseDisplayName,
-    ShellExecuteExW, CMF_EXPLORE, CMF_NORMAL, CMINVOKECOMMANDINFOEX, KF_FLAG_DEFAULT,
-    SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
+    ShellExecuteExW, CMF_DEFAULTONLY, CMF_EXPLORE, CMF_NORMAL, CMINVOKECOMMANDINFOEX,
+    KF_FLAG_DEFAULT, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MIIM_BITMAP,
-    MIIM_ID, MIIM_STRING, MIIM_SUBMENU, SW_SHOWNORMAL, WM_INITMENUPOPUP,
+    CreatePopupMenu, DestroyMenu, GetMenuDefaultItem, GetMenuItemCount, GetMenuItemInfoW,
+    GET_MENU_DEFAULT_ITEM_FLAGS, HMENU, MENUITEMINFOW, MIIM_BITMAP, MIIM_ID, MIIM_STRING,
+    MIIM_SUBMENU, SW_SHOWNORMAL, WM_INITMENUPOPUP,
 };
 
 const EXCLUDED_VERBS: &[&str] = &[
@@ -106,7 +108,7 @@ fn validate_multi_selection_properties(file_paths: &[String]) -> Result<(), Stri
         }
     }
 
-    common_parent_directory_for_selections(file_paths).map(|_| ())
+    Ok(())
 }
 
 unsafe fn create_shell_bind_context() -> Result<IBindCtx, String> {
@@ -208,35 +210,38 @@ unsafe fn find_properties_command_id(
         }
 
         let menu_id = menu_item_info.wID;
-        let mut verb_buffer: [u8; 256] = [0; 256];
-        if menu
-            .GetCommandString(
-                (menu_id - 1) as usize,
-                windows::Win32::UI::Shell::GCS_VERBA,
-                None,
-                PSTR::from_raw(verb_buffer.as_mut_ptr()),
-                verb_buffer.len() as u32,
-            )
-            .is_err()
-        {
-            continue;
-        }
-
-        let verb_length = verb_buffer
-            .iter()
-            .position(|&character| character == 0)
-            .unwrap_or(0);
-        if verb_length == 0 {
-            continue;
-        }
-
-        let verb = String::from_utf8_lossy(&verb_buffer[..verb_length]);
-        if verb.eq_ignore_ascii_case(PROPERTIES_VERB) {
+        let is_properties_command = context_menu_command_verb(menu, menu_id)
+            .is_some_and(|verb| verb.eq_ignore_ascii_case(PROPERTIES_VERB));
+        if is_properties_command {
             return Some(menu_id);
         }
     }
 
     None
+}
+
+unsafe fn context_menu_command_verb(menu: &IContextMenu, command_id: u32) -> Option<String> {
+    let command_index = command_id.checked_sub(1)?;
+    let mut verb_buffer: [u8; 256] = [0; 256];
+
+    menu.GetCommandString(
+        command_index as usize,
+        windows::Win32::UI::Shell::GCS_VERBA,
+        None,
+        PSTR::from_raw(verb_buffer.as_mut_ptr()),
+        verb_buffer.len() as u32,
+    )
+    .ok()?;
+
+    let verb_length = verb_buffer
+        .iter()
+        .position(|&character| character == 0)
+        .unwrap_or(0);
+    if verb_length == 0 {
+        return None;
+    }
+
+    Some(String::from_utf8_lossy(&verb_buffer[..verb_length]).to_string())
 }
 
 unsafe fn invoke_properties_on_context_menu(menu: &IContextMenu) -> OpenWithResult {
@@ -421,7 +426,8 @@ fn is_excluded_menu_title(menu_text: &str) -> bool {
 
 unsafe fn extract_menu_items(
     context_menu: &IContextMenu,
-    hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU,
+    hmenu: HMENU,
+    with_icons: bool,
 ) -> Vec<ShellContextMenuItem> {
     let mut items: Vec<ShellContextMenuItem> = Vec::new();
     let menu_count = GetMenuItemCount(hmenu);
@@ -464,9 +470,9 @@ unsafe fn extract_menu_items(
             } else if let Ok(menu2) = context_menu.cast::<IContextMenu2>() {
                 let _ = menu2.HandleMenuMsg(WM_INITMENUPOPUP, wparam, lparam);
             }
-            let children = extract_menu_items(context_menu, mii.hSubMenu);
+            let children = extract_menu_items(context_menu, mii.hSubMenu, with_icons);
             if !children.is_empty() {
-                let icon = if !mii.hbmpItem.is_invalid() {
+                let icon = if with_icons && !mii.hbmpItem.is_invalid() {
                     hbitmap_to_base64_png(mii.hbmpItem)
                 } else {
                     None
@@ -484,31 +490,10 @@ unsafe fn extract_menu_items(
         }
 
         let menu_id = mii.wID;
-
-        if menu_id == 0 || menu_id > 0x7FFF {
+        if !(1..=0x7FFF).contains(&menu_id) {
             continue;
         }
-
-        let mut verb_buffer: [u8; 256] = [0; 256];
-        let verb = if context_menu
-            .GetCommandString(
-                (menu_id - 1) as usize,
-                windows::Win32::UI::Shell::GCS_VERBA,
-                None,
-                PSTR::from_raw(verb_buffer.as_mut_ptr()),
-                verb_buffer.len() as u32,
-            )
-            .is_ok()
-        {
-            let verb_len = verb_buffer.iter().position(|&c| c == 0).unwrap_or(0);
-            if verb_len > 0 {
-                Some(String::from_utf8_lossy(&verb_buffer[..verb_len]).to_string())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let verb = context_menu_command_verb(context_menu, menu_id);
 
         if let Some(ref verb_str) = verb {
             let verb_lower = verb_str.to_lowercase();
@@ -526,7 +511,7 @@ unsafe fn extract_menu_items(
             }
         }
 
-        let icon = if !mii.hbmpItem.is_invalid() {
+        let icon = if with_icons && !mii.hbmpItem.is_invalid() {
             hbitmap_to_base64_png(mii.hbmpItem)
         } else {
             None
@@ -544,255 +529,49 @@ unsafe fn extract_menu_items(
     items
 }
 
-pub fn get_shell_context_menu_impl(file_paths: &[String]) -> GetShellContextMenuResult {
+fn with_shell_context_menu<T>(
+    file_paths: &[String],
+    action: impl FnOnce(&IContextMenu, HMENU) -> Result<T, String>,
+) -> Result<T, String> {
     unsafe {
-        let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let needs_uninit = coinit_result.is_ok();
-
-        let result = get_context_menu_items(file_paths);
+        let needs_uninit = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let skipped_extensions = SkippedExtensionsGuard::new();
+        let result = (|| {
+            let context = match file_paths {
+                [] => return Err("No paths provided".to_string()),
+                [path] if !Path::new(path).exists() => {
+                    return Err(format!("Path not found: {path}"))
+                }
+                [path] => create_shell_context_menu(path)?,
+                _ => create_shell_context_menu_for_paths(file_paths)?,
+            };
+            let popup = PopupMenu::create()?;
+            context
+                .menu
+                .QueryContextMenu(popup.0, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE)
+                .map_err(|error| format!("Failed to query context menu: {error}"))?;
+            action(&context.menu, popup.0)
+        })();
+        drop(skipped_extensions);
 
         if needs_uninit {
             CoUninitialize();
         }
-
         result
     }
 }
 
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[test]
-    fn empty_or_missing_selection_cannot_invoke_a_shell_command() {
-        assert!(!get_shell_context_menu_impl(&[]).success);
-        assert!(!invoke_shell_command(&[], 1, None, None).success);
-        let temp = tempfile::tempdir().unwrap();
-        let paths = vec![
-            temp.path()
-                .join("missing.txt")
-                .to_string_lossy()
-                .into_owned(),
-            temp.path()
-                .join("also-missing.txt")
-                .to_string_lossy()
-                .into_owned(),
-        ];
-        assert!(!get_shell_context_menu_impl(&paths).success);
-        assert!(!invoke_shell_command(&paths, 1, Some("CompressToZip"), None).success);
-        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    #[ignore = "requires the registered 7-Zip Shell extension and runs its archive command on temporary files"]
-    fn seven_zip_receives_the_complete_selection_and_creates_one_archive() {
-        assert_seven_zip_selection(false, None);
-    }
-
-    #[test]
-    #[ignore = "requires the registered 7-Zip Shell extension and runs its archive command on temporary files"]
-    fn seven_zip_archives_a_selection_from_different_folders() {
-        assert_seven_zip_selection(true, None);
-    }
-
-    #[test]
-    #[ignore = "requires 7-Zip and SFM_TEST_OTHER_VOLUME on a different drive"]
-    fn seven_zip_archives_a_selection_from_different_drives() {
-        let other = std::env::var_os("SFM_TEST_OTHER_VOLUME").expect("Set SFM_TEST_OTHER_VOLUME");
-        assert_seven_zip_selection(true, Some(Path::new(&other)));
-    }
-
-    fn assert_seven_zip_selection(multiple_parents: bool, other_root: Option<&Path>) {
-        fn zip_command(
-            items: &[ShellContextMenuItem],
-            prefix: &[String],
-        ) -> Option<(ShellContextMenuItem, Vec<String>)> {
-            for item in items {
-                let mut path = prefix.to_vec();
-                path.push(item.name.clone());
-                if item
-                    .verb
-                    .as_ref()
-                    .is_some_and(|verb| verb.to_ascii_lowercase().ends_with("compresstozip"))
-                {
-                    return Some((item.clone(), path));
-                }
-                if let Some(children) = &item.children {
-                    if let Some(found) = zip_command(children, &path) {
-                        return Some(found);
-                    }
-                }
-            }
-            None
-        }
-
-        let temp = tempfile::Builder::new()
-            .prefix("Sigma archive selection ")
-            .tempdir()
-            .unwrap();
-        let other = other_root.map(|root| tempfile::tempdir_in(root).unwrap());
-        let first = temp.path().join("первый файл.txt");
-        let second_parent = if let Some(other) = &other {
-            assert_ne!(
-                other.path().components().next(),
-                temp.path().components().next()
-            );
-            other.path().to_path_buf()
-        } else if multiple_parents {
-            temp.path().join("Другая папка")
-        } else {
-            temp.path().to_path_buf()
-        };
-        std::fs::create_dir_all(&second_parent).unwrap();
-        let second = second_parent.join("второй.md");
-        let folder = temp.path().join("Папка");
-        std::fs::write(&first, b"first payload").unwrap();
-        std::fs::write(&second, b"second payload").unwrap();
-        std::fs::create_dir(&folder).unwrap();
-        std::fs::write(folder.join("внутри.txt"), b"nested payload").unwrap();
-        let paths: Vec<String> = [&first, &second, &folder]
-            .iter()
-            .map(|path| path.to_string_lossy().replace('\\', "/"))
-            .collect();
-        let menu = get_shell_context_menu_impl(&paths);
-        assert!(menu.success, "{:?}", menu.error);
-        let (command, command_path) = zip_command(&menu.items, &[])
-            .unwrap_or_else(|| panic!("7-Zip ZIP command is missing: {:?}", menu.items));
-        let result = invoke_shell_command(
-            &paths,
-            command.id,
-            command.verb.as_deref(),
-            Some(&command_path),
-        );
-        assert!(result.success, "{:?}", result.error);
-
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        loop {
-            let archives: Vec<_> = std::fs::read_dir(temp.path())
-                .unwrap()
-                .map(|entry| entry.unwrap().path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "zip"))
-                .collect();
-            assert!(
-                archives.len() <= 1,
-                "A separate archive was created for each item"
-            );
-            if let Some(archive) = archives.first() {
-                if let Ok(file) = std::fs::File::open(archive) {
-                    if let Ok(mut zip) = zip::ZipArchive::new(file) {
-                        let mut contents = std::collections::BTreeSet::new();
-                        for index in 0..zip.len() {
-                            use std::io::Read;
-                            let mut entry = zip.by_index(index).unwrap();
-                            if entry.is_dir() {
-                                continue;
-                            }
-                            let mut text = String::new();
-                            entry.read_to_string(&mut text).unwrap();
-                            contents.insert(text);
-                        }
-                        assert_eq!(
-                            contents,
-                            std::collections::BTreeSet::from([
-                                "first payload".to_string(),
-                                "second payload".to_string(),
-                                "nested payload".to_string(),
-                            ])
-                        );
-                        assert!(first.exists() && second.exists() && folder.exists());
-                        eprintln!(
-                            "One ZIP archive contains both selected files and the selected folder"
-                        );
-                        return;
-                    }
-                }
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "7-Zip did not create a readable archive"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "reads the programs registered on the current Windows installation"]
-    async fn registered_open_with_menu_contains_apps() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("open-with-probe.txt");
-        std::fs::write(&file, b"probe").unwrap();
-        let path = file.to_string_lossy();
-        let programs = crate::open_with::commands::get_associated_programs(path.to_string()).await.unwrap();
-        let total = programs.recommended_programs.len()
-            + programs.other_programs.len()
-            + usize::from(programs.default_program.is_some());
-        assert!(
-            programs.success && total > 0,
-            "No registered text applications: {:?}",
-            programs.error
-        );
-        let menu = crate::open_with::commands::get_shell_context_menu(vec![path.into_owned()]).await.unwrap();
-        assert!(menu.success, "{:?}", menu.error);
-        let open_with = menu.items.iter().find(|item| {
-            let name = item.name.to_lowercase();
-            name.contains("open with") || name.contains("открыть с помощью")
-        });
-        let child_count = open_with
-            .and_then(|item| item.children.as_ref())
-            .map(Vec::len)
-            .unwrap_or(0);
-        eprintln!("Registered applications: {total}; native Open With children: {child_count}");
-        assert!(
-            child_count > 0,
-            "Native Open With submenu did not initialize"
-        );
-    }
-}
-
-unsafe fn get_context_menu_items(file_paths: &[String]) -> GetShellContextMenuResult {
-    let shell_context_menu = match create_shell_context_menu_for_selection(file_paths) {
-        Ok(shell_context_menu) => shell_context_menu,
-        Err(error) => {
-            return GetShellContextMenuResult {
-                success: false,
-                items: vec![],
-                error: Some(error),
-            };
-        }
-    };
-
-    let hmenu = CreatePopupMenu();
-    if hmenu.is_err() {
-        return GetShellContextMenuResult {
-            success: false,
-            items: vec![],
-            error: Some("Failed to create popup menu".to_string()),
-        };
-    }
-    let hmenu = hmenu.unwrap();
-
-    let query_result =
-        shell_context_menu
-            .menu
-            .QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
-
-    if query_result.is_err() {
-        let _ = DestroyMenu(hmenu);
-        return GetShellContextMenuResult {
-            success: false,
-            items: vec![],
-            error: Some("Failed to query context menu".to_string()),
-        };
-    }
-
-    let items = extract_menu_items(&shell_context_menu.menu, hmenu);
-
-    let _ = DestroyMenu(hmenu);
-
-    GetShellContextMenuResult {
-        success: true,
-        items,
-        error: None,
+pub fn get_shell_context_menu_impl(file_paths: &[String]) -> GetShellContextMenuResult {
+    match with_shell_context_menu(file_paths, |menu, popup| {
+        Ok(unsafe { extract_menu_items(menu, popup, true) })
+    }) {
+        Ok(items) => GetShellContextMenuResult {
+            success: true,
+            items,
+            error: None,
+            stuck_extensions: vec![],
+        },
+        Err(error) => failed_menu(error, vec![]),
     }
 }
 
@@ -839,31 +618,6 @@ unsafe fn create_shell_context_menu_from_prepared_path(
 unsafe fn create_shell_context_menu(file_path: &str) -> Result<ShellContextMenu, String> {
     let absolute_pidl = create_absolute_pidl(file_path)?;
     create_shell_context_menu_from_pidl(absolute_pidl)
-}
-
-// Both enumeration and invocation must bind the same complete selection.
-// Calling a single-item handler in a loop changes the extension's semantics.
-unsafe fn create_shell_context_menu_for_selection(
-    file_paths: &[String],
-) -> Result<ShellContextMenu, String> {
-    match file_paths {
-        [] => Err("No paths provided".to_string()),
-        [path] => {
-            if !Path::new(&path_for_selection(path)).exists() {
-                return Err(format!("Path not found: {}", path));
-            }
-            create_shell_context_menu(path)
-        }
-        _ if common_parent_directory_for_selections(file_paths).is_ok() => {
-            create_shell_context_menu_for_paths(file_paths)
-        }
-        _ => super::selection_context_menu::create_context_menu(file_paths).map(|menu| {
-            ShellContextMenu {
-                menu,
-                owned_pidls: Vec::new(),
-            }
-        }),
-    }
 }
 
 unsafe fn create_shell_folder_for_directory(
@@ -920,7 +674,14 @@ unsafe fn create_child_pidl_in_folder(
 unsafe fn create_shell_context_menu_for_paths(
     file_paths: &[String],
 ) -> Result<ShellContextMenu, String> {
-    let parent_directory = common_parent_directory_for_selections(file_paths)?;
+    let Ok(parent_directory) = common_parent_directory_for_selections(file_paths) else {
+        return super::selection_context_menu::create_context_menu(file_paths).map(|menu| {
+            ShellContextMenu {
+                menu,
+                owned_pidls: Vec::new(),
+            }
+        });
+    };
     let parent_directory_string = path_for_selection(&parent_directory.to_string_lossy());
 
     if !Path::new(&parent_directory_string).exists() {
@@ -934,9 +695,7 @@ unsafe fn create_shell_context_menu_for_paths(
         }
 
         if parent_directory_for_selection(path) != Some(parent_directory.clone()) {
-            return Err(
-                "Selected items must be in the same folder for combined properties".to_string(),
-            );
+            return Err("Selected items must be in the same folder".to_string());
         }
     }
 
@@ -1045,6 +804,7 @@ pub fn open_native_properties_impl(file_paths: &[String]) -> OpenWithResult {
         let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let needs_uninit = coinit_result.is_ok();
 
+        let skipped_extensions = SkippedExtensionsGuard::new();
         let result = if file_paths.len() == 1 {
             open_single_item_properties(&file_paths[0])
         } else {
@@ -1058,6 +818,7 @@ pub fn open_native_properties_impl(file_paths: &[String]) -> OpenWithResult {
                 },
             }
         };
+        drop(skipped_extensions);
 
         if needs_uninit {
             CoUninitialize();
@@ -1067,7 +828,7 @@ pub fn open_native_properties_impl(file_paths: &[String]) -> OpenWithResult {
     }
 }
 
-fn invoke_shell_verb(file_path: &str, command_verb: &str) -> OpenWithResult {
+fn invoke_shell_verb(file_path: &str, command_verb: &str) -> windows::core::Result<()> {
     let absolute_path = canonicalize_path(Path::new(file_path));
     let verb_wide: Vec<u16> = OsStr::new(command_verb)
         .encode_wide()
@@ -1085,19 +846,7 @@ fn invoke_shell_verb(file_path: &str, command_verb: &str) -> OpenWithResult {
         shell_execute_info.lpFile = windows::core::PCWSTR(file_wide.as_ptr());
         shell_execute_info.nShow = SW_SHOWNORMAL.0;
 
-        match ShellExecuteExW(&mut shell_execute_info) {
-            Ok(_) => OpenWithResult {
-                success: true,
-                error: None,
-            },
-            Err(execute_error) => OpenWithResult {
-                success: false,
-                error: Some(format!(
-                    "Failed to invoke shell verb '{}': {}",
-                    command_verb, execute_error
-                )),
-            },
-        }
+        ShellExecuteExW(&mut shell_execute_info)
     }
 }
 
@@ -1124,6 +873,71 @@ unsafe fn invoke_context_menu_command_by_id(
     menu.InvokeCommand(&invoke_info as *const _ as *const _)
 }
 
+pub(super) struct PopupMenu(pub(super) HMENU);
+
+impl PopupMenu {
+    pub(super) unsafe fn create() -> Result<Self, String> {
+        CreatePopupMenu()
+            .map(PopupMenu)
+            .map_err(|menu_error| format!("Failed to create popup menu: {}", menu_error))
+    }
+}
+
+impl Drop for PopupMenu {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyMenu(self.0);
+        }
+    }
+}
+
+unsafe fn default_command_id(menu: &IContextMenu, popup_menu: &PopupMenu) -> Result<u32, String> {
+    menu.QueryContextMenu(popup_menu.0, 0, 1, 0x7FFF, CMF_DEFAULTONLY)
+        .map_err(|query_error| format!("Failed to query context menu: {}", query_error))?;
+
+    let command_id = GetMenuDefaultItem(popup_menu.0, 0, GET_MENU_DEFAULT_ITEM_FLAGS(0));
+    if command_id == u32::MAX {
+        return Err("Context menu has no default command".to_string());
+    }
+
+    Ok(command_id)
+}
+
+pub(super) unsafe fn open_paths_with_default_command(file_paths: &[String]) -> Result<(), String> {
+    let first_file_path = file_paths
+        .first()
+        .ok_or_else(|| "No paths provided".to_string())?;
+
+    let _skipped_extensions = SkippedExtensionsGuard::new();
+    let selection_menu = create_shell_context_menu_for_paths(file_paths)?;
+    let selection_popup_menu = PopupMenu::create()?;
+    let selection_command_id = default_command_id(&selection_menu.menu, &selection_popup_menu)?;
+
+    let first_item_menu = create_shell_context_menu(first_file_path)?;
+    let first_item_popup_menu = PopupMenu::create()?;
+    let first_item_command_id = default_command_id(&first_item_menu.menu, &first_item_popup_menu)?;
+
+    let selection_verb = context_menu_command_verb(&selection_menu.menu, selection_command_id)
+        .map(|verb| verb.to_lowercase());
+    let first_item_verb = context_menu_command_verb(&first_item_menu.menu, first_item_command_id)
+        .map(|verb| verb.to_lowercase());
+    if selection_verb != first_item_verb {
+        return Err(format!(
+            "Default command for the selection ({:?}) differs from the one for a single item ({:?})",
+            selection_verb, first_item_verb
+        ));
+    }
+
+    match invoke_context_menu_command_by_id(&selection_menu.menu, selection_command_id) {
+        Ok(()) => Ok(()),
+        Err(invoke_error) if invoke_error.code() == ERROR_CANCELLED.to_hresult() => Ok(()),
+        Err(invoke_error) => Err(format!(
+            "Failed to invoke default command: {}",
+            invoke_error
+        )),
+    }
+}
+
 unsafe fn invoke_context_menu_command_by_verb(
     menu: &IContextMenu,
     command_verb: &str,
@@ -1147,142 +961,296 @@ unsafe fn invoke_context_menu_command_by_verb(
     menu.InvokeCommand(&invoke_info as *const _ as *const _)
 }
 
+// Windows assigns command IDs per QueryContextMenu call. Resolve the visible
+// command again in the menu we will invoke, including its submenu and verb.
+fn resolve_command_id(
+    items: &[ShellContextMenuItem],
+    command_path: &[String],
+    command_verb: Option<&str>,
+) -> Option<u32> {
+    let (name, rest) = command_path.split_first()?;
+    let mut matches = items.iter().filter(|item| {
+        if rest.is_empty() {
+            item.name == *name && item.children.is_none() && item.verb.as_deref() == command_verb
+        } else {
+            item.name == *name && item.children.is_some()
+        }
+    });
+    let item = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+
+    match &item.children {
+        Some(children) => resolve_command_id(children, rest, command_verb),
+        None => Some(item.id),
+    }
+}
+
+// Cancelling a dialog must not trigger another attempt through a fallback.
+fn shell_command_result(result: windows::core::Result<()>) -> Result<(), String> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => Ok(()),
+        Err(error) => Err(format!("Failed to invoke shell command: {error}")),
+    }
+}
+
 pub fn invoke_shell_command(
     file_paths: &[String],
-    command_id: u32,
+    command_path: &[String],
     command_verb: Option<&str>,
-    command_path: Option<&[String]>,
 ) -> OpenWithResult {
-    unsafe {
-        let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let needs_uninit = coinit_result.is_ok();
+    let result = with_shell_context_menu(file_paths, |menu, popup| unsafe {
+        let items = extract_menu_items(menu, popup, false);
+        let id = resolve_command_id(&items, command_path, command_verb)
+            .ok_or_else(|| "Shell command is missing or ambiguous".to_string())?;
 
-        // Keep early error returns inside the closure so COM is always balanced.
-        let result = (|| match create_shell_context_menu_for_selection(file_paths) {
-            Ok(shell_context_menu) => {
-                use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu};
+        let result = shell_command_result(invoke_context_menu_command_by_id(menu, id));
+        let Some(verb) = command_verb else {
+            return result;
+        };
+        let result = result
+            .or_else(|_| shell_command_result(invoke_context_menu_command_by_verb(menu, verb)));
+        match file_paths {
+            [path] => result.or_else(|_| shell_command_result(invoke_shell_verb(path, verb))),
+            _ => result,
+        }
+    });
+    OpenWithResult {
+        success: result.is_ok(),
+        error: result.err(),
+    }
+}
 
-                let menu = &shell_context_menu.menu;
-                let hmenu = CreatePopupMenu();
-                if hmenu.is_err() {
-                    return OpenWithResult {
-                        success: false,
-                        error: Some("Failed to create popup menu".to_string()),
-                    };
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(id: u32, name: &str, verb: Option<&str>) -> ShellContextMenuItem {
+        ShellContextMenuItem {
+            id,
+            name: name.into(),
+            verb: verb.map(String::from),
+            icon: None,
+            children: None,
+        }
+    }
+
+    #[test]
+    fn resolves_the_selected_command_after_windows_reassigns_its_id() {
+        let path = ["Scan".to_string()];
+        let scan = command(117, "Scan", Some("scan"));
+        assert_eq!(resolve_command_id(&[scan], &path, Some("scan")), Some(117));
+
+        let rebuilt = [
+            command(117, "Compress and email", None),
+            command(118, "Scan", Some("other")),
+            command(132, "Scan", Some("scan")),
+        ];
+        assert_eq!(resolve_command_id(&rebuilt, &path, Some("scan")), Some(132));
+        assert_eq!(resolve_command_id(&rebuilt[..2], &path, Some("scan")), None);
+    }
+
+    #[test]
+    fn commands_without_verbs_must_be_unique_in_the_selected_submenu() {
+        let path = ["Archive".to_string(), "Extract".to_string()];
+        let mut submenu = command(0, "Archive", None);
+        submenu.children = Some(vec![command(12, "Extract", None)]);
+        let mut items = [command(5, "Extract", None), submenu];
+        assert_eq!(resolve_command_id(&items, &path, None), Some(12));
+        assert_eq!(resolve_command_id(&items[..1], &path, None), None);
+
+        items[1]
+            .children
+            .as_mut()
+            .unwrap()
+            .push(command(13, "Extract", None));
+        assert_eq!(resolve_command_id(&items, &path, None), None);
+    }
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    #[test]
+    fn empty_or_missing_selection_cannot_invoke_a_shell_command() {
+        assert!(!get_shell_context_menu_impl(&[]).success);
+        assert!(!invoke_shell_command(&[], &[], None).success);
+        let temp = tempfile::tempdir().unwrap();
+        let paths = vec![
+            temp.path()
+                .join("missing.txt")
+                .to_string_lossy()
+                .into_owned(),
+            temp.path()
+                .join("also-missing.txt")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        assert!(!get_shell_context_menu_impl(&paths).success);
+        assert!(!invoke_shell_command(&paths, &["ZIP".into()], Some("CompressToZip")).success);
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    #[ignore = "requires the registered 7-Zip Shell extension and runs its archive command on temporary files"]
+    fn seven_zip_receives_the_complete_selection_and_creates_one_archive() {
+        assert_seven_zip_selection(false, None);
+    }
+
+    #[test]
+    #[ignore = "requires the registered 7-Zip Shell extension and runs its archive command on temporary files"]
+    fn seven_zip_archives_a_selection_from_different_folders() {
+        assert_seven_zip_selection(true, None);
+    }
+
+    #[test]
+    #[ignore = "requires 7-Zip and SFM_TEST_OTHER_VOLUME on a different drive"]
+    fn seven_zip_archives_a_selection_from_different_drives() {
+        let other = std::env::var_os("SFM_TEST_OTHER_VOLUME").expect("Set SFM_TEST_OTHER_VOLUME");
+        assert_seven_zip_selection(true, Some(Path::new(&other)));
+    }
+
+    fn assert_seven_zip_selection(multiple_parents: bool, other_root: Option<&Path>) {
+        fn zip_command(
+            items: &[ShellContextMenuItem],
+            prefix: &[String],
+        ) -> Option<(ShellContextMenuItem, Vec<String>)> {
+            for item in items {
+                let mut path = prefix.to_vec();
+                path.push(item.name.clone());
+                if item
+                    .verb
+                    .as_ref()
+                    .is_some_and(|verb| verb.to_ascii_lowercase().ends_with("compresstozip"))
+                {
+                    return Some((item.clone(), path));
                 }
-                let hmenu = hmenu.unwrap();
-
-                let query_result =
-                    menu.QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
-
-                if query_result.is_err() {
-                    let _ = DestroyMenu(hmenu);
-                    return OpenWithResult {
-                        success: false,
-                        error: Some("Failed to query context menu".to_string()),
-                    };
-                }
-
-                let current_id = if let Some(path) = command_path {
-                    let items = extract_menu_items(menu, hmenu);
-                    match crate::open_with::types::resolve_shell_command_id(
-                        &items,
-                        path,
-                        command_verb,
-                    ) {
-                        Some(id) => id,
-                        None => {
-                            let _ = DestroyMenu(hmenu);
-                            drop(shell_context_menu);
-                            return OpenWithResult {
-                                success: false,
-                                error: Some(
-                                    "Shell command changed or is no longer available".into(),
-                                ),
-                            };
-                        }
-                    }
-                } else {
-                    command_id
-                };
-
-                let invoke_result = if current_id == 0 {
-                    if let Some(verb) = command_verb {
-                        invoke_context_menu_command_by_verb(menu, verb)
-                    } else {
-                        Err(windows::core::Error::new(
-                            windows::core::HRESULT(0x80070057u32 as i32),
-                            "Invalid command id",
-                        ))
-                    }
-                } else {
-                    invoke_context_menu_command_by_id(menu, current_id)
-                };
-                let _ = DestroyMenu(hmenu);
-
-                match invoke_result {
-                    Ok(_) => OpenWithResult {
-                        success: true,
-                        error: None,
-                    },
-                    Err(invoke_err) => {
-                        if let Some(verb) = command_verb {
-                            if command_id == 0 && verb == PROPERTIES_VERB && file_paths.len() == 1 {
-                                return open_single_item_properties(&file_paths[0]);
-                            }
-
-                            match invoke_context_menu_command_by_verb(menu, verb) {
-                                Ok(_) => OpenWithResult {
-                                    success: true,
-                                    error: None,
-                                },
-                                Err(verb_invoke_err) => {
-                                    // ShellExecute is a single-item fallback. Never split a
-                                    // failed group command into independent invocations.
-                                    let fallback_result = if let [file_path] = file_paths {
-                                        invoke_shell_verb(file_path, verb)
-                                    } else {
-                                        OpenWithResult {
-                                            success: false,
-                                            error: Some("Single-item fallback is unavailable for a selection".into()),
-                                        }
-                                    };
-                                    if fallback_result.success {
-                                        fallback_result
-                                    } else {
-                                        OpenWithResult {
-                                            success: false,
-                                            error: Some(format!(
-                                                "Failed to invoke command: {}; verb invoke failed: {}; fallback failed: {}",
-                                                invoke_err,
-                                                verb_invoke_err,
-                                                fallback_result
-                                                    .error
-                                                    .unwrap_or_else(|| "unknown error".to_string())
-                                            )),
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            OpenWithResult {
-                                success: false,
-                                error: Some(format!("Failed to invoke command: {}", invoke_err)),
-                            }
-                        }
+                if let Some(children) = &item.children {
+                    if let Some(found) = zip_command(children, &path) {
+                        return Some(found);
                     }
                 }
             }
-            Err(error) => OpenWithResult {
-                success: false,
-                error: Some(error),
-            },
-        })();
-
-        if needs_uninit {
-            CoUninitialize();
+            None
         }
 
-        result
+        let temp = tempfile::Builder::new()
+            .prefix("Sigma archive selection ")
+            .tempdir()
+            .unwrap();
+        let other = other_root.map(|root| tempfile::tempdir_in(root).unwrap());
+        let first = temp.path().join("первый файл.txt");
+        let second_parent = if let Some(other) = &other {
+            assert_ne!(
+                other.path().components().next(),
+                temp.path().components().next()
+            );
+            other.path().to_path_buf()
+        } else if multiple_parents {
+            temp.path().join("Другая папка")
+        } else {
+            temp.path().to_path_buf()
+        };
+        std::fs::create_dir_all(&second_parent).unwrap();
+        let second = second_parent.join("второй.md");
+        let folder = temp.path().join("Папка");
+        std::fs::write(&first, b"first payload").unwrap();
+        std::fs::write(&second, b"second payload").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("внутри.txt"), b"nested payload").unwrap();
+        let paths: Vec<String> = [&first, &second, &folder]
+            .iter()
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        let menu = get_shell_context_menu_impl(&paths);
+        assert!(menu.success, "{:?}", menu.error);
+        let (command, command_path) = zip_command(&menu.items, &[])
+            .unwrap_or_else(|| panic!("7-Zip ZIP command is missing: {:?}", menu.items));
+        let result = invoke_shell_command(&paths, &command_path, command.verb.as_deref());
+        assert!(result.success, "{:?}", result.error);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let archives: Vec<_> = std::fs::read_dir(temp.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "zip"))
+                .collect();
+            assert!(
+                archives.len() <= 1,
+                "A separate archive was created for each item"
+            );
+            if let Some(archive) = archives.first() {
+                if let Ok(file) = std::fs::File::open(archive) {
+                    if let Ok(mut zip) = zip::ZipArchive::new(file) {
+                        let mut contents = std::collections::BTreeSet::new();
+                        for index in 0..zip.len() {
+                            use std::io::Read;
+                            let mut entry = zip.by_index(index).unwrap();
+                            if entry.is_dir() {
+                                continue;
+                            }
+                            let mut text = String::new();
+                            entry.read_to_string(&mut text).unwrap();
+                            contents.insert(text);
+                        }
+                        assert_eq!(
+                            contents,
+                            std::collections::BTreeSet::from([
+                                "first payload".to_string(),
+                                "second payload".to_string(),
+                                "nested payload".to_string(),
+                            ])
+                        );
+                        assert!(first.exists() && second.exists() && folder.exists());
+                        eprintln!(
+                            "One ZIP archive contains both selected files and the selected folder"
+                        );
+                        return;
+                    }
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "7-Zip did not create a readable archive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "reads the programs registered on the current Windows installation"]
+    async fn registered_open_with_menu_contains_apps() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("open-with-probe.txt");
+        std::fs::write(&file, b"probe").unwrap();
+        let path = file.to_string_lossy();
+        let programs = crate::open_with::get_associated_programs(path.to_string());
+        let total = programs.recommended_programs.len()
+            + programs.other_programs.len()
+            + usize::from(programs.default_program.is_some());
+        assert!(
+            programs.success && total > 0,
+            "No registered text applications: {:?}",
+            programs.error
+        );
+        let menu = crate::open_with::get_shell_context_menu(vec![path.into_owned()]).await;
+        assert!(menu.success, "{:?}", menu.error);
+        let open_with = menu.items.iter().find(|item| {
+            let name = item.name.to_lowercase();
+            name.contains("open with") || name.contains("открыть с помощью")
+        });
+        let child_count = open_with
+            .and_then(|item| item.children.as_ref())
+            .map(Vec::len)
+            .unwrap_or(0);
+        eprintln!("Registered applications: {total}; native Open With children: {child_count}");
+        assert!(
+            child_count > 0,
+            "Native Open With submenu did not initialize"
+        );
     }
 }

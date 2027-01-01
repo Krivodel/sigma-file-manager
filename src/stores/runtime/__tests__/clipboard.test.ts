@@ -11,7 +11,7 @@ import {
   vi,
 } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import type { DirEntry } from '@/types/dir-entry';
+import type { DirContents, DirEntry } from '@/types/dir-entry';
 
 const invokeMock = vi.hoisted(() => vi.fn());
 const copyMoveStartJobMock = vi.hoisted(() => vi.fn());
@@ -53,6 +53,8 @@ vi.mock('@/stores/runtime/dir-sizes', () => ({
 }));
 
 import { useClipboardStore } from '@/stores/runtime/clipboard';
+import { rememberArchiveListing } from '@/utils/archive-paths';
+import { RECYCLE_BIN_VIRTUAL_PATH } from '@/utils/virtual-path-constants';
 
 function createEntry(overrides: Partial<DirEntry> = {}): DirEntry {
   return {
@@ -128,6 +130,30 @@ describe('clipboard store', () => {
     expect(store.hasFileItems).toBe(true);
     expect(store.hasImageContent).toBe(false);
     expect(store.showClipboardUi).toBe(true);
+  });
+
+  it('lets only moved items that are not trashed yet be pasted into the recycle bin', () => {
+    invokeMock.mockResolvedValue(undefined);
+    const store = useClipboardStore();
+
+    store.setClipboard('move', [createEntry()]);
+    expect(store.canPasteTo(RECYCLE_BIN_VIRTUAL_PATH)).toBe(true);
+
+    store.setClipboard('copy', [createEntry()]);
+    expect(store.canPasteTo(RECYCLE_BIN_VIRTUAL_PATH)).toBe(false);
+
+    store.setClipboard('move', [createEntry({
+      path: 'C:/$Recycle.Bin/S-1-5-21/$RABCDEF.txt',
+      trash_metadata: {
+        id: 'item',
+        original_path: 'C:/Source/file.txt',
+        original_folder: 'C:/Source',
+        deleted_at: 1,
+        size: 10,
+      },
+    })]);
+    expect(store.canPasteTo(RECYCLE_BIN_VIRTUAL_PATH)).toBe(false);
+    expect(store.canPasteTo('C:/Source')).toBe(true);
   });
 
   it('waits for a pending system clipboard write before syncing from the system clipboard', async () => {
@@ -415,7 +441,7 @@ describe('clipboard store', () => {
     });
   });
 
-  it('clears local state without erasing the system clipboard after a successful image paste', async () => {
+  it('clears local and system clipboard state after a successful image paste', async () => {
     invokeMock.mockImplementation(async (commandName: string) => {
       if (commandName === 'paste_saved_clipboard_image') {
         return {
@@ -448,10 +474,37 @@ describe('clipboard store', () => {
       sourcePath: 'C:/Temp/clipboard-image.png',
       destinationPath: 'C:/Target',
     });
-    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
+    expect(invokeMock).toHaveBeenCalledWith('clear_system_clipboard_files');
   });
 
-  it('clears local state without erasing the system clipboard after a successful file paste', async () => {
+  it('keeps copied archive items, which other programs can\'t read', async () => {
+    rememberArchiveListing({
+      path: '/files/photos.zip',
+      archive: {
+        archivePath: '/files/photos.zip',
+        innerPath: '',
+        needsPassword: false,
+      },
+    } as unknown as DirContents);
+    invokeMock.mockImplementation(async (command: string) => command === 'read_system_clipboard_files'
+      ? {
+          paths: [],
+          operation: 'copy',
+        }
+      : null);
+    const clipboardStore = useClipboardStore();
+
+    clipboardStore.setClipboard('copy', [createEntry({ path: '/files/photos.zip/a.png' })]);
+    await clipboardStore.syncFromSystemClipboard();
+
+    expect(clipboardStore.clipboardItems).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith('clear_system_clipboard_files');
+    expect(invokeMock).not.toHaveBeenCalledWith('set_system_clipboard_files', expect.anything());
+    expect(clipboardStore.canPasteTo('/out')).toBe(true);
+    expect(clipboardStore.canPasteTo('/files/photos.zip')).toBe(false);
+  });
+
+  it('clears local and system clipboard state after a successful file paste', async () => {
     invokeMock.mockResolvedValue(undefined);
     copyMoveStartJobMock.mockResolvedValue({
       success: true,
@@ -481,7 +534,7 @@ describe('clipboard store', () => {
       }),
     );
     expect(store.hasItems).toBe(false);
-    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
+    expect(invokeMock).toHaveBeenCalledWith('clear_system_clipboard_files');
   });
 
   it('restores file clipboard state when paste fails', async () => {
@@ -501,6 +554,62 @@ describe('clipboard store', () => {
     expect(result.success).toBe(false);
     expect(store.hasFileItems).toBe(true);
     expect(store.clipboardItems[0].path).toBe('C:/Source/file.txt');
+  });
+
+  it('pastes virtual files from apps like Outlook when the clipboard has no paths or image', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'read_system_clipboard_files') {
+        return Promise.resolve({
+          paths: [],
+          operation: 'copy',
+        });
+      }
+
+      if (command === 'read_system_clipboard_image_info') {
+        return Promise.resolve(null);
+      }
+
+      if (command === 'stage_system_clipboard_virtual_files') {
+        return Promise.resolve(['C:/Temp/dropped-files/1/report.pdf']);
+      }
+
+      return Promise.resolve(null);
+    });
+    const store = useClipboardStore();
+
+    await expect(store.readSystemClipboardFilesForPaste()).resolves.toEqual({
+      paths: ['C:/Temp/dropped-files/1/report.pdf'],
+      operation: 'copy',
+      isStaged: true,
+    });
+  });
+
+  it('keeps pasting a clipboard image instead of reading virtual files', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'read_system_clipboard_files') {
+        return Promise.resolve({
+          paths: [],
+          operation: 'copy',
+        });
+      }
+
+      if (command === 'read_system_clipboard_image_info') {
+        return Promise.resolve({
+          width: 10,
+          height: 10,
+          size_bytes: 400,
+        });
+      }
+
+      return Promise.resolve(['C:/Temp/dropped-files/1/image.png']);
+    });
+    const store = useClipboardStore();
+
+    await expect(store.readSystemClipboardFilesForPaste()).resolves.toEqual({
+      paths: [],
+      operation: 'copy',
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith('stage_system_clipboard_virtual_files');
   });
 
   it('does not log expected transient Windows clipboard access errors', async () => {
@@ -556,12 +665,11 @@ describe('clipboard store', () => {
 
     expect(consumed).toBe(true);
     expect(store.hasItems).toBe(false);
-    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
     expect(handleDirectoryContentsChangedMock).toHaveBeenCalledWith(['C:/Source']);
     expect(invalidateDirSizesMock).toHaveBeenCalledWith(['C:/Source/file.txt']);
   });
 
-  it('dismisses clipboard when the system clipboard no longer has file paths', async () => {
+  it('dismisses clipboard without emptying the system clipboard another app now owns', async () => {
     invokeMock.mockImplementation(async (commandName: string) => {
       if (commandName === 'path_exists') {
         return true;
@@ -591,30 +699,6 @@ describe('clipboard store', () => {
     const consumed = await store.checkExternalClipboardConsumption();
 
     expect(consumed).toBe(true);
-    expect(store.hasItems).toBe(false);
-    expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
-  });
-
-  it('preserves text copied by another app while Sigma is monitoring the clipboard', async () => {
-    invokeMock.mockImplementation(async (commandName: string) => {
-      if (commandName === 'read_system_clipboard_files') {
-        return {
-          paths: [],
-          operation: 'copy',
-        };
-      }
-
-      if (commandName === 'read_system_clipboard_image_info') {
-        return null;
-      }
-
-      return undefined;
-    });
-    const store = useClipboardStore();
-    store.setClipboard('copy', [createEntry()], { syncToSystemClipboard: false });
-
-    await store.syncFromSystemClipboard();
-
     expect(store.hasItems).toBe(false);
     expect(invokeMock).not.toHaveBeenCalledWith('clear_system_clipboard_files');
   });

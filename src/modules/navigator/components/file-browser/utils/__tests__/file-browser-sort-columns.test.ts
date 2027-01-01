@@ -5,14 +5,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   getFileBrowserSortReadDirOptions,
-  getFileBrowserListColumnLabelKey,
   getNavigatorSortColumnChangeUpdates,
   getNavigatorSortSettingsForLayout,
   getNavigatorSortSettingKeys,
   getNextNavigatorSortDirection,
   getResolvedNavigatorSortColumn,
-  isLinkMetadataSortColumn,
-  isListSortColumn,
 } from '../file-browser-sort-columns';
 import type { UserSettingsNavigator } from '@/types/user-settings';
 
@@ -25,6 +22,7 @@ function createNavigatorSettings(overrides: Partial<UserSettingsNavigator> = {})
       customPath: '',
     },
     boldActiveTabTitle: false,
+    browseArchives: true,
     splitViewMode: 'split',
     layout: {
       type: {
@@ -45,6 +43,7 @@ function createNavigatorSettings(overrides: Partial<UserSettingsNavigator> = {})
       showFullSizeImagePreview: false,
       muteVideoPreviewByDefault: false,
       autoplayVideoPreview: false,
+      mediaFit: 'cover',
       autoPreviewFileTypes: {
         image: true,
         video: true,
@@ -77,13 +76,23 @@ function createNavigatorSettings(overrides: Partial<UserSettingsNavigator> = {})
     listColumnWidths: {},
     listColumnFlexWeights: {},
     listColumnOrder: ['items', 'size', 'modified', 'created', 'tags', 'kind', 'links', 'linkStatus'],
+    recycleBinColumnVisibility: {
+      originalLocation: true,
+      deletedAt: true,
+      size: true,
+      kind: false,
+    },
+    recycleBinColumnOrder: ['originalLocation', 'deletedAt', 'size', 'kind'],
     listSortColumn: null,
     listSortDirection: 'asc',
     gridSortColumn: 'name',
     gridSortDirection: 'asc',
     enableBoxSelection: false,
+    pinFavorites: false,
     increaseFileViewGaps: false,
+    gridThumbnailFit: 'cover',
     grouping: 'kind',
+    skippedShellExtensions: [],
     ...overrides,
   };
 }
@@ -229,20 +238,5 @@ describe('file browser sort columns', () => {
   it('toggles sort direction', () => {
     expect(getNextNavigatorSortDirection('asc')).toBe('desc');
     expect(getNextNavigatorSortDirection('desc')).toBe('asc');
-  });
-
-  it('validates sort column ids', () => {
-    expect(isListSortColumn('name')).toBe(true);
-    expect(isListSortColumn('invalid')).toBe(false);
-  });
-
-  it('identifies link metadata sort columns', () => {
-    expect(isLinkMetadataSortColumn('kind')).toBe(true);
-    expect(isLinkMetadataSortColumn('name')).toBe(false);
-  });
-
-  it('uses shared label keys for list and sort columns', () => {
-    expect(getFileBrowserListColumnLabelKey('items')).toBe('fileBrowser.items');
-    expect(getFileBrowserListColumnLabelKey('linkTarget')).toBe('fileBrowser.linkTarget');
   });
 });

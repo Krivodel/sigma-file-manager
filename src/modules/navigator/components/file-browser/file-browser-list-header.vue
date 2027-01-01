@@ -20,7 +20,7 @@ import {
   TriangleAlertIcon,
 } from '@lucide/vue';
 import type { ListSortColumn } from '@/types/user-settings';
-import { getDefaultNavigatorSortDirection, getNextNavigatorSortDirection } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
+import { getAriaSort, getDefaultNavigatorSortDirection, getNextNavigatorSortDirection } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
 import { persistNavigatorOptions } from '@/modules/navigator/utils/persist-navigator-folder-settings';
 import { resolveNavigatorFolderSettings } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -41,7 +41,11 @@ const userSettingsStore = useUserSettingsStore();
 const ctx = useFileBrowserContext();
 const isColumnsPopoverOpen = ref(false);
 const { setMeasuredColumnWidths, setHeaderGridElement } = useFileBrowserListColumns();
-const { visibleOptionalListColumns, visibleListColumnOrderKey } = useFileBrowserVisibleListColumns();
+const {
+  columnVisibility,
+  visibleOptionalListColumns,
+  visibleListColumnOrderKey,
+} = useFileBrowserVisibleListColumns();
 const headerGridRef = ref<HTMLElement | null>(null);
 let headerResizeObserver: ResizeObserver | null = null;
 
@@ -49,7 +53,6 @@ const appliedFolderSettings = computed(() => resolveNavigatorFolderSettings(
   userSettingsStore.userSettings.navigator,
   ctx.currentPath.value,
 ));
-const columnVisibility = computed(() => userSettingsStore.userSettings.navigator.listColumnVisibility);
 const listColumnFillWidth = computed(() => userSettingsStore.userSettings.navigator.listColumnFillWidth);
 const listSortColumn = computed(() => appliedFolderSettings.value.listSortColumn);
 const listSortDirection = computed(() => appliedFolderSettings.value.listSortDirection);
@@ -77,28 +80,11 @@ async function handleColumnHeaderClick(column: ListSortColumn) {
 
 const headerScrollRef = ref<HTMLElement | null>(null);
 const headerMeasurementSignature = computed(() => {
-  const visibility = columnVisibility.value;
-
   return [
     visibleListColumnOrderKey.value,
     locale.value,
-    visibility.items,
-    visibility.size,
-    visibility.modified,
-    visibility.created,
-    visibility.tags,
-    visibility.kind,
-    visibility.links,
-    visibility.linkStatus,
-    userSettingsStore.userSettings.navigator.listColumnWidths.name,
-    userSettingsStore.userSettings.navigator.listColumnWidths.items,
-    userSettingsStore.userSettings.navigator.listColumnWidths.size,
-    userSettingsStore.userSettings.navigator.listColumnWidths.modified,
-    userSettingsStore.userSettings.navigator.listColumnWidths.created,
-    userSettingsStore.userSettings.navigator.listColumnWidths.tags,
-    userSettingsStore.userSettings.navigator.listColumnWidths.kind,
-    userSettingsStore.userSettings.navigator.listColumnWidths.links,
-    userSettingsStore.userSettings.navigator.listColumnWidths.linkStatus,
+    visibleOptionalListColumns.value.map(column => column.id).join(),
+    JSON.stringify(userSettingsStore.userSettings.navigator.listColumnWidths),
     listColumnFillWidth.value,
   ].join('|');
 });
@@ -116,7 +102,7 @@ function syncMeasuredColumnWidths() {
   setMeasuredColumnWidths(measureHeaderColumnWidths(
     headerGridRef.value,
     columnVisibility.value,
-    userSettingsStore.userSettings.navigator.listColumnOrder,
+    visibleOptionalListColumns.value.map(column => column.id),
   ));
 }
 
@@ -170,15 +156,20 @@ defineExpose({
       >
         <div
           ref="headerGridRef"
+          role="row"
+          aria-rowindex="1"
           class="file-browser-list-view__header"
         >
-          <FileBrowserListHeaderCell column-id="name">
+          <FileBrowserListHeaderCell
+            column-id="name"
+            :aria-sort="getAriaSort('name', listSortColumn, listSortDirection)"
+          >
             <button
               type="button"
               class="file-browser-list-view__header-item file-browser-list-view__header-item--sortable file-browser-list-view__header-name"
               @click="handleColumnHeaderClick('name')"
             >
-              {{ t('fileBrowser.name') }}
+              {{ t('fileProperties.name') }}
               <ArrowUpIcon
                 v-if="listSortColumn === 'name' && listSortDirection === 'asc'"
                 :size="12"
@@ -213,6 +204,7 @@ defineExpose({
                   variant="ghost"
                   size="icon"
                   class="file-browser-list-view__columns-button"
+                  :aria-label="t('fileBrowser.columns')"
                 >
                   <Columns3Icon :size="14" />
                   <span
@@ -340,6 +332,7 @@ defineExpose({
 }
 
 .file-browser-list-view__header-item--sortable {
+  max-width: calc(100% + 12px);
   border: none;
   margin: -2px -6px;
   background: transparent;
@@ -377,8 +370,10 @@ defineExpose({
 
 .file-browser-list-view__columns-popover.sigma-ui-popover-content {
   display: flex;
+  overflow: auto;
   width: auto;
   min-width: 200px;
+  max-height: var(--reka-popover-content-available-height);
   flex-direction: column;
   padding: 8px 12px;
   gap: 8px;

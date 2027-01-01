@@ -4,8 +4,6 @@
 
 import { nextTick, type Ref } from 'vue';
 import type { DirEntry } from '@/types/dir-entry';
-import type { NavigatorGrouping } from '@/types/user-settings';
-import { getFileBrowserEntryOrder } from '../file-browser-entry-groups';
 
 const ROW_TOLERANCE_PX = 30;
 const OVERLAP_TOLERANCE_PX = 2;
@@ -16,14 +14,13 @@ export function useFileBrowserKeyboardNavigation(options: {
   lastSelectedEntry: Ref<DirEntry | null>;
   focusedEntry: Ref<DirEntry | null>;
   layout: () => 'list' | 'grid' | undefined;
-  grouping: () => NavigatorGrouping;
   selectEntryByPath: (path: string) => boolean;
   selectRange: (fromEntry: DirEntry, toEntry: DirEntry, additive?: boolean) => void;
   scrollToPath?: (path: string, align?: ScrollLogicalPosition) => Promise<boolean>;
   getEntryElement?: (path: string) => HTMLElement | null;
   getGridNavigationEntry?: (path: string, direction: 'up' | 'down') => DirEntry | null;
   goBack: () => void;
-  openEntry: (entry: DirEntry) => void;
+  openEntries: (entries: DirEntry[]) => void;
   entriesContainerRef: Ref<HTMLElement | null>;
 }) {
   function getAllEntryElements(): HTMLElement[] {
@@ -65,10 +62,6 @@ export function useFileBrowserKeyboardNavigation(options: {
     return options.entries.value.find(entry => entry.path === path);
   }
 
-  function getNavigationEntries(): DirEntry[] {
-    return getFileBrowserEntryOrder(options.entries.value, options.grouping());
-  }
-
   async function applyNavigationTarget(entry: DirEntry, extendSelection: boolean) {
     if (extendSelection) {
       const anchor = options.lastSelectedEntry.value
@@ -91,7 +84,7 @@ export function useFileBrowserKeyboardNavigation(options: {
   }
 
   function navigateFlat(direction: 'previous' | 'next', extendSelection: boolean) {
-    const entries = getNavigationEntries();
+    const entries = options.entries.value;
 
     if (entries.length === 0) return;
 
@@ -118,7 +111,7 @@ export function useFileBrowserKeyboardNavigation(options: {
   }
 
   function navigateGridVertical(direction: 'up' | 'down', extendSelection: boolean) {
-    const navigationEntries = getNavigationEntries();
+    const navigationEntries = options.entries.value;
 
     if (navigationEntries.length === 0) return;
 
@@ -240,7 +233,7 @@ export function useFileBrowserKeyboardNavigation(options: {
     const selected = options.selectedEntries.value;
 
     if (selected.length > 0) {
-      options.openEntry(selected[0]);
+      options.openEntries([...selected]);
     }
   }
 

@@ -2,6 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+import { motion } from '@/utils/motion';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
@@ -12,7 +13,7 @@ import type {
   DirEntryLinkType,
   ReadDirOptions,
 } from '@/types/dir-entry';
-import { replacePathPrefix } from '@/utils/file-operation-paths';
+import { createMovedPathResolver, type RenamedPath } from '@/utils/file-operation-paths';
 import normalizePath from '@/utils/normalize-path';
 
 export type LinkMetadataStatus = 'loading' | 'loaded' | 'error';
@@ -41,7 +42,6 @@ type LinkMetadataRequestOptions = {
 
 const MAX_LINK_METADATA_CACHE_ENTRIES = 5000;
 const LINK_METADATA_SKELETON_DELAY_MS = 100;
-const MIN_LINK_METADATA_SKELETON_VISIBLE_MS = 500;
 const LINK_METADATA_LOADING_RETRY_MS = 15000;
 
 export const useLinkMetadataStore = defineStore('link-metadata', () => {
@@ -457,7 +457,11 @@ export const useLinkMetadataStore = defineStore('link-metadata', () => {
   }
 
   function showSkeletonForMinimumDuration(path: string): void {
-    const visibleUntil = Date.now() + MIN_LINK_METADATA_SKELETON_VISIBLE_MS;
+    if (!motion.value.standard) {
+      return;
+    }
+
+    const visibleUntil = Date.now() + motion.value.standard;
 
     skeletonVisibleUntilByPath.set(path, visibleUntil);
     scheduleSkeletonVisibilityCleanup(path, visibleUntil);
@@ -531,9 +535,11 @@ export const useLinkMetadataStore = defineStore('link-metadata', () => {
     skeletonVisibilityClock.value = Date.now();
   }
 
-  function remapPath(oldPath: string, newPath: string): void {
+  function remapPaths(renamedPaths: RenamedPath[]): void {
+    const resolvePath = createMovedPathResolver(renamedPaths);
     const keys = [...metadataByPath.keys()];
-    let changed = false;
+    const remappedEntries: Parameters<typeof metadataByPath.set>[] = [];
+    const remappedSortScopePaths: string[] = [];
 
     for (const key of keys) {
       const existing = metadataByPath.get(key);
@@ -542,9 +548,9 @@ export const useLinkMetadataStore = defineStore('link-metadata', () => {
         continue;
       }
 
-      const nextKey = replacePathPrefix(key, oldPath, newPath) ?? key;
+      const nextKey = resolvePath(key) ?? key;
       const nextTarget = existing.link_target
-        ? replacePathPrefix(existing.link_target, oldPath, newPath) ?? existing.link_target
+        ? resolvePath(existing.link_target) ?? existing.link_target
         : existing.link_target;
 
       if (nextKey === key && nextTarget === existing.link_target) {
@@ -555,22 +561,28 @@ export const useLinkMetadataStore = defineStore('link-metadata', () => {
         cancelSkeletonDelay(key);
         stopSkeletonVisibility(key);
         metadataByPath.delete(key);
-        const wasSortScope = sortMetadataScopePaths.delete(key);
 
-        if (wasSortScope) {
-          sortMetadataScopePaths.add(nextKey);
+        if (sortMetadataScopePaths.delete(key)) {
+          remappedSortScopePaths.push(nextKey);
         }
       }
 
-      metadataByPath.set(nextKey, {
+      remappedEntries.push([nextKey, {
         ...existing,
         path: nextKey,
         link_target: nextTarget,
-      });
-      changed = true;
+      }]);
     }
 
-    if (changed) {
+    for (const path of remappedSortScopePaths) {
+      sortMetadataScopePaths.add(path);
+    }
+
+    for (const [path, metadata] of remappedEntries) {
+      metadataByPath.set(path, metadata);
+    }
+
+    if (remappedEntries.length > 0) {
       bumpRevision({
         display: true,
         sort: true,
@@ -609,7 +621,7 @@ export const useLinkMetadataStore = defineStore('link-metadata', () => {
     requestMetadataBatch,
     setSortMetadataScope,
     refreshSortRevision,
-    remapPath,
+    remapPaths,
     invalidate,
     clear,
   };

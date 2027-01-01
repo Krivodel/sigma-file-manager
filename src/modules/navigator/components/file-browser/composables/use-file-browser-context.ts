@@ -20,13 +20,16 @@ export interface FileBrowserContext {
   entries: ComputedRef<DirEntry[]>;
   directoryEntryCount: ComputedRef<number>;
   currentPath: ComputedRef<string>;
+  showHiddenFiles: ComputedRef<boolean>;
   isLoading: Ref<boolean>;
   isLinkMetadataLoading: ComputedRef<boolean>;
+  isMediaSortLoading: ComputedRef<boolean>;
   isDirectoryEmpty: ComputedRef<boolean>;
   error: Ref<string | null>;
 
   selectedEntries: Ref<DirEntry[]>;
   isEntrySelected: (entry: DirEntry) => boolean;
+  isEntryDimmed: (entry: DirEntry) => boolean;
   contextMenu: Ref<ContextMenuState>;
 
   getImageThumbnail: (entry: DirEntry, maxDimension?: number) => string | undefined;
@@ -35,11 +38,14 @@ export interface FileBrowserContext {
   cancelImageThumbnail: (entry: DirEntry, maxDimension?: number) => void;
   getVideoThumbnail: (entry: DirEntry) => string | undefined;
   cancelVideoThumbnail: (entry: DirEntry) => void;
+  getShellThumbnail: (entry: DirEntry) => string | undefined;
+  cancelShellThumbnail: (entry: DirEntry) => void;
   setEntriesContainerRef: (element: Element | ComponentPublicInstance | null) => void;
   setScrollViewportRef: (element: Element | ComponentPublicInstance | null) => void;
   handleVirtualScroll: (event: Event) => void;
   virtualRows: ComputedRef<FileBrowserVirtualRow[]>;
   visibleVirtualRows: ComputedRef<FileBrowserVirtualRow[]>;
+  tabStopPath: ComputedRef<string | null>;
   activeGridSectionRow: ComputedRef<FileBrowserGridSectionVirtualRow | null>;
   virtualTotalSize: ComputedRef<number>;
   virtualOffsetY: ComputedRef<number>;
@@ -60,6 +66,8 @@ export interface FileBrowserContext {
   createLinksForEntries: (entries: DirEntry[], linkKind: LinkCreationKind, destinationPath?: string) => Promise<boolean>;
   openOpenWithDialog: (entries: DirEntry[]) => void;
   openNewItemDialog: (type: 'file' | 'directory', targetPaths?: string[]) => void;
+  unlockCurrentArchive: () => Promise<void>;
+  navigateToPath: (path: string) => Promise<void>;
   navigateToHome: () => void | Promise<void>;
 
   refresh: () => void;
@@ -70,14 +78,7 @@ export interface FileBrowserContext {
   requestConflictResolution: (
     loadConflicts: () => Promise<ConflictItem[]>,
   ) => Promise<ConflictResolutionPayload | null | undefined>;
-  requestArchiveOptions: (
-    needsPassword?: boolean,
-    needsEncoding?: boolean,
-    detectedEncoding?: string,
-  ) => Promise<{
-    password: string;
-    encoding: string | undefined;
-  } | null>;
+  requestArchiveEncoding: (detectedEncoding?: string) => Promise<{ encoding: string | undefined } | null>;
 }
 
 export const FILE_BROWSER_CONTEXT_KEY: InjectionKey<FileBrowserContext> = Symbol('FileBrowserContext');

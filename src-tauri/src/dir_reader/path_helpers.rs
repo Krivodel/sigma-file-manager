@@ -25,7 +25,8 @@ pub fn get_parent_dir(path: String) -> Option<String> {
 }
 
 pub fn path_exists(path: String) -> bool {
-    Path::new(&path).exists()
+    let path = Path::new(&path);
+    path.exists() || crate::archive::exists_in_archive(path)
 }
 
 pub fn path_is_regular_file(path: String) -> bool {
@@ -40,8 +41,38 @@ pub async fn path_exists_with_timeout(path: String, timeout_ms: u64) -> Option<b
 
     with_blocking_timeout(timeout_ms, move || {
         let _permit = permit;
-        Path::new(&path).exists()
+        let path = Path::new(&path);
+        if crate::archive::exists_in_archive(path) {
+            return Some(true);
+        }
+        match path.symlink_metadata() {
+            Ok(_) => Some(true),
+            // A missing parent can be an offline volume or an unavailable share.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let parent = path.parent()?;
+                std::fs::read_dir(parent).ok().map(|_| false)
+            }
+            Err(_) => None,
+        }
     })
     .await
     .ok()
+    .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_exists_with_timeout;
+
+    #[tokio::test]
+    async fn only_a_missing_entry_under_an_accessible_parent_is_confirmed_absent() {
+        let root = tempfile::tempdir().unwrap();
+        let check = |name: &str| {
+            path_exists_with_timeout(root.path().join(name).to_string_lossy().into_owned(), 2500)
+        };
+        std::fs::write(root.path().join("available"), b"keep").unwrap();
+        assert_eq!(check("available").await, Some(true));
+        assert_eq!(check("removed").await, Some(false));
+        assert_eq!(check("unavailable/child").await, None);
+    }
 }
